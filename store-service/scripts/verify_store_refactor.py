@@ -21,6 +21,7 @@ def source_hashes() -> dict[str, str]:
                     PROJECT / "packaging/connector-versions.json",
                     PROJECT / "scripts/verify_connector_install.py",
                     PROJECT / "scripts/verify_setup_ui.py", PROJECT / "scripts/verify_setup_ui.mjs",
+                    PROJECT / "scripts/verify_setup_navigation.mjs",
                     PROJECT / "scripts/managed_workspace.py",
                     PROJECT / "AGENTS.md",
                     PROJECT / "examples/connector.json", PROJECT / "examples/connector-google.json",

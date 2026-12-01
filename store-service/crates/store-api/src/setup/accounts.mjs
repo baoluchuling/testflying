@@ -23,11 +23,11 @@ export function platformSummary(sections) {
 export function bindAccounts(request, getSession, workspace, onInventory = () => {}) {
   const $ = (id) => document.getElementById(id);
   let accounts = [], nodes = [], directories = new Map(), bindings = new Map(), selected = "", epoch = 0, busy = false;
-  let filter = "all", query = "";
+  let filter = "all", query = "", renderedView = "";
   const mixed = "__mixed__", drafts = new Map(), screenshotDrafts = new Map();
-  function groups() {
-    const result = new Map(nodes.filter((node) => node.kind === "store").map((node) => [node.connectorId, []]));
-    for (const account of accounts) {
+  function groups(accountValues = accounts, nodeValues = nodes) {
+    const result = new Map(nodeValues.filter((node) => node.kind === "store").map((node) => [node.connectorId, []]));
+    for (const account of accountValues) {
       if (!result.has(account.storeConnectorId)) result.set(account.storeConnectorId, []);
       result.get(account.storeConnectorId).push(account);
     }
@@ -51,6 +51,8 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     indicator.dataset.online = String(online); return indicator;
   }
   function controls() {
+    $("accountsWorkspace").setAttribute("aria-busy", String(busy));
+    $("accountsReload").setAttribute("aria-busy", String(busy));
     for (const host of [$("accountsWorkspace"), $("accountAndroidFormHost"), $("accountScreenshotSettings")]) {
       for (const control of host.querySelectorAll("button,input,select")) control.disabled = busy;
     }
@@ -167,8 +169,13 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     const sections = groups().get(selected) || [];
     for (const account of sections) {
       const list = $(`account-apps-${account.id}`); if (!list) continue;
-      const apps = (directories.get(account.id) || []).filter((app) => (filter === "all" || app.platform === filter) && `${app.name} ${app.bundleIdentifier}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-      visible += apps.length; list.replaceChildren(...apps.map((app) => appRow(account, app)));
+      const apps = directories.get(account.id) || [];
+      if (!list.dataset.rendered) { list.replaceChildren(...apps.map((app) => appRow(account, app))); list.dataset.rendered = "true"; }
+      for (const [index, row] of [...list.children].entries()) {
+        const app = apps[index];
+        row.hidden = (filter !== "all" && app.platform !== filter) || !`${app.name} ${app.bundleIdentifier}`.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+        if (!row.hidden) visible++;
+      }
     }
     const empty = $("accountFilteredEmpty");
     if (empty) {
@@ -180,8 +187,11 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     }
     controls();
   }
+  function viewKey() { return JSON.stringify([selected, nodes, accounts, [...directories], [...bindings], [...drafts], [...screenshotDrafts]]); }
   function render() {
-    $("accountsStatus").classList.toggle("sr-only", $("accountsStatus").textContent === "账号目录已读取。");
+    const key = viewKey();
+    if (key === renderedView) { controls(); return; }
+    renderedView = key;
     $("accountGroups").replaceChildren(); $("accountSupport").replaceChildren();
     const inspector = $("accountScreenshotSettings"); inspector.replaceChildren(); inspector.hidden = true;
     $("accountAndroidFormHost").replaceChildren(); $("accountAndroidAccount").textContent = "";
@@ -263,19 +273,14 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     }
     const empty = element("p", "app-empty"); empty.id = "accountFilteredEmpty"; group.append(empty);
     group.append(element("p", "account-note", "iOS 应用由商店目录同步 · Android 支持手动管理"));
-    $("accountGroups").append(group); renderRows();
+    $("accountGroups").append(group); renderRows(); renderedView = viewKey();
   }
-  async function load(active, current) {
+  async function load(active, current, requested = selected) {
     const [inventory, result] = await Promise.all([request(active, "connectors"), request(active, "accounts")]);
     if (current !== epoch || active.signal.aborted) return;
-    nodes = inventory.connectors; accounts = result.accounts;
-    onInventory(accounts);
-    bindings = new Map((result.screenshotBindings || []).map((binding) => [binding.storeConnectorId, binding.connectorId]));
-    for (const binding of result.platformScreenshotBindings || []) bindings.set(`${binding.storeConnectorId}/${binding.platform}`, binding.connectorId);
-    const grouped = groups();
-    if (!grouped.has(selected)) selected = grouped.keys().next().value || "";
-    directories = new Map(); render();
-    const selectedAccounts = grouped.get(selected) || [], next = new Map();
+    const grouped = groups(result.accounts, inventory.connectors);
+    const nextSelected = grouped.has(requested) ? requested : grouped.keys().next().value || "";
+    const selectedAccounts = grouped.get(nextSelected) || [], next = new Map();
     // Read center caches only, with bounded concurrency; no provider refreshes.
     for (let index = 0; index < selectedAccounts.length; index += 4) {
       await Promise.all(selectedAccounts.slice(index, index + 4).map(async (account) => {
@@ -285,10 +290,15 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
       if (current !== epoch || active.signal.aborted) return;
     }
     if (current !== epoch || active.signal.aborted) return;
-    directories = next;
+    nodes = inventory.connectors; accounts = result.accounts; selected = nextSelected;
+    bindings = new Map((result.screenshotBindings || []).map((binding) => [binding.storeConnectorId, binding.connectorId]));
+    for (const binding of result.platformScreenshotBindings || []) bindings.set(`${binding.storeConnectorId}/${binding.platform}`, binding.connectorId);
+    const validIds = new Set(accounts.map(account => account.id));
+    directories = new Map([...directories].filter(([id]) => validIds.has(id)));
+    for (const [id, apps] of next) directories.set(id, apps);
+    onInventory(accounts);
     const identifiers = new Set([...next.values()].flat().map((app) => `${app.platform}/${app.bundleIdentifier}`));
     $("accountMigrationIssues").textContent = (result.migrationIssues || []).filter((issue) => identifiers.has(`${issue.platform}/${issue.bundleIdentifier}`)).map((issue) => `${issue.platform} / ${issue.bundleIdentifier}：${issue.code}`).join("\n");
-    render();
     if (next.size !== selectedAccounts.length) throw new Error("部分目录读取失败，请重新读取。");
   }
   function feedback(message = "", kind = "") {
@@ -297,12 +307,12 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
       $(id).textContent = id === target ? message : "";
       $(id).dataset.kind = id === target ? kind : "";
     }
+    $("accountsStatus").classList.toggle("sr-only", target !== "accountsStatus" || !message || message === "正在读取目录…" || message === "账号目录已读取。");
   }
   async function perform(action) {
     const active = getSession(); if (!active || busy) return;
     const current = ++epoch; busy = true; controls();
     feedback("正在读取目录…");
-    $("accountsStatus").classList.remove("sr-only");
     try {
       const message = await action(active, current);
       if (current === epoch && !active.signal.aborted) feedback(message || "账号目录已读取。", "success");
@@ -314,8 +324,13 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
   $("accountsReload").addEventListener("click", () => perform(load));
   $("accountSelector").addEventListener("change", () => {
     workspace.closeAccountPanels();
-    selected = $("accountSelector").value; directories = new Map(); filter = "all"; query = "";
-    $("accountMigrationIssues").textContent = ""; render(); perform(load);
+    const requested = $("accountSelector").value;
+    filter = "all"; query = "";
+    const sections = groups().get(requested) || [];
+    if (sections.every(account => directories.has(account.id))) {
+      selected = requested; $("accountMigrationIssues").textContent = ""; render();
+    } else $("accountSelector").value = selected;
+    perform((active, current) => load(active, current, requested));
   });
   $("accountAddAndroid").addEventListener("click", () => {
     if (busy || $("accountAddAndroid").disabled) return;
@@ -330,7 +345,7 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     show() { $("accountsWorkspace").hidden = false; $("accountsWorkspace").open = true; perform(load); },
     reset() {
       epoch++; busy = false; accounts = []; nodes = []; directories = new Map(); bindings = new Map(); selected = ""; filter = "all"; query = "";
-      drafts.clear(); screenshotDrafts.clear();
+      drafts.clear(); screenshotDrafts.clear(); renderedView = "";
       $("accountsWorkspace").hidden = true; $("accountsWorkspace").open = false;
       $("accountMigrationIssues").textContent = ""; feedback(); render();
     },

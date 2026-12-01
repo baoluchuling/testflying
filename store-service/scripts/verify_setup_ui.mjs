@@ -1013,10 +1013,10 @@ try {
     assert.equal(await overviewStore.locator(".node-name strong").textContent(), firstVersionNode.name);
     assert.match(await overviewStore.locator(".node-release").textContent(), /需要升级/);
     await page.getByRole("tab", {name:"截图节点",exact:true}).click();
-    assert.equal(await page.locator("#nodeOverviewRows .node-row").count(), 1);
+    assert.equal(await page.locator("#nodeOverviewRows .node-row:visible").count(), 1);
     assert.match(await page.locator("#nodeOverviewRows").textContent(), /离线版本待核验/);
     await page.getByRole("tab", {name:"商店节点",exact:true}).click();
-    assert.equal(await page.locator("#nodeOverviewRows .node-row").count(), 1);
+    assert.equal(await page.locator("#nodeOverviewRows .node-row:visible").count(), 1);
     await page.getByRole("tab", {name:"全部节点",exact:true}).click();
     await page.setViewportSize({width:390,height:844});
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
@@ -1286,7 +1286,7 @@ try {
     checks.push("drawers slide in and out with a fading backdrop, remain modal during exit, handle repeated Escape and navigation during exit without stale focus or scroll lock, and close immediately with reduced motion");
     assert.equal(await page.locator("#accountScreenshotNode-ios").inputValue(), screenshotNode.connectorId);
     assert.equal(await page.locator("#accountScreenshotNode-android").inputValue(), screenshotNode.connectorId);
-    assert.equal((await firstGroup.textContent()).includes(await page.evaluate(() => new Date(1800000000 * 1000).toLocaleString())), true);
+    assert.equal(await page.locator('#accountSupport [data-platform="android"] time').getAttribute("datetime"), new Date(androidAccount.lastCatalogAt * 1000).toISOString());
     assert.equal(await page.locator("#managedAccountForm, #managedAccount, #accountSave").count(), 0);
     assert.equal(await page.getByRole("button", {name:"绑定到此账号", exact:true}).count(), 0);
     assert.equal(await page.locator("#accountsWorkspace form").count(), 0);
@@ -1295,10 +1295,10 @@ try {
     const iosSection = firstGroup.locator(`section[data-account-id="${firstAccount.id}"]`);
     const readsBeforeFilter = directoryReads.length;
     await page.getByRole("tab", {name:"Android (1)",exact:true}).click();
-    assert.equal(await iosSection.locator("li").count(), 0);
-    assert.equal(await androidSection.locator("li").count(), 1);
+    assert.equal(await iosSection.locator("li:visible").count(), 0);
+    assert.equal(await androidSection.locator("li:visible").count(), 1);
     await page.locator("#accountAppSearch").fill("com.example.android");
-    assert.equal(await firstGroup.locator("li").count(), 1);
+    assert.equal(await firstGroup.locator("li:visible").count(), 1);
     await page.locator("#accountAppSearch").fill("no-matching-application");
     await page.getByText("没有符合条件的应用。", {exact:true}).waitFor();
     await page.locator("#accountAppSearch").fill("");

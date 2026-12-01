@@ -2,6 +2,7 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
   const $ = (id) => document.getElementById(id);
   let nodes = [], filter = "all", busy = false, creationPending = false, epoch = 0;
   const installing = new Set();
+  const rowViews = new Map();
   let accounts = null;
   const labels = { current: "已是最新", outdated: "需要升级", newer: "高于发布版本", unknown: "待确认版本" };
 
@@ -71,7 +72,18 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
     $("nodeCountOffline").textContent = nodes.filter((node) => node.enabled && !node.connected).length;
     $("nodeCountOutdated").textContent = nodes.filter((node) => node.enabled && node.versionStatus === "outdated").length;
     const visible = nodes.filter((node) => filter === "all" || node.kind === filter);
-    $("nodeOverviewRows").replaceChildren(...visible.map(row));
+    const host = $("nodeOverviewRows"), ids = new Set(nodes.map(node => node.connectorId));
+    for (const [id, view] of rowViews) if (!ids.has(id)) { view.element.remove(); rowViews.delete(id); }
+    for (const [index, node] of nodes.entries()) {
+      const key = JSON.stringify([node, accounts?.filter(account => account.storeConnectorId === node.connectorId), creationPending, [...installing]]);
+      let view = rowViews.get(node.connectorId);
+      if (!view || view.key !== key) {
+        const next = row(node); view?.element.replaceWith(next);
+        view = {key, element:next}; rowViews.set(node.connectorId, view);
+      }
+      view.element.hidden = filter !== "all" && node.kind !== filter;
+      if (host.children[index] !== view.element) host.insertBefore(view.element, host.children[index] || null);
+    }
     $("nodeOverviewEmpty").hidden = visible.length > 0;
     $("nodeOverviewEmpty").textContent = nodes.length ? "暂无此类型的节点。" : "暂无节点。点击「添加节点」创建，再从列表安装。";
     for (const button of document.querySelectorAll("[data-node-kind]")) {
@@ -83,7 +95,6 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
   async function refresh() {
     const active = getSession(); if (!active || busy) return;
     const current = ++epoch; busy = true; render();
-    $("nodeOverviewStatus").textContent = "正在刷新节点状态…";
     try {
       const [nodeResult, accountResult] = await Promise.allSettled([request(active, "connectors"),request(active, "accounts")]);
       if (current !== epoch || active.signal.aborted) return;
@@ -111,14 +122,14 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
     });
   }
   $("nodeOverviewRefresh").addEventListener("click", refresh);
-  document.querySelector('button[data-nav-page="nodes"]').addEventListener("click", refresh);
   return {
+    refresh,
     setAccounts(values) { accounts = values; render(); },
     setCreating(active) { creationPending = active; render(); },
     setInstalling(id, active) { if (active) installing.add(id); else installing.delete(id); render(); },
-    show(initial, reveal = false) { nodes = initial; if (reveal) filter = "all"; updated(); $("nodeOverviewWorkspace").hidden = false; render(); },
+    show(initial, reveal = false) { nodes = initial; if (reveal) filter = "all"; updated(); $("nodeOverviewWorkspace").hidden = false; $("nodeOverviewStatus").textContent = "离线节点的上报版本仅供参考"; render(); },
     reset() {
-      epoch++; busy = false; creationPending = false; nodes = []; accounts = null; filter = "all"; installing.clear();
+      epoch++; busy = false; creationPending = false; nodes = []; accounts = null; filter = "all"; installing.clear(); rowViews.clear(); $("nodeOverviewRows").replaceChildren();
       $("nodeOverviewUpdated").textContent = ""; $("nodeOverviewUpdated").removeAttribute("datetime"); $("nodeOverviewUpdated").hidden = true;
       $("nodeOverviewWorkspace").hidden = true; $("nodeOverviewStatus").textContent = ""; render();
     },

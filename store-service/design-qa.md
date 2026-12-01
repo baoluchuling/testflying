@@ -245,6 +245,30 @@ final result: passed
 
 ## 节点创建／安装拆分、账号配置与操作toast
 
+### 导航、筛选、刷新和账号切换闪动修复
+
+用户补充左侧导航／顶部Tab、刷新应用列表及切账号都会闪动。已确认可复现原因：旧accounts.load先清空directories并render，异步读取后再render，finally又render；进度提示临时插入布局行、busy禁用态整体降低控件透明度。旧版8e0f9f6在相同延迟mock请求下，已有2条应用变为0条，新回归明确失败在“refresh must keep previously rendered apps”。没有逐帧视频，不能将所有浏览器绘制现象都归因于这一条；本轮消除已确认的清空／重建／跳动原因，未给页面加淡入淡出来遮掩。
+
+修改：列表和元数据读取完成后原子应用，失败保留已读列表；会话内按账号ID缓存，首次无缓存的账号等数据齐后连同选择一起切换，已有缓存立即显示对应账号；锁定清空并以epoch拒绝迟到响应。进度信息只读给辅助技术，刷新图标局部旋转且遵守减少动态偏好，busy仍禁用写操作但不再整组变灰。未变化模型保留DOM，应用过滤只切已有行hidden；节点行按身份复用，筛选不销毁重建。重复当前导航／Tab无操作，避免重复render、焦点和回顶部；实际进入节点页仍刷新，明确的设置深链接和旧#tokens归一化继续有效。一个早期回归发现首次创建Android草稿改变了渲染缓存键，导致第一次无变化刷新仍重建；已在完成渲染后记录键，重新验证通过。
+
+受管JSDOM26.1.0仅临时安装，不新增产品依赖；测试导入真实HTML及accounts／workspace／nodes模块，包含延迟读取期间不清空且保留同一行／容器、无变化刷新保留DOM、失败保留、账号A/B缓存隔离、过滤行复用、锁定后迟到响应不恢复数据、重复导航不刷新且保留设置Tab、旧Token与默认设置链接兼容。最后run4f9d2419f1cc41279c8680a5ad9433f4通过，旧版必现失败／修复版通过，JS语法通过，sourceHashes和测试脚本SHA记录在docs/setup-ui-verification.json；发布范围仅center。此前成功run51503cd7d12b4f87b91e0bbbf63285b2和f459ee8687af4bbf8ffc7cd5e3e63984为中间状态，64bba33f6a4849c2b1b72e56b6dff457／011391caedc9484da24a6cba8f2ab29f为未通过的早期尝试，最终结论只依据最后成功run。本轮没有重跑隔离Chrome全量回归，既有启动失败缺口继续明确保留，不能用JSDOM冒充真实浏览器全量通过。
+
+原生IAB tab3新预览http://127.0.0.1:61908/store-api/connector-setup/#accounts：实际刷新、首次与返回切账号、应用Android／全部过滤、左导航切节点／设置、节点筛选、设置Token后重复点系统设置均正常，保持#settings/tokens；刷新后应用仍6条，accountsStatus维持sr-only/高度1px，列表起始y203.1953125，没有加载状态插入行。390×844实际筛选后6应用、scrollWidth390，桌面1536无溢出；最终源码重新加载后导航／刷新正常，console error／warn为空，viewport reset并标交付。视觉配色／字号／布局沿用已确认版本，无新图像素材或新增P0／P1／P2；截图为原生工具内联证据，正式PNG仍为旧Token页。
+
+旧b609b324预览按原22:22:24到期并completed、根删除。新预览run9bb38fcd22764cfa99dfcf6f898091af在22:24:01启动，原3600秒租期至23:24:01，PID／PGID93930仍运行，是本轮唯一有意保留进程，不延长旧租约。上述五个本轮测试run均completed、临时根不存在、PID／PGID为空、external_resources=[]，依赖／缓存／临时旧版夹具已清理，释放字节未记录，无临时证据保留。正式JSON／测试源码／QA保留不自动过期。audit仍四项历史retaining_evidence、一项历史cleaning与新预览running，未触及他人记录，无新增隔离。本次改动未提交推送、未构建或部署，服务器及真实数据未动，发布继续暂停。
+
+final result: passed
+
+### 发布暂停后的节点列表限高（2026-12-01 22:13）
+
+按用户22:06截图与“先等等”指令，暂停推送／服务器部署，先将节点表格改为内部滚动。只改index.html与style.css：桌面最大高度clamp(240px,100dvh-360px,560px)，手机clamp(200px,100dvh-480px,400px)，保留vh回退；overflow:auto、overscroll-behavior:contain、scrollbar-gutter:stable，桌面表头sticky/top0。表格tabindex=0可通过键盘滚动，节点／安装操作无隐藏，少量节点自然收缩。
+
+原生IAB tab3、原预览65040核验：1536×768时表格高408、内容472，End后scrollTop=64，页面scrollY=0，表头与容器top都192.59375，升级入口bottom690.59375完整在768屏内；升级入口仍正常打开既有侧栏。390×844第一轮发现列表484px导致升级入口bottom925.48出屏（P2），修正窄屏预留为480px后重新加载，表格高364／内容2114，升级入口bottom805.484375在屏内；End后scrollTop1750、末尾安装按钮bottom679.15625可达，页面scrollY仍0，无横向溢出。手机前后原生内联截图均已查看，修正后底部升级卡完整可见。1536×1024切商店节点仅三行时表格自然收至256px、升级入口bottom538.59；恢复全部六节点，viewport reset，console error／warn为空。沿用字体／白底暖色／节点状态与操作样式；没有新增图片／依赖，无遗留P0／P1／P2。
+
+验证记录run61508a33d2bb48c1b0dc8fd68d8f4da5成功，docs/setup-ui-verification.json含当前源码哈希与三种屏幕测量。发布前本地run6a9b2515e0b0458b8bd12bee81b66167在cargo test期间按暂停指令中断，未完成测试／构建，未执行推送、部署或服务器操作，不能将其称为测试通过。两个run均completed，临时根已删除，PID／PGID为空、external_resources=[]，释放字节未记录，无临时证据保留。正式JSON／本QA保留不自动过期；原生截图由工具内联呈现，正式PNG仍为旧Token页不冒充本轮图。仅既有预览b609b32497bb4abeb80520b7a963775b继续到原22:22:24；audit仍四项历史retaining_evidence、一项历史cleaning与预览running，未触及其他记录，无新增隔离。此前UI源码本地提交8e0f9f6仍未推送，本次滚动修改尚未提交，服务器数据没有改动。
+
+final result: passed
+
 ### 后续账号顶部已选图实现（2026-12-01 21:49）
 
 视觉真相：用户附件 `/Users/admin/Downloads/ChatGPT 图像 2026年12月1日 21_12_00.png`（1882×836，账号内容区、不含全局侧栏）。用户明确保留旧操作栏。实现：原生 IAB tab 3，`http://127.0.0.1:65040/store-api/connector-setup/#accounts`；本轮原生工具内联截图为视觉证据，正式 `docs/connector-setup-preview.png` 仍是上一轮 Token 页，不能作为本次账号页截图引用。

@@ -17,7 +17,7 @@ let session;
 let nodes = [];
 let automaticKeyId = "";
 let creatingNode = false, screenshotDownloading = false, selectedInstallId = "";
-const workspace = bindWorkspace();
+const workspace = bindWorkspace(page => { if (page === "nodes") nodeOverview.refresh(); });
 const integrations = bindIntegrations(request, () => $("setupForm").hidden ? undefined : session);
 const logs = bindLogs(request, () => $("setupForm").hidden ? undefined : session);
 const forwarding=bindForwarding(request,()=>$("setupForm").hidden?undefined:session);

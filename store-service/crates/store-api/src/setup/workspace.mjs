@@ -5,7 +5,7 @@ const pages = {
   settings: ["系统设置", "管理平台转发、截图上传、结果通知、Skill 与接入凭据。"],
 };
 
-export function bindWorkspace() {
+export function bindWorkspace(onNavigate = () => {}) {
   const shell = document.querySelector(".shell");
   let unlocked = false;
   const installDialog = document.getElementById("nodeInstallDialog");
@@ -141,6 +141,11 @@ export function bindWorkspace() {
     const tokens = tokenRoute(page);
     if (tokens) page = "settings";
     if (!unlocked || !Object.hasOwn(pages, page)) return;
+    const sameView = page === selected && (page !== "settings" || (tokens ? settingsView === "tokens" : focus || settingsView === "screenshot"));
+    if (sameView) {
+      if (tokens && location.hash !== "#settings/tokens") history.replaceState(null, "", "#settings/tokens");
+      return;
+    }
     closeInstaller(false);
     closeNodeCreator(false);
     closeUpgrade(false);
@@ -150,7 +155,8 @@ export function bindWorkspace() {
     if (page === "settings") settingsView = tokens ? "tokens" : "screenshot";
     history.replaceState(null, "", page === "settings" && settingsView === "tokens" ? "#settings/tokens" : `#${page}`);
     render(focus);
-    window.scrollTo({top: 0, behavior: "instant"});
+    if (window.scrollY !== 0) window.scrollTo({top: 0, behavior: "instant"});
+    onNavigate(page);
   }
   for (const button of document.querySelectorAll("[data-nav-page]")) {
     button.addEventListener("click", () => navigate(button.dataset.navPage, true));
@@ -160,6 +166,7 @@ export function bindWorkspace() {
   for (const button of settingsTabs) {
     button.addEventListener("click", () => {
       if (!unlocked || selected !== "settings") return;
+      if (settingsView === button.dataset.settingsView) return;
       settingsView = button.dataset.settingsView;
       history.replaceState(null, "", settingsView === "tokens" ? "#settings/tokens" : "#settings");
       render();
