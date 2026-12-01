@@ -6,7 +6,9 @@ import { bindScreenshotSettings } from "./screenshot-settings.mjs";
 import { bindAccounts } from "./accounts.mjs";
 import { bindScreenshotSkill } from "./skills.mjs";
 import { bindStoreUpgrades } from "./store-upgrades.mjs";
-import { nodeLabel, versionLabel } from "./versions.mjs";
+import { nodeLabel, nodeDetails } from "./versions.mjs";
+import { bindWorkspace } from "./workspace.mjs";
+import { bindNodeOverview } from "./nodes.mjs";
 
 const $ = (id) => document.getElementById(id);
 const api = new URL("api/", window.location.href);
@@ -14,15 +16,77 @@ const setupPath = "connectors";
 let session;
 let nodes = [];
 let automaticKeyId = "";
+let creatingNode = false, screenshotDownloading = false, selectedInstallId = "";
+const workspace = bindWorkspace();
 const integrations = bindIntegrations(request, () => $("setupForm").hidden ? undefined : session);
 const logs = bindLogs(request, () => $("setupForm").hidden ? undefined : session);
 const forwarding=bindForwarding(request,()=>$("setupForm").hidden?undefined:session);
 const screenshotSettings = bindScreenshotSettings(request, () => $("setupForm").hidden ? undefined : session);
-const accounts = bindAccounts(request, () => $("setupForm").hidden ? undefined : session);
+const accounts = bindAccounts(request, () => $("setupForm").hidden ? undefined : session, workspace, values => nodeOverview.setAccounts(values));
 const screenshotSkill = bindScreenshotSkill(request, () => $("setupForm").hidden ? undefined : session);
 const storeUpgrades = bindStoreUpgrades(request, () => $("setupForm").hidden ? undefined : session);
+const nodeOverview = bindNodeOverview(request, () => $("setupForm").hidden ? undefined : session, (updated) => {
+  const store = $("connector").value, screenshot = $("screenshotNode").value;
+  nodes = updated; renderNodes(store); renderScreenshotNodes(screenshot);
+}, installNode, (message) => workspace.showToast(message));
+
+function installNode(node, source) {
+  if (!session || !node.enabled || creatingNode || screenshotDownloading || (selectedInstallId && $("downloadButton").disabled)) return;
+  if (node.kind === "screenshot") {
+    if (screenshotDownloading) return;
+    renderScreenshotNodes(node.connectorId);
+    workspace.showScreenshotFeedback();
+    $("screenshotDownload").click();
+    return;
+  }
+  if (selectedInstallId !== node.connectorId) {
+    $("setupForm").reset(); automaticKeyId = "";
+  }
+  selectedInstallId = node.connectorId;
+  renderNodes(node.connectorId);
+  $("nodeInstallHeading").textContent = "安装商店节点";
+  $("nodeInstallIdentity").textContent = `当前节点：${node.name}`;
+  $("status").hidden = true;
+  workspace.openNodeInstaller(source);
+}
+
+function setCreating(active) {
+  creatingNode = active;
+  nodeOverview.setCreating(active);
+  for (const control of $("nodeCreateDialog").querySelectorAll("input,button[type=submit]")) control.disabled = active;
+}
+
+let busyStoreId = "";
+new MutationObserver(() => {
+  const pending = selectedInstallId && $("downloadButton").disabled ? selectedInstallId : "";
+  if (busyStoreId && busyStoreId !== pending) nodeOverview.setInstalling(busyStoreId, false);
+  if (pending && busyStoreId !== pending) nodeOverview.setInstalling(pending, true);
+  busyStoreId = pending;
+  $("nodeCreateOpen").disabled = Boolean(pending);
+}).observe($("downloadButton"), {attributes:true, attributeFilter:["disabled"]});
+
+$("nodeCreateForm").addEventListener("submit", async event => {
+  event.preventDefault(); const active = session;
+  if (!active || creatingNode || !$("nodeCreateDialog").open) return;
+  setCreating(true);
+  try {
+    const name = $("nodeCreateName").value.trim();
+    if (!name || new TextEncoder().encode(name).length > 160) throw new Error("请填写简短的节点名称");
+    status("正在添加节点…");
+    const result = await request(active, setupPath, {method:"POST",body:{name}});
+    nodes.push(result.connector); renderNodes(result.connector.connectorId); nodeOverview.show(nodes, true);
+    $("nodeCreateForm").reset();
+    await workspace.closeNodeCreator();
+    if (session === active) status("商店节点已添加。", "success");
+  } catch (error) { if (!active.signal.aborted) status(error.message || "添加节点失败，请重试", "error"); }
+  finally { if (session === active) setCreating(false); }
+});
 
 function status(message, kind = "info") {
+  if (kind === "error") {
+    $("status").hidden = true; $("status").textContent = ""; workspace.showToast(message); return;
+  }
+  workspace.clearToast();
   $("status").hidden = false;
   $("status").textContent = message;
   $("status").dataset.kind = kind;
@@ -113,33 +177,61 @@ function downloadFile(bytes, type, name) {
 
 function renderScreenshotNodes(selected = "") {
   const select = $("screenshotNode");
+  const newlyCreated = selected && ![...select.options].some(option => option.value === selected);
   const choices = nodes.filter((node) => node.kind === "screenshot" && node.enabled);
-  select.replaceChildren(...choices.map((node) =>
+  const previous = select.value;
+  select.replaceChildren(new Option("请选择截图节点", ""), ...choices.map((node) =>
     new Option(nodeLabel(node), node.connectorId)));
-  if (!choices.length) select.add(new Option("暂无可用的截图节点", ""));
-  if (choices.some((node) => node.connectorId === selected)) select.value = selected;
-  $("screenshotDownload").disabled = !select.value;
+  select.value = choices.some(node => node.connectorId === selected) ? selected : choices.some(node => node.connectorId === previous) ? previous : "";
   updateScreenshotVersion();
+  if (newlyCreated && creatingNode && $("nodeCreateDialog").open && $("nodeCreateDialog").dataset.createKind === "screenshot") {
+    const active = session;
+    nodeOverview.show(nodes, true);
+    workspace.closeNodeCreator().then(() => {
+      if (session === active) { $("screenshotStatus").textContent = ""; status("截图节点已添加。", "success"); }
+    });
+  }
 }
 
 function updateScreenshotVersion() {
   const node = nodes.find((item) => item.connectorId === $("screenshotNode").value);
-  $("screenshotVersion").textContent = node ? versionLabel(node) : "请选择截图节点查看版本。";
+  $("screenshotVersion").hidden = !node;
+  $("screenshotVersion").textContent = node ? nodeDetails(node) : "";
+  $("screenshotRefresh").hidden = !node;
+  $("screenshotDownload").disabled = !node;
 }
-$("screenshotNode").addEventListener("change", updateScreenshotVersion);
+$("screenshotNode").addEventListener("change", () => {
+  updateScreenshotVersion();
+  $("screenshotStatus").textContent = "";
+  delete $("screenshotStatus").dataset.kind;
+});
 
 async function screenshotAction(button, action) {
   const active = session;
   if (!active || $("screenshotWorkspace").hidden || button.disabled) return;
   const message = $("screenshotStatus");
   button.disabled = true;
+  const creating = button.id === "screenshotCreate", downloadId = button.id === "screenshotDownload" ? $("screenshotNode").value : "";
+  if (creating) { if (creatingNode) { button.disabled = false; return; } setCreating(true); }
+  if (downloadId) { screenshotDownloading = true; nodeOverview.setInstalling(downloadId, true); }
   message.textContent = "";
+  workspace.clearToast();
+  delete message.dataset.kind;
   try {
     await action(active);
+    if (session === active && message.textContent) message.dataset.kind = "success";
   } catch (error) {
-    if (!active.signal.aborted) message.textContent = error.message || "截图 Connector 操作失败";
+    if (!active.signal.aborted) {
+      message.textContent = "";
+      workspace.showToast(error.message || "截图 Connector 操作失败");
+    }
   } finally {
-    if (session === active) button.disabled = button.id === "screenshotDownload" && !$("screenshotNode").value;
+    if (creating && session === active && $("nodeCreateDialog").dataset.closing === "true") await workspace.closeNodeCreator();
+    if (session === active) {
+      if (creating) setCreating(false);
+      if (downloadId) { screenshotDownloading = false; nodeOverview.setInstalling(downloadId, false); }
+      button.disabled = button.id === "screenshotDownload" && !$("screenshotNode").value;
+    }
   }
 }
 
@@ -174,9 +266,9 @@ $("screenshotRefresh").addEventListener("click", () => {
   });
 });
 
-function renderNodes(selected = "new") {
+function renderNodes(selected = "") {
   const select = $("connector");
-  select.replaceChildren(new Option("＋ 新建节点", "new"));
+  select.replaceChildren(new Option("请选择节点", ""));
   for (const node of nodes) {
     if (node.kind === "screenshot") continue;
     const option = new Option(nodeLabel(node), node.connectorId);
@@ -191,7 +283,8 @@ function renderNodes(selected = "new") {
 function updateFields() {
   const isNew = $("connector").value === "new";
   const node = nodes.find((item) => item.connectorId === $("connector").value);
-  $("connectorVersion").textContent = node ? versionLabel(node) : "首次连接后显示节点上报版本。";
+  $("downloadButton").disabled = !node?.enabled;
+  $("connectorVersion").textContent = node ? nodeDetails(node) : "首次连接后显示节点上报版本。";
   const target = $("installTarget").value;
   const canUpgrade = !isNew && installationFiles(target).length > 0;
   if (!canUpgrade) $("upgrade").checked = false;
@@ -214,6 +307,9 @@ async function fileBytes(id, label) {
 }
 
 function resetSession() {
+  creatingNode = false; screenshotDownloading = false; selectedInstallId = "";
+  workspace.reset();
+  nodeOverview.reset();
   if (session) {
     session.controller.abort();
     session = undefined;
@@ -223,6 +319,7 @@ function resetSession() {
   automaticKeyId = "";
   $("adminCredential").value = "";
   $("setupForm").reset();
+  $("nodeCreateForm").reset(); setCreating(false);
   renderNodes();
   $("setupForm").hidden = true;
   $("status").textContent = "";
@@ -241,6 +338,7 @@ function resetSession() {
   $("screenshotWorkspace").open = false;
   $("screenshotWorkspace").hidden = true;
   $("screenshotStatus").textContent = "";
+  delete $("screenshotStatus").dataset.kind;
   $("screenshotProvision").reset();
   $("screenshotCreate").disabled = false;
   $("screenshotRefresh").disabled = false;
@@ -262,7 +360,17 @@ async function restoreSession(token = "") {
     }
     const result = await request(active, setupPath);
     const versions = result.versions || {};
-    $("componentVersions").textContent = `中心 ${result.centerVersion || versions.center || "未知"} · 截图节点 ${versions.screenshot || "未知"} · 商店节点 ${versions.store || "未知"}`;
+    const versionRows = [
+      ["中心", result.centerVersion || versions.center || "未知"],
+      ["截图节点", versions.screenshot || "未知"],
+      ["商店节点", versions.store || "未知"],
+    ];
+    $("componentVersions").replaceChildren(...versionRows.flatMap(([label, version]) => {
+      const term = document.createElement("dt"), value = document.createElement("dd");
+      term.textContent = label;
+      value.textContent = version;
+      return [term, value];
+    }));
     nodes = result.connectors;
     renderNodes();
     integrations.show();
@@ -277,6 +385,9 @@ async function restoreSession(token = "") {
     accounts.show();
     screenshotSkill.show();
     storeUpgrades.show();
+    nodeOverview.show(nodes);
+    workspace.unlock();
+    workspace.clearToast();
     $("status").hidden = true;
   } catch (error) {
     if (!active.signal.aborted) {

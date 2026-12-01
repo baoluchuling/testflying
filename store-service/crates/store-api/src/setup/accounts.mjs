@@ -1,5 +1,3 @@
-import { nodeLabel } from "./versions.mjs";
-
 export function platformSummary(sections) {
   const configured = [], pending = [], details = [];
   const labels = { ios: "iOS", android: "Android" };
@@ -21,12 +19,12 @@ export function platformSummary(sections) {
   return { label, detail: details.join(" · ") };
 }
 
-export function bindAccounts(request, getSession) {
+
+export function bindAccounts(request, getSession, workspace, onInventory = () => {}) {
   const $ = (id) => document.getElementById(id);
   let accounts = [], nodes = [], directories = new Map(), bindings = new Map(), selected = "", epoch = 0, busy = false;
-  const mixed = "__mixed__";
-  const drafts = new Map();
-  const screenshotDrafts = new Map();
+  let filter = "all", query = "";
+  const mixed = "__mixed__", drafts = new Map(), screenshotDrafts = new Map();
   function groups() {
     const result = new Map(nodes.filter((node) => node.kind === "store").map((node) => [node.connectorId, []]));
     for (const account of accounts) {
@@ -35,140 +33,243 @@ export function bindAccounts(request, getSession) {
     }
     return result;
   }
-  const label = (id) => {
-    const node = nodes.find((item) => item.connectorId === id);
-    return node ? `${nodeLabel(node)} · ${id}` : id || "未配置";
-  };
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function icon(name) {
+    const image = element("img"); image.src = `./icon-${name}.svg`; image.alt = ""; return image;
+  }
+  function metadata(parent, text, className = "") {
+    const paragraph = element("p", `account-metadata ${className}`, text); parent.append(paragraph); return paragraph;
+  }
+  function state(node, connected = "已连接", offline = "未连接") {
+    const online = Boolean(node?.enabled && node?.connected);
+    const indicator = element("span", "connection-state", node ? online ? connected : offline : "未配置");
+    indicator.dataset.online = String(online); return indicator;
+  }
   function controls() {
-    for (const control of $("accountsWorkspace").querySelectorAll("button, input, select")) control.disabled = busy;
+    for (const host of [$("accountsWorkspace"), $("accountAndroidFormHost"), $("accountScreenshotSettings")]) {
+      for (const control of host.querySelectorAll("button,input,select")) control.disabled = busy;
+    }
     for (const platform of ["ios", "android"]) {
       const picker = $(`accountScreenshotNode-${platform}`), save = $(`accountScreenshotSave-${platform}`);
       if (save && picker) save.disabled = busy || picker.value === mixed || (picker.value !== "" && !nodes.some((node) => node.connectorId === picker.value && node.kind === "screenshot" && node.enabled));
     }
+    $("accountAddAndroid").disabled = busy || !(groups().get(selected) || []).some((account) => account.platform === "android");
+    $("accountAddAndroid").title = $("accountAddAndroid").disabled && !busy ? "当前账号尚无 Android 目录" : "";
+    $("accountScreenshotOpen").disabled = busy || !groups().has(selected);
   }
-  function paragraph(parent, text) {
-    const element = document.createElement("p"); element.className = "account-metadata"; element.textContent = text; parent.append(element); return element;
+  function binding(platform, sections) {
+    const nodeId = selected, key = `${nodeId}/${platform}`, platformLabel = platform === "ios" ? "iOS" : "Android";
+    const account = sections.find((item) => item.platform === platform);
+    const previous = new Set(sections.map((item) => item.screenshotConnectorId ?? null));
+    const initial = account?.migrationError?.startsWith("legacy_screenshot_") ? mixed : bindings.has(key) ? bindings.get(key) : bindings.has(nodeId) ? bindings.get(nodeId) : account ? account.screenshotConnectorId : previous.size === 1 ? [...previous][0] : "";
+    const value = screenshotDrafts.has(key) ? screenshotDrafts.get(key) : initial;
+    const cell = element("div", "binding-cell"), heading = element("div", "binding-heading");
+    const title = element("label", "", platformLabel); title.htmlFor = `accountScreenshotNode-${platform}`;
+    let indicator = state(nodes.find((item) => item.connectorId === value));
+    heading.append(title, indicator);
+    const actions = element("div", "binding-actions"), picker = element("select"); picker.id = title.htmlFor;
+    picker.setAttribute("aria-label", `${platformLabel} 截图节点`);
+    const addOption = (id, text, disabled = false) => {
+      const option = new Option(text, id); option.disabled = disabled; picker.append(option);
+    };
+    if (value === mixed) addOption(mixed, "历史配置有冲突，请为此平台选择截图节点", true);
+    addOption("", "不配置截图节点");
+    for (const node of nodes.filter((item) => item.kind === "screenshot" && item.enabled)) addOption(node.connectorId, node.name);
+    if (value && value !== mixed && !nodes.some((node) => node.connectorId === value && node.kind === "screenshot" && node.enabled)) addOption(value, nodes.find((node) => node.connectorId === value)?.name || value, true);
+    picker.value = value || "";
+    function updateDetails() {
+      const node = nodes.find((item) => item.connectorId === picker.value);
+      const next = state(node); indicator.replaceWith(next); indicator = next;
+    }
+    updateDetails();
+    const save = element("button", "outline", "保存"); save.id = `accountScreenshotSave-${platform}`; save.type = "button";
+    save.setAttribute("aria-label", `保存 ${platformLabel} 截图节点`);
+    picker.addEventListener("change", () => { screenshotDrafts.set(key, picker.value); updateDetails(); controls(); });
+    save.addEventListener("click", () => {
+      const connectorId = picker.value || null; if (connectorId === mixed) return;
+      perform(async (active, current) => {
+        await request(active, `accounts/store-connectors/${encodeURIComponent(nodeId)}/screenshot-connector`, { method: "PUT", body: { platform, connectorId } });
+        screenshotDrafts.delete(key); await load(active, current);
+        return `${platformLabel} 截图节点已保存，已创建任务不受影响。`;
+      });
+    });
+    actions.append(picker, save); cell.append(heading, actions); return cell;
+  }
+  function androidForm(account) {
+    const form = element("form", "android-app-form");
+    const draft = drafts.get(account.id) || { bundleIdentifier: "", name: "" }; drafts.set(account.id, draft);
+    const grid = element("div", "grid");
+    for (const [field, text, required] of [["bundleIdentifier", "Android 包名", true], ["name", "应用名称（选填）", false]]) {
+      const cell = element("div"), title = element("label", "", text), input = element("input");
+      input.id = `android-app-${account.id}-${field}`; input.name = field; input.required = required;
+      input.maxLength = field === "name" ? 160 : 180; input.value = draft[field]; input.autocomplete = "off";
+      title.htmlFor = input.id; input.addEventListener("input", () => { draft[field] = input.value; });
+      cell.append(title, input); grid.append(cell);
+    }
+    const actions = element("div", "form-actions"), submit = element("button", "", "添加应用"), cancel = element("button", "quiet", "取消");
+    submit.type = "submit"; cancel.type = "button";
+    cancel.addEventListener("click", () => workspace.closeAccountAndroid());
+    actions.append(submit, cancel); form.append(grid, actions);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const body = { bundleIdentifier: draft.bundleIdentifier.trim(), name: draft.name.trim() || null };
+      perform(async (active, current) => {
+        await request(active, `accounts/${encodeURIComponent(account.id)}/apps`, { method: "POST", body });
+        drafts.delete(account.id); await load(active, current);
+        if (current === epoch && !active.signal.aborted) await workspace.closeAccountAndroid();
+        return "Android 应用已添加。";
+      });
+    });
+    return form;
+  }
+  function appRow(account, app) {
+    const row = element("li", "account-app"); row.dataset.identifier = app.bundleIdentifier; row.setAttribute("role", "row");
+    const identity = element("div", "app-identity"), initial = element("span", "app-initial", Array.from(app.name || app.bundleIdentifier || "?")[0].toUpperCase());
+    initial.setAttribute("aria-hidden", "true");
+    initial.dataset.tone = String([...app.bundleIdentifier].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 3);
+    const name = element("span", "app-name", app.name || app.bundleIdentifier);
+    const issue = app.resolutionStatus !== "resolved" ? app.resolutionStatus : app.screenshotResolutionStatus !== "resolved" ? app.screenshotResolutionStatus : "";
+    if (issue && issue !== "app_forwarding_disabled") name.append(element("small", "app-error", issue));
+    identity.append(initial, name); identity.setAttribute("role", "cell");
+    const platform = element("span", "app-platform"); platform.append(icon(app.platform === "ios" ? "brand-apple" : "brand-android"), document.createTextNode(app.platform === "ios" ? "iOS" : "Android")); platform.setAttribute("role", "cell");
+    const packageName = element("span", "app-package", app.bundleIdentifier); packageName.setAttribute("role", "cell");
+    const source = element("span", "app-source", ({manual:"手动添加",retained:"升级保留",catalog:"商店同步"})[app.source] || "商店同步"); source.setAttribute("role", "cell");
+    const toggle = element("label", "app-switch"), input = element("input"); input.type = "checkbox"; input.checked = app.enabled;
+    input.setAttribute("aria-label", `${app.platform} / ${app.bundleIdentifier} 应用转发`); input.setAttribute("role", "switch"); toggle.append(input);
+    input.addEventListener("change", () => {
+      const enabled = input.checked;
+      perform(async (active, current) => {
+        await request(active, `accounts/${encodeURIComponent(account.id)}/apps/${encodeURIComponent(app.platform)}/${encodeURIComponent(app.bundleIdentifier)}/forwarding`, { method: "PUT", body: { enabled } });
+        await load(active, current);
+      });
+    });
+    const action = element("span", "app-action", "—"); action.setAttribute("role", "cell");
+    if (account.platform === "android") {
+      const remove = element("button", "", "移除"); remove.type = "button"; remove.setAttribute("aria-label", "移除应用");
+      remove.addEventListener("click", () => {
+        if (busy || !window.confirm(`从此账号目录移除 ${app.bundleIdentifier}？后续刷新不会恢复；不会删除 Google Play 中的应用。`)) return;
+        perform(async (active, current) => {
+          await request(active, `accounts/${encodeURIComponent(account.id)}/apps/${encodeURIComponent(app.bundleIdentifier)}`, { method: "DELETE" });
+          await load(active, current); return "Android 应用已移除，可通过添加应用恢复。";
+        });
+      });
+      action.replaceChildren(remove);
+    }
+    row.append(identity, platform, packageName, source, toggle, action); return row;
+  }
+  function renderRows() {
+    let visible = 0;
+    const sections = groups().get(selected) || [];
+    for (const account of sections) {
+      const list = $(`account-apps-${account.id}`); if (!list) continue;
+      const apps = (directories.get(account.id) || []).filter((app) => (filter === "all" || app.platform === filter) && `${app.name} ${app.bundleIdentifier}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+      visible += apps.length; list.replaceChildren(...apps.map((app) => appRow(account, app)));
+    }
+    const empty = $("accountFilteredEmpty");
+    if (empty) {
+      empty.hidden = visible > 0;
+      empty.textContent = busy ? "正在读取应用目录…" : query || filter !== "all" ? "没有符合条件的应用。" : "商店尚未返回支持的应用。";
+    }
+    for (const tab of document.querySelectorAll("[data-app-platform]")) {
+      const active = tab.dataset.appPlatform === filter; tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1;
+    }
+    controls();
   }
   function render() {
-    $("accountGroups").replaceChildren();
-    const inventory = groups();
-    const selector = $("accountSelector"); selector.replaceChildren();
+    $("accountsStatus").classList.toggle("sr-only", $("accountsStatus").textContent === "账号目录已读取。");
+    $("accountGroups").replaceChildren(); $("accountSupport").replaceChildren();
+    const inspector = $("accountScreenshotSettings"); inspector.replaceChildren(); inspector.hidden = true;
+    $("accountAndroidFormHost").replaceChildren(); $("accountAndroidAccount").textContent = "";
+    const inventory = groups(), selector = $("accountSelector"); selector.replaceChildren();
     for (const [id, sections] of inventory) {
-      const option = document.createElement("option"); option.value = id;
-      option.textContent = `${nodes.find((node) => node.connectorId === id)?.name || sections[0]?.name || id} · ${platformSummary(sections).label}`;
+      const option = new Option(nodes.find((node) => node.connectorId === id)?.name || sections[0]?.name || id, id);
+      option.title = platformSummary(sections).label;
       selector.append(option);
     }
     selector.value = selected;
-    if (inventory.has(selected)) {
-      const nodeId = selected, sections = inventory.get(selected);
-      const group = document.createElement("section"); group.className = "account"; group.dataset.storeConnectorId = nodeId;
-      const title = document.createElement("h3"); title.textContent = nodes.find((node) => node.connectorId === nodeId)?.name || sections[0]?.name || nodeId; group.append(title);
-      const platform = platformSummary(sections);
-      paragraph(group, `支持平台：${platform.label}\n${platform.detail}`).classList.add("account-platform-summary");
-      paragraph(group, `商店节点：${label(nodeId)}`);
-      for (const platform of ["ios", "android"]) {
-        const platformLabel = platform === "ios" ? "iOS" : "Android", key = `${nodeId}/${platform}`;
-        const bindingLabel = document.createElement("label"); bindingLabel.htmlFor = `accountScreenshotNode-${platform}`; bindingLabel.textContent = `${platformLabel} 截图节点`;
-        const picker = document.createElement("select"); picker.id = `accountScreenshotNode-${platform}`;
-        const addOption = (value, text, disabled = false) => {
-          const option = document.createElement("option"); option.value = value; option.textContent = text; option.disabled = disabled; picker.append(option);
-        };
-        const account = sections.find((item) => item.platform === platform);
-        const previous = new Set(sections.map((item) => item.screenshotConnectorId ?? null));
-        const conflict = account?.migrationError?.startsWith("legacy_screenshot_");
-        const initial = conflict ? mixed : bindings.has(key) ? bindings.get(key) : bindings.has(nodeId) ? bindings.get(nodeId) : account ? account.screenshotConnectorId : previous.size === 1 ? [...previous][0] : "";
-        const value = screenshotDrafts.has(key) ? screenshotDrafts.get(key) : initial;
-        if (value === mixed) addOption(mixed, "历史配置有冲突，请为此平台选择截图节点", true);
-        addOption("", "不配置截图节点");
-        for (const node of nodes.filter((item) => item.kind === "screenshot" && item.enabled)) addOption(node.connectorId, label(node.connectorId));
-        if (value && value !== mixed && !nodes.some((node) => node.connectorId === value && node.kind === "screenshot" && node.enabled)) addOption(value, `${label(value)} · 当前不可用`, true);
-        picker.value = value || "";
-        const save = document.createElement("button"); save.id = `accountScreenshotSave-${platform}`; save.type = "button"; save.textContent = `保存 ${platformLabel} 截图节点`;
-        picker.addEventListener("change", () => { screenshotDrafts.set(key, picker.value); controls(); });
-        save.addEventListener("click", () => {
-          const connectorId = picker.value || null;
-          if (connectorId === mixed) return;
-          perform(async (active, current) => {
-            await request(active, `accounts/store-connectors/${encodeURIComponent(nodeId)}/screenshot-connector`, { method: "PUT", body: { platform, connectorId } });
-            screenshotDrafts.delete(key);
-            await load(active, current);
-            return `${platformLabel} 截图节点已保存，已创建任务不受影响。`;
-          });
-        });
-        group.append(bindingLabel, picker, save);
+    const sections = inventory.get(selected);
+    $("accountSyncOverview").hidden = false;
+    if (!sections) { $("accountAppsEmpty").hidden = inventory.size > 0; controls(); return; }
+    $("accountAppsEmpty").hidden = true;
+    const store = nodes.find((node) => node.connectorId === selected);
+    for (const platform of ["ios", "android"]) {
+      const account = sections.find((item) => item.platform === platform);
+      const card = element("div", "account-platform-status"); card.dataset.platform = platform;
+      const heading = element("div", "account-platform-heading");
+      heading.append(element("strong", "", platform === "ios" ? "iOS" : "Android"));
+      const status = account?.catalogStatus;
+      const configured = ["ready", "failed"].includes(status);
+      const indicator = configured ? state(store) : element("span", "platform-config-state", ({not_configured:"未配置",unsupported:"节点不支持",identity_changed:"账号待确认"})[status] || "待确认");
+      if (account?.enabled === false) { indicator.textContent = "账号已停用"; indicator.dataset.online = "false"; }
+      heading.append(indicator); card.append(heading);
+      const sync = element("p", "account-platform-sync");
+      if (account?.lastCatalogAt != null && Number.isFinite(new Date(account.lastCatalogAt * 1000).getTime())) {
+        const date = new Date(account.lastCatalogAt * 1000), time = element("time");
+        time.dateTime = date.toISOString(); time.title = date.toLocaleString("zh-CN", {hour12:false});
+        time.textContent = new Intl.DateTimeFormat("zh-CN", {month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}).format(date).replace(/\//g, "-");
+        sync.append(document.createTextNode("应用列表同步于 "), time);
+      } else sync.textContent = "应用列表尚未同步";
+      card.append(sync);
+      if (status === "failed" || status === "identity_changed" || account?.catalogError) {
+        const warning = element("p", "account-platform-warning", status === "identity_changed" ? "账号身份已变化，请确认配置" : "应用列表同步失败，保留上次数据");
+        warning.title = account?.catalogError || "原因未提供"; card.append(warning);
       }
-      if (!sections.length) paragraph(group, "尚无平台目录。可先分别配置 iOS 和 Android 截图节点，目录上报后沿用对应平台的选择。");
-      for (const account of sections.sort((a, b) => b.platform.localeCompare(a.platform))) {
-        const section = document.createElement("section"); section.dataset.accountId = account.id;
-        const heading = document.createElement("h4"); heading.textContent = account.platform === "ios" ? "iOS 目录" : "Android 目录"; section.append(heading);
-        paragraph(section, `目录 ID：${account.id}\n状态：${account.catalogStatus} · 错误：${account.catalogError || "无"}\n最后成功：${account.lastCatalogAt == null ? "尚无" : new Date(account.lastCatalogAt * 1000).toLocaleString()}\n账号：${account.enabled ? "启用" : "停用"} · 迁移问题：${account.migrationError || "无"}\n截图节点：${label(account.screenshotConnectorId)}`);
-        if (account.platform === "android") {
-          const form = document.createElement("form"); form.className = "android-app-form";
-          const draft = drafts.get(account.id) || { bundleIdentifier: "", name: "" };
-          drafts.set(account.id, draft);
-          for (const [field, labelText, required] of [["bundleIdentifier", "Android 包名", true], ["name", "应用名称（选填）", false]]) {
-            const label = document.createElement("label"), input = document.createElement("input");
-            input.id = `android-app-${account.id}-${field}`; input.name = field; input.required = required;
-            input.maxLength = field === "name" ? 160 : 180; input.value = draft[field]; input.autocomplete = "off";
-            label.htmlFor = input.id; label.textContent = labelText;
-            input.addEventListener("input", () => { draft[field] = input.value; });
-            form.append(label, input);
-          }
-          const add = document.createElement("button"); add.type = "submit"; add.textContent = "添加应用"; form.append(add);
-          form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            const body = { bundleIdentifier: draft.bundleIdentifier.trim(), name: draft.name.trim() || null };
-            perform(async (active, current) => {
-              await request(active, `accounts/${encodeURIComponent(account.id)}/apps`, { method: "POST", body });
-              drafts.delete(account.id); await load(active, current);
-              return "Android 应用已添加。";
-            });
-          });
-          section.append(form);
-        }
-        const apps = directories.get(account.id);
-        if (!apps) paragraph(section, "目录读取失败，请重新读取。");
-        else if (!apps.length) paragraph(section, "商店尚未返回支持的应用。");
-        const list = document.createElement("ul");
-        for (const app of apps || []) {
-          const row = document.createElement("li"); row.className = "account-app"; row.dataset.identifier = app.bundleIdentifier;
-          paragraph(row, `${app.name} · ${app.platform} / ${app.bundleIdentifier}\n商店应用 ID：${app.storeAppId || "无"} · 路由：${app.resolutionStatus}\n截图路由：${app.screenshotResolutionStatus}`);
-          paragraph(row, `来源：${({manual:"手动添加",retained:"升级保留",catalog:"商店上报"})[app.source] || "商店上报"}`);
-          const toggle = document.createElement("label"); toggle.className = "toggle";
-          const input = document.createElement("input"); input.type = "checkbox"; input.checked = app.enabled; input.setAttribute("aria-label", `${app.platform} / ${app.bundleIdentifier} 应用转发`);
-          const text = document.createElement("span"); text.textContent = "开启应用转发"; toggle.append(input, text); row.append(toggle);
-          input.addEventListener("change", () => {
-            const enabled = input.checked;
-            perform(async (active, current) => {
-              await request(active, `accounts/${encodeURIComponent(account.id)}/apps/${encodeURIComponent(app.platform)}/${encodeURIComponent(app.bundleIdentifier)}/forwarding`, { method: "PUT", body: { enabled } });
-              await load(active, current);
-              return enabled ? "应用已开启转发。" : "应用已关闭转发，已创建任务继续执行。";
-            });
-          });
-          if (account.platform === "android") {
-            const remove = document.createElement("button"); remove.type = "button"; remove.className = "quiet"; remove.textContent = "移除应用";
-            remove.addEventListener("click", () => {
-              if (busy || !window.confirm(`从此账号目录移除 ${app.bundleIdentifier}？后续刷新不会恢复；不会删除 Google Play 中的应用。`)) return;
-              perform(async (active, current) => {
-                await request(active, `accounts/${encodeURIComponent(account.id)}/apps/${encodeURIComponent(app.bundleIdentifier)}`, { method: "DELETE" });
-                await load(active, current); return "Android 应用已移除，可通过添加应用恢复。";
-              });
-            });
-            row.append(remove);
-          }
-          list.append(row);
-        }
-        section.append(list); group.append(section);
-      }
-      $("accountGroups").append(group);
+      $("accountSupport").append(card);
     }
-    $("accountAppsEmpty").hidden = inventory.size > 0;
-    controls();
+    const group = element("section", "account-group"); group.dataset.storeConnectorId = selected;
+    group.append(element("h3", "sr-only", store?.name || sections[0]?.name || selected));
+    const platform = platformSummary(sections);
+    metadata(group, `支持平台：${platform.label}\n${platform.detail}`, "account-platform-summary sr-only");
+    for (const account of sections) {
+      const issues = [];
+      if (!account.enabled) issues.push("账号已停用");
+      if (account.migrationError) issues.push(`迁移问题：${account.migrationError}`);
+      if (issues.length) metadata(group, `${account.platform === "ios" ? "iOS" : "Android"}：${issues.join("；")}`, "catalog-warning");
+    }
+    inspector.hidden = false;
+    const accountName = `当前账号：${store?.name || sections[0]?.name || selected}`;
+    inspector.append(element("p", "inspector-account", accountName));
+    $("accountAndroidAccount").textContent = accountName;
+    for (const account of sections.filter(account => account.platform === "android")) $("accountAndroidFormHost").append(androidForm(account));
+    const band = element("div", "bindings-band"); for (const platform of ["ios","android"]) band.append(binding(platform, sections)); inspector.append(band);
+    const toolbar = element("div", "app-toolbar"), tabs = element("div", "app-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "应用平台");
+    const all = sections.flatMap((account) => directories.get(account.id) || []);
+    for (const [value, title] of [["all","全部应用"],["ios","iOS"],["android","Android"]]) {
+      const count = value === "all" ? all.length : all.filter((app) => app.platform === value).length;
+      const button = element("button", "", `${title} (${count})`); button.type = "button"; button.dataset.appPlatform = value; button.setAttribute("role", "tab");
+      button.addEventListener("click", () => { filter = value; renderRows(); });
+      button.addEventListener("keydown", (event) => {
+        if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+        event.preventDefault(); const choices = [...tabs.children], index = choices.indexOf(button);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + choices.length) % choices.length;
+        choices[next].click(); choices[next].focus();
+      }); tabs.append(button);
+    }
+    const search = element("label", "app-search"); search.append(icon("search"));
+    const input = element("input"); input.id = "accountAppSearch"; input.type = "search"; input.value = query; input.placeholder = "搜索应用名称或包名"; input.setAttribute("aria-label", "搜索应用名称或包名");
+    input.addEventListener("input", () => { query = input.value; renderRows(); }); search.append(input); toolbar.append(tabs, search); group.append(toolbar);
+    const header = element("div", "app-table-header"); header.setAttribute("role", "row");
+    for (const label of ["应用","平台","包名","来源","转发","操作"]) { const cell = element("span", "", label); cell.setAttribute("role","columnheader"); header.append(cell); }
+    group.append(header);
+    for (const account of [...sections].sort((a, b) => b.platform.localeCompare(a.platform))) {
+      const section = element("section", "app-section"); section.dataset.accountId = account.id;
+      section.append(element("h4", "sr-only", account.platform === "ios" ? "iOS 目录" : "Android 目录"));
+      const list = element("ul", "app-table"); list.id = `account-apps-${account.id}`; list.setAttribute("role", "rowgroup"); section.append(list); group.append(section);
+    }
+    const empty = element("p", "app-empty"); empty.id = "accountFilteredEmpty"; group.append(empty);
+    group.append(element("p", "account-note", "iOS 应用由商店目录同步 · Android 支持手动管理"));
+    $("accountGroups").append(group); renderRows();
   }
   async function load(active, current) {
     const [inventory, result] = await Promise.all([request(active, "connectors"), request(active, "accounts")]);
     if (current !== epoch || active.signal.aborted) return;
     nodes = inventory.connectors; accounts = result.accounts;
+    onInventory(accounts);
     bindings = new Map((result.screenshotBindings || []).map((binding) => [binding.storeConnectorId, binding.connectorId]));
     for (const binding of result.platformScreenshotBindings || []) bindings.set(`${binding.storeConnectorId}/${binding.platform}`, binding.connectorId);
     const grouped = groups();
@@ -190,29 +291,48 @@ export function bindAccounts(request, getSession) {
     render();
     if (next.size !== selectedAccounts.length) throw new Error("部分目录读取失败，请重新读取。");
   }
+  function feedback(message = "", kind = "") {
+    const target = $("accountAndroidDialog").open ? "accountAndroidStatus" : $("accountScreenshotDialog").open ? "accountScreenshotStatus" : "accountsStatus";
+    for (const id of ["accountsStatus", "accountAndroidStatus", "accountScreenshotStatus"]) {
+      $(id).textContent = id === target ? message : "";
+      $(id).dataset.kind = id === target ? kind : "";
+    }
+  }
   async function perform(action) {
     const active = getSession(); if (!active || busy) return;
     const current = ++epoch; busy = true; controls();
-    $("accountsStatus").textContent = "正在读取目录…";
+    feedback("正在读取目录…");
+    $("accountsStatus").classList.remove("sr-only");
     try {
       const message = await action(active, current);
-      if (current === epoch && !active.signal.aborted) $("accountsStatus").textContent = message || "账号目录已读取。";
+      if (current === epoch && !active.signal.aborted) feedback(message || "账号目录已读取。", "success");
     } catch (error) {
-      if (current === epoch && !active.signal.aborted) $("accountsStatus").textContent = error.message || "目录操作失败，请重试。";
+      if (current === epoch && !active.signal.aborted) feedback(error.message || "目录操作失败，请重试。", "error");
     } finally { if (current === epoch) { busy = false; render(); } }
   }
+
   $("accountsReload").addEventListener("click", () => perform(load));
   $("accountSelector").addEventListener("change", () => {
-    selected = $("accountSelector").value; directories = new Map();
+    workspace.closeAccountPanels();
+    selected = $("accountSelector").value; directories = new Map(); filter = "all"; query = "";
     $("accountMigrationIssues").textContent = ""; render(); perform(load);
+  });
+  $("accountAddAndroid").addEventListener("click", () => {
+    if (busy || $("accountAddAndroid").disabled) return;
+    if (!$("accountAndroidDialog").open) return;
+    feedback();
+    $("accountAndroidFormHost").querySelector("input")?.focus();
+  });
+  $("accountScreenshotOpen").addEventListener("click", () => {
+    if ($("accountScreenshotDialog").open) feedback();
   });
   return {
     show() { $("accountsWorkspace").hidden = false; $("accountsWorkspace").open = true; perform(load); },
     reset() {
-      epoch++; busy = false; accounts = []; nodes = []; directories = new Map(); bindings = new Map(); selected = "";
+      epoch++; busy = false; accounts = []; nodes = []; directories = new Map(); bindings = new Map(); selected = ""; filter = "all"; query = "";
       drafts.clear(); screenshotDrafts.clear();
       $("accountsWorkspace").hidden = true; $("accountsWorkspace").open = false;
-      $("accountMigrationIssues").textContent = ""; $("accountsStatus").textContent = ""; render();
+      $("accountMigrationIssues").textContent = ""; feedback(); render();
     },
   };
 }

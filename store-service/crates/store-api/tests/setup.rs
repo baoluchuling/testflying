@@ -151,6 +151,7 @@ async fn setup_page_is_public_without_exposing_authentication_or_external_script
         .to_str()
         .unwrap();
     assert!(csp.contains("script-src 'self'"));
+    assert!(csp.contains("font-src 'self'"));
     assert!(csp.contains("frame-ancestors 'none'"));
     assert!(!csp.contains("unsafe-inline"));
     assert!(!csp.contains("unsafe-eval"));
@@ -275,6 +276,25 @@ async fn setup_api_requires_https_and_administrator_before_accessing_nodes() {
 async fn setup_assets_have_explicit_types_and_cannot_read_arbitrary_files() {
     for (file, kind) in [
         ("app.mjs", "text/javascript"),
+        ("workspace.mjs", "text/javascript"),
+        ("nodes.mjs", "text/javascript"),
+        ("font-inter.woff2", "font/woff2"),
+        ("font-license.txt", "text/plain"),
+        ("icon-send.svg", "image/svg+xml"),
+        ("icon-stack-2.svg", "image/svg+xml"),
+        ("icon-device-desktop.svg", "image/svg+xml"),
+        ("icon-key.svg", "image/svg+xml"),
+        ("icon-file-text.svg", "image/svg+xml"),
+        ("icon-settings.svg", "image/svg+xml"),
+        ("icon-lock.svg", "image/svg+xml"),
+        ("icon-refresh.svg", "image/svg+xml"),
+        ("icon-plus.svg", "image/svg+xml"),
+        ("icon-x.svg", "image/svg+xml"),
+        ("icon-chevron-down.svg", "image/svg+xml"),
+        ("icon-search.svg", "image/svg+xml"),
+        ("icon-brand-apple.svg", "image/svg+xml"),
+        ("icon-brand-android.svg", "image/svg+xml"),
+        ("icon-license.txt", "text/plain"),
         ("store-upgrades.mjs", "text/javascript"),
         ("integrations.mjs", "text/javascript"),
         ("packager.mjs", "text/javascript"),
@@ -311,6 +331,8 @@ async fn setup_assets_have_explicit_types_and_cannot_read_arbitrary_files() {
         "service.env",
         "%2e%2e%2fsecret",
         "unknown.js",
+        "icon-unknown.svg",
+        "icons/LICENSE",
     ] {
         let response = app()
             .oneshot(

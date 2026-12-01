@@ -409,7 +409,7 @@ if """ + repr(restart_center) + """ :
                   "center startup and subsequent HTTP requests recorded")
             check(request("/v1/logs", snapshot["token"])[0] == 401,
                   "business credentials cannot read administrator logs")
-            for asset in ("logs.mjs", "app.mjs", "accounts.mjs", "versions.mjs", "skills.mjs", "store-upgrades.mjs", "packager.mjs", "index.html", "style.css", "forwarding.mjs", "screenshot-settings.mjs"):
+            for asset in ("logs.mjs", "app.mjs", "accounts.mjs", "workspace.mjs", "nodes.mjs", "versions.mjs", "skills.mjs", "store-upgrades.mjs", "packager.mjs", "index.html", "style.css", "forwarding.mjs", "screenshot-settings.mjs"):
                 path = "/connector-setup/" + ("" if asset == "index.html" else asset)
                 status, content = request(path)
                 check(status == 200 and content == center_source("crates/store-api/src/setup/"+asset),

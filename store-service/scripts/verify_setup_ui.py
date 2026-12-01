@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import uuid
 
 from verify_store_refactor import PROJECT, managed_root
 
@@ -36,7 +37,8 @@ def main() -> None:
         env["SETUP_BASE_URL"] = private["url"].replace("http://", "https://", 1)
         env["SETUP_ADMIN_TOKEN"] = private["token"]
         env["NODE_EXTRA_CA_CERTS"] = str(PROJECT / "deploy/testflying-prod-ca.crt")
-    profile = tmp / "chrome-profile"
+    profile = tmp / ("chrome-profile-" + uuid.uuid4().hex)
+    profile.mkdir(mode=0o700)
     executable = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     chrome = subprocess.Popen([executable, "--headless=new", "--remote-debugging-port=0",
                                "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + str(profile),
@@ -46,7 +48,8 @@ def main() -> None:
                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         endpoint = profile / "DevToolsActivePort"
-        for _ in range(100):
+        startup_deadline = time.monotonic() + 30
+        while time.monotonic() < startup_deadline:
             if endpoint.exists():
                 break
             if chrome.poll() is not None:

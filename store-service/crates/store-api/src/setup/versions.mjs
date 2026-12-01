@@ -8,5 +8,9 @@ export function versionLabel(node) {
 }
 
 export function nodeLabel(node) {
-  return `${node.name} · ${node.enabled ? (node.connected ? "已连接" : "未连接") : "已停用"} · ${versionLabel(node)}`;
+  return node.name;
+}
+
+export function nodeDetails(node) {
+  return `${node.enabled ? (node.connected ? "已连接" : "未连接") : "已停用"} · ${versionLabel(node)}`;
 }

@@ -7,6 +7,19 @@ export function bindLogs(request, getSession) {
   let downloading = false;
   let downloadEpoch = 0;
   let logNodes = [];
+  let traceRequestId = "";
+
+  function clearTrace() {
+    traceRequestId = "";
+    $("logTrace").hidden = true; $("logTraceId").textContent = "";
+  }
+
+  function empty(title, description) {
+    $("logEmpty").replaceChildren();
+    const heading = document.createElement("h3"), hint = document.createElement("p");
+    heading.textContent = title; hint.textContent = description;
+    $("logEmpty").append(heading, hint); $("logEmpty").hidden = false;
+  }
 
   function selectedNode() { return logNodes.find((node) => node.connectorId === $("nodeLogSelect").value); }
   function updateDownload() {
@@ -16,10 +29,13 @@ export function bindLogs(request, getSession) {
   }
   function setNodes(nodes) {
     const selected = $("nodeLogSelect").value;
+    const selectedFilter = $("logConnectorId").value;
     logNodes = nodes.filter((node) => node.kind !== "screenshot");
-    $("nodeLogSelect").replaceChildren(...logNodes.map((node) => new Option(`${node.name} · ${node.connected ? "已连接" : "未连接"}${node.logsAvailable ? "" : " · 需升级"}`, node.connectorId)));
+    $("nodeLogSelect").replaceChildren(...logNodes.map((node) => new Option(node.name, node.connectorId)));
     if (!logNodes.length) $("nodeLogSelect").add(new Option("暂无商店节点", ""));
     if (logNodes.some((node) => node.connectorId === selected)) $("nodeLogSelect").value = selected;
+    $("logConnectorId").replaceChildren(new Option("全部账号节点", ""), ...logNodes.map((node) => new Option(node.name, node.connectorId)));
+    if (logNodes.some((node) => node.connectorId === selectedFilter)) $("logConnectorId").value = selectedFilter;
     updateDownload();
   }
   async function download() {
@@ -59,10 +75,14 @@ export function bindLogs(request, getSession) {
     $("nodeLogRefresh").disabled = false;
     cursor = undefined;
     filters = undefined;
+    clearTrace();
     $("logWorkspace").hidden = true;
     $("logWorkspace").open = false;
     $("logFilters").reset();
     $("logEntries").replaceChildren();
+    $("logEntries").setAttribute("aria-busy", "false");
+    $("logResultCount").textContent = "事件记录";
+    empty("查询运行记录", "设置筛选条件，查看最近七天的请求、转发与错误。");
     $("logStatus").textContent = "";
     $("logSearch").disabled = false;
     $("logMore").hidden = true;
@@ -70,7 +90,8 @@ export function bindLogs(request, getSession) {
 
   function selectedFilters() {
     const query = new URLSearchParams({ limit: "100" });
-    for (const [id, key] of [["logRequestId", "requestId"], ["logIdentifier", "identifier"], ["logPlatform", "platform"], ["logConnectorId", "connectorId"]]) {
+    if (traceRequestId) query.set("requestId", traceRequestId);
+    for (const [id, key] of [["logPlatform", "platform"], ["logConnectorId", "connectorId"]]) {
       const value = $(id).value.trim();
       if (value) query.set(key, value);
     }
@@ -80,11 +101,44 @@ export function bindLogs(request, getSession) {
 
   function render(entry) {
     const row = document.createElement("details");
+    row.className = "log-entry";
     const summary = document.createElement("summary");
-    summary.textContent = `${new Date(entry.timestampMs).toLocaleString()} · ${entry.event} · ${entry.status ?? "—"}${entry.identifier ? ` · ${entry.identifier}` : ""}`;
+    const text = (tag, className, value) => {
+      const node = document.createElement(tag); node.className = className; node.textContent = value; return node;
+    };
+    const date = new Date(entry.timestampMs), validDate = !Number.isNaN(date.getTime());
+    const time = text("span", "log-time", validDate ? date.toLocaleTimeString("zh-CN", {hour12:false}) : "—");
+    time.append(text("small", "", validDate ? date.toLocaleDateString("zh-CN") : "时间未知"));
+    const event = text("span", "log-event", entry.event || "未命名事件");
+    event.title = entry.event || "未命名事件";
+    event.append(text("small", "", entry.requestId || "无请求 ID"));
+    const status = Number.isInteger(entry.status) ? entry.status : null;
+    const result = text("span", "log-result", status === null ? "—" : String(status));
+    const businessFailed = ["failed", "blocked"].includes(entry.details?.response?.businessStatus) || entry.details?.response?.canSync === false;
+    result.dataset.kind = businessFailed || status >= 400 ? "error" : status >= 200 && status < 300 ? "success" : "neutral";
+    if (businessFailed) result.textContent = status === null ? "业务失败" : `${status} / 失败`;
+    const app = text("span", "log-app", entry.identifier || "系统事件");
+    app.title = entry.identifier || "系统事件";
+    app.append(text("small", "", entry.platform === "ios" ? "iOS" : entry.platform === "android" ? "Android" : "—"));
+    const arrow = document.createElement("img"); arrow.className = "log-disclosure"; arrow.src = "./icon-chevron-down.svg"; arrow.alt = "";
+    summary.append(time, event, result, app, arrow);
+    const body = document.createElement("div"); body.className = "log-entry-body";
+    const facts = document.createElement("dl"); facts.className = "log-facts";
+    for (const [label, value] of [["请求 ID",entry.requestId],["节点 ID",entry.connectorId]]) {
+      if (!value) continue;
+      facts.append(text("dt", "", label), text("dd", "", value));
+    }
+    if (facts.childElementCount) body.append(facts);
+    const raw = document.createElement("details"); raw.className = "log-raw";
+    raw.append(text("summary", "", "原始 JSON"));
     const content = document.createElement("pre");
     content.textContent = JSON.stringify(entry, null, 2);
-    row.append(summary, content);
+    raw.append(content);
+    const error = entry.details?.error;
+    if (error) {
+      const message = typeof error === "string" ? error : error.message || error.code;
+      if (message) body.append(text("p", "log-error-message", message));
+    }
     if (entry.requestId) {
       const trace = document.createElement("button");
       trace.type = "button";
@@ -93,11 +147,13 @@ export function bindLogs(request, getSession) {
       trace.addEventListener("click", () => {
         if (busy) return;
         $("logFilters").reset();
-        $("logRequestId").value = entry.requestId;
+        traceRequestId = entry.requestId;
+        $("logTraceId").textContent = entry.requestId; $("logTrace").hidden = false;
         load(false);
       });
-      row.append(trace);
+      body.append(trace);
     }
+    body.append(raw); row.append(summary, body);
     return row;
   }
 
@@ -109,11 +165,15 @@ export function bindLogs(request, getSession) {
     $("logSearch").disabled = true;
     $("logMore").disabled = true;
     $("logStatus").textContent = "正在查询…";
+    $("logStatus").classList.remove("sr-only"); $("logStatus").dataset.kind = "info";
+    $("logEntries").setAttribute("aria-busy", "true");
     if (!more) {
       cursor = undefined;
       filters = selectedFilters();
       $("logEntries").replaceChildren();
       $("logMore").hidden = true;
+      $("logResultCount").textContent = "事件记录";
+      empty("正在查询日志…", "正在读取最近七天的运行记录。");
     }
     const query = new URLSearchParams(filters);
     if (more && cursor) query.set("before", cursor);
@@ -121,21 +181,32 @@ export function bindLogs(request, getSession) {
       const result = await request(active, `logs?${query}`);
       if (sequence !== current || active.signal.aborted) return;
       $("logEntries").append(...result.entries.map(render));
+      const count = $("logEntries").childElementCount;
+      $("logResultCount").textContent = `已显示 ${count} 条事件`;
+      $("logEmpty").hidden = count > 0;
+      if (!count) empty("没有匹配日志", "尝试选择其他账号节点、平台或关闭失败筛选。");
       cursor = result.nextCursor;
       $("logMore").hidden = !cursor;
-      $("logStatus").textContent = result.entries.length ? "仅展示最近七天。展开事件可查看详情。" : "没有匹配日志。";
+      $("logStatus").textContent = count ? "仅展示最近七天。展开事件可查看详情。" : "没有匹配日志。";
+      $("logStatus").classList.toggle("sr-only", count > 0);
     } catch (error) {
-      if (sequence === current && !active.signal.aborted) $("logStatus").textContent = error.message || "日志查询失败";
+      if (sequence === current && !active.signal.aborted) {
+        $("logStatus").textContent = error.message || "日志查询失败";
+        $("logStatus").classList.remove("sr-only"); $("logStatus").dataset.kind = "error";
+        if (!$("logEntries").childElementCount) empty("日志暂时无法读取", "请稍后重新查询。");
+      }
     } finally {
       if (sequence === current) {
         busy = false;
         $("logSearch").disabled = false;
         $("logMore").disabled = false;
+        $("logEntries").setAttribute("aria-busy", "false");
       }
     }
   }
 
-  $("logFilters").addEventListener("submit", (event) => { event.preventDefault(); load(false); });
+  $("logFilters").addEventListener("submit", (event) => { event.preventDefault(); if (busy) return; clearTrace(); load(false); });
+  $("logTraceClear").addEventListener("click", () => { if (busy) return; clearTrace(); load(false); });
   $("logMore").addEventListener("click", () => load(true));
   return { reset, setNodes, show() { $("logWorkspace").hidden = false; } };
 }

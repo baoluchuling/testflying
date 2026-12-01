@@ -54,6 +54,7 @@ export function bindScreenshotSettings(request, getSession) {
     $("screenshotNotificationState").value = value.notification.status === "not_configured"
       ? "未配置完整地址与 Token；不影响截图执行" : "已配置；任务结束后自动回传 Studio";
     clearSecrets();
+    $("ossCredentialsState").textContent = value.oss.accessKeySecretConfigured ? "已配置" : "未配置";
     validate();
   }
 
@@ -100,6 +101,10 @@ export function bindScreenshotSettings(request, getSession) {
   }
 
   form.addEventListener("input", validate);
+  form.addEventListener("invalid", (event) => {
+    const details = event.target.closest("details");
+    if (details && form.contains(details)) details.open = true;
+  }, true);
   form.addEventListener("submit", (event) => { event.preventDefault(); perform(true); });
   $("screenshotSettingsRefresh").addEventListener("click", () => perform());
   return {
@@ -110,6 +115,8 @@ export function bindScreenshotSettings(request, getSession) {
       workspace.hidden = true;
       workspace.open = false;
       form.reset();
+      $("ossCredentials").open = false;
+      $("ossCredentialsState").textContent = "未读取";
       clearSecrets();
       for (const id of secrets) $(id).placeholder = "";
       $("screenshotSettingsStatus").textContent = "";

@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{bearer, registry::secret_eq, ApiState, Result, StoreError};
 
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
 const SESSION_COOKIE: &str = "__Secure-tf-setup";
 const SESSION_HEADER: &str = "x-testflying-setup";
 const SESSION_LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
@@ -245,9 +245,85 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
         };
     }
     let (kind, bytes): (&str, &[u8]) = match name.as_str() {
+        "font-inter.woff2" => (
+            "font/woff2",
+            include_bytes!("setup/fonts/InterVariable.woff2"),
+        ),
+        "font-license.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("setup/fonts/OFL.txt"),
+        ),
         "app.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("setup/app.mjs"),
+        ),
+        "workspace.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("setup/workspace.mjs"),
+        ),
+        "nodes.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("setup/nodes.mjs"),
+        ),
+        "icon-send.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/send.svg"),
+        ),
+        "icon-stack-2.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/stack-2.svg"),
+        ),
+        "icon-device-desktop.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/device-desktop.svg"),
+        ),
+        "icon-key.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/key.svg"),
+        ),
+        "icon-file-text.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/file-text.svg"),
+        ),
+        "icon-settings.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/settings.svg"),
+        ),
+        "icon-lock.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/lock.svg"),
+        ),
+        "icon-refresh.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/refresh.svg"),
+        ),
+        "icon-plus.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/plus.svg"),
+        ),
+        "icon-x.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/x.svg"),
+        ),
+        "icon-chevron-down.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/chevron-down.svg"),
+        ),
+        "icon-search.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/search.svg"),
+        ),
+        "icon-brand-apple.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/brand-apple.svg"),
+        ),
+        "icon-brand-android.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/brand-android.svg"),
+        ),
+        "icon-license.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!("setup/icons/LICENSE"),
         ),
         "versions.mjs" => (
             "text/javascript; charset=utf-8",

@@ -18,21 +18,51 @@ function compareVersions(left, right) {
   return 0;
 }
 
+function capability(node) {
+  if (node.supported === true) return { label: "已启用", state: "enabled" };
+  if (node.supported !== false) return { label: "未上报", state: "unknown" };
+  if (["manual_install_required", "current", "newer", "unknown_version"].includes(node.reason)) return { label: "未启用", state: "manual" };
+  if (node.reason === "release_unavailable") return { label: "暂不可用", state: "unavailable" };
+  return { label: "不支持", state: "unsupported" };
+}
+
+function element(tag, className, text) {
+  const value = document.createElement(tag);
+  if (className) value.className = className;
+  if (text !== undefined) value.textContent = text;
+  return value;
+}
+
+function cell(label, text, className = "") {
+  const value = element("div", `upgrade-cell ${className}`, text);
+  value.setAttribute("role", "cell"); value.dataset.label = label;
+  return value;
+}
+
 export function bindStoreUpgrades(request, getSession) {
   const $ = (id) => document.getElementById(id);
-  let overview, batch, busy = false, epoch = 0, timer;
+  let overview, batch, busy = false, loadError = false, epoch = 0, timer;
   const storeNodes = () => (overview?.nodes || []).filter((node) => node.kind === "store");
   const onlineNodes = () => storeNodes().filter((node) => node.online && node.enabled);
   const isActive = () => batch?.state === "active";
   function cancelTimer() { clearTimeout(timer); timer = undefined; }
   function controls() {
-    $("storeUpgradeStart").textContent = `升级全部在线商店节点（${onlineNodes().length}）`;
     const hasNewVersion = onlineNodes().some((node) => compareVersions(node.version, overview?.latestVersion) === -1);
+    $("storeUpgradeStart").textContent = isActive() ? "升级进行中" : busy ? "正在读取状态…"
+      : hasNewVersion ? `升级全部在线商店节点（${onlineNodes().length}）`
+      : overview ? "暂无可升级节点" : "暂未读取升级状态";
     $("storeUpgradeStart").disabled = busy || isActive() || !hasNewVersion;
     $("storeUpgradeRefresh").disabled = busy;
+    const allCurrent = onlineNodes().length > 0 && onlineNodes().every((node) => compareVersions(node.version, overview?.latestVersion) === 0);
+    const entry = $("storeUpgradeEntryState");
+    entry.textContent = isActive() ? "升级进行中" : busy ? "读取中" : loadError ? "读取失败"
+      : hasNewVersion ? "有新版可用" : allCurrent ? "已是最新" : !overview ? "尚未读取"
+      : !storeNodes().length ? "暂无商店节点" : !onlineNodes().length ? "暂无在线节点" : "版本待确认";
+    entry.dataset.state = loadError ? "error" : isActive() ? "active" : hasNewVersion ? "outdated" : "idle";
   }
   function render() {
-    $("storeUpgradeVersion").textContent = `最新商店版本：${overview?.latestVersion || "尚未发布"}`;
+    $("storeUpgradeVersion").textContent = `最新版本 ${overview?.latestVersion || "尚未发布"}`;
+    $("storeUpgradeDialogVersion").textContent = $("storeUpgradeVersion").textContent;
     $("storeUpgradeBatch").textContent = batch ? `批次：${batch.batchId} · 目标 ${batch.version} · ${isActive() ? "进行中" : "已结束"}` : "";
     const results = new Map((batch?.nodes || []).map((node) => [node.connectorId, node]));
     const rows = storeNodes().map((node) => ({ node, result: results.get(node.connectorId) }));
@@ -42,26 +72,41 @@ export function bindStoreUpgrades(request, getSession) {
       if (!rows.some(({ node }) => node.connectorId === result.connectorId)) rows.push({ node: result, result });
     }
     $("storeUpgradeNodes").replaceChildren(...rows.map(({ node, result }) => {
-      const row = document.createElement("li");
+      const row = element("li", "upgrade-row"); row.setAttribute("role", "row");
       row.dataset.connectorId = node.connectorId;
-      const label = document.createElement("strong"); label.textContent = node.name || node.connectorId;
-      const metadata = document.createElement("p");
-      metadata.textContent = `当前版本 ${node.version || "未知"} · ${node.target || "系统未知"} · ${node.online === undefined ? "批次记录" : node.online ? "在线" : "未连接"}`;
-      const state = document.createElement("p");
+      const name = cell("节点", undefined, "upgrade-name");
+      const icon = element("img"); icon.src = "./icon-device-desktop.svg"; icon.alt = "";
+      name.append(icon, element("strong", "", node.name || node.connectorId));
+      const system = { "windows-amd64": "Windows · x64", "darwin-arm64": "macOS · Apple Silicon", "darwin-amd64": "macOS · Intel", "linux-amd64": "Linux · x64" }[node.target] || node.target || "未上报";
+      const target = cell("系统", system, "upgrade-system");
+      const version = cell("当前版本", node.version || "未上报", "upgrade-version");
+      const connection = cell("连接状态");
+      const connectionState = node.enabled === false ? "disabled" : node.online === undefined ? "unknown" : node.online ? "online" : "offline";
+      const connected = element("span", "node-state", {disabled:"已停用",unknown:"批次记录",online:"在线",offline:"离线"}[connectionState]);
+      connected.dataset.state = connectionState; connection.append(connected);
+      const supported = capability(node);
+      const support = cell("后台更新");
+      const badge = element("span", "upgrade-capability", supported.label); badge.dataset.state = supported.state;
+      badge.title = supported.state === "manual" ? REASONS.manual_install_required : REASONS[node.reason] || supported.label;
+      support.append(badge);
+      const state = cell("升级结果", undefined, "upgrade-result");
       const reason = result?.reason || (!node.supported ? node.reason : undefined);
       const comparison = compareVersions(node.version, overview?.latestVersion);
       const summary = result ? STATES[result.state] || "状态待确认"
-        : !node.enabled ? "节点已停用" : !node.online ? "本次跳过，未连接节点不会自动加入批次"
-        : reason ? REASONS[reason] || "当前节点暂不支持后台升级"
-        : comparison === 0 ? "已是最新版本，将跳过" : comparison === 1 ? "高于发布版本，将跳过"
-        : comparison === -1 ? "有新版可用" : "版本未知，请手动安装一次新版";
-      state.textContent = summary + (result && reason ? ` · ${REASONS[reason] || "请检查节点安装与连接状态"}` : "")
-        + (!node.supported && ["current", "newer"].includes(node.reason) ? " · 尚未启用后台更新，需手动运行一次新版安装入口" : "")
-        + (result?.errorCode ? ` · 错误码：${result.errorCode}` : "");
+        : node.enabled === false ? "已停用" : node.online === false ? "本次跳过"
+        : node.online === undefined ? "状态待确认"
+        : comparison === 0 ? "已是最新" : comparison === 1 ? "高于发布版本"
+        : reason === "manual_install_required" ? "需手动安装"
+        : reason && !["current", "newer"].includes(reason) ? "暂不可升级"
+        : comparison === -1 ? "有新版可用" : "版本待确认";
+      state.append(element("span", "", summary));
+      if (result && reason) state.append(element("small", "upgrade-result-note", REASONS[reason] || "请检查节点安装与连接状态"));
+      if (result?.errorCode) state.append(element("small", "upgrade-result-note", `错误码：${result.errorCode}`));
       row.dataset.state = result?.state || "idle";
-      row.append(label, metadata, state); return row;
+      row.append(name, target, version, connection, support, state); return row;
     }));
     $("storeUpgradeEmpty").hidden = rows.length !== 0;
+    $("storeUpgradeCapabilityHint").hidden = !storeNodes().some((node) => capability(node).state === "manual");
     controls();
   }
   function schedule(active, current) {
@@ -72,8 +117,11 @@ export function bindStoreUpgrades(request, getSession) {
   async function load(poll = false, start = false) {
     const active = getSession(); if (!active || busy) return;
     cancelTimer();
-    const current = ++epoch; busy = true; controls();
-    if (!poll) $("storeUpgradeStatus").textContent = start ? "正在创建升级批次…" : "正在读取商店升级状态…";
+    const current = ++epoch; busy = true; loadError = false; controls();
+    if (!poll) {
+      $("storeUpgradeStatus").dataset.kind = "info";
+      $("storeUpgradeStatus").textContent = start ? "正在创建升级批次…" : "正在读取商店升级状态…";
+    }
     try {
       let result;
       if (start) result = await request(active, "store-node-upgrades", { method: "POST" });
@@ -88,11 +136,14 @@ export function bindStoreUpgrades(request, getSession) {
         overview = refreshed;
       }
       render();
+      $("storeUpgradeStatus").dataset.kind = "info";
       $("storeUpgradeStatus").textContent = isActive()
         ? "批次进行中，页面会自动刷新。忙节点会等待已有任务与上传结束；网络暂断时等待确认。"
-        : batch ? "批次已结束，请查看每个节点的结果。" : "状态已读取。发布新版不会自动安装，点击按钮才会创建批次。";
+        : batch ? "批次已结束，请查看每个节点的结果。" : "最新状态已读取";
     } catch (error) {
       if (current === epoch && !active.signal.aborted && getSession() === active) {
+        loadError = true;
+        $("storeUpgradeStatus").dataset.kind = "error";
         $("storeUpgradeStatus").textContent = error.message || "升级状态读取失败，请刷新重试。";
       }
     } finally {
@@ -102,15 +153,17 @@ export function bindStoreUpgrades(request, getSession) {
     }
   }
   $("storeUpgradeStart").addEventListener("click", () => {
-    if (!$("storeUpgradeStart").disabled) load(false, true);
+    if (!$("storeUpgradeStart").disabled) {
+      load(false, true);
+    }
   });
   $("storeUpgradeRefresh").addEventListener("click", () => load());
   return {
     show() { $("storeUpgradeWorkspace").hidden = false; load(); },
     reset() {
-      epoch++; cancelTimer(); busy = false; overview = undefined; batch = undefined;
+      epoch++; cancelTimer(); busy = false; loadError = false; overview = undefined; batch = undefined;
       $("storeUpgradeWorkspace").hidden = true;
-      $("storeUpgradeStatus").textContent = ""; render();
+      $("storeUpgradeStatus").textContent = ""; delete $("storeUpgradeStatus").dataset.kind; render();
     },
   };
 }

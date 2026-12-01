@@ -1,0 +1,71 @@
+{
+  "library": "Tabler Icons",
+  "version": "3.35.0",
+  "license": "MIT",
+  "files": {
+    "send.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/send.svg",
+      "sha256": "830de9fbce49c37e0bc61c4f659a232d2fa2d7ea7d96e47a432ec9d0f0954c43"
+    },
+    "stack-2.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/stack-2.svg",
+      "sha256": "e0b93c34c3bd13fbdd0cbef9c113b2cbbe242a848b935f6ffba3efc1c9c83743"
+    },
+    "device-desktop.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/device-desktop.svg",
+      "sha256": "be05c34d7226f65aaf896f5e5b02a3e6ee60b3d2bef5cd375ee15b4be1e6779e"
+    },
+    "key.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/key.svg",
+      "sha256": "d90d2ef0f1a2fc753bf828eb39d66c26272a1c6d12c37908a0e402d11043d8e6"
+    },
+    "file-text.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/file-text.svg",
+      "sha256": "5a507e45f809734928f827d960a310e7eb5ac64a62d3aba6400a1467abfa2763"
+    },
+    "settings.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/settings.svg",
+      "sha256": "98f10cef0571a9bbaf954c8a5d368107c247215fad68bc62a6b2c7dfc0e29642"
+    },
+    "lock.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/lock.svg",
+      "sha256": "6e784f5b3c19a76909c2627fd4192bbf98c3eb3b277d2d685af14570a682fd7e"
+    },
+    "refresh.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/refresh.svg",
+      "sha256": "409389d29efeb6350ddf32d800964b179a2595702060e963ce449188f831a53b"
+    },
+    "plus.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/plus.svg",
+      "sha256": "5c22bc4601782a1aba6f67a6a97fbb864c6cf75a4aa1f012ae3f8478d1b128d2"
+    },
+    "search.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/search.svg",
+      "sha256": "383fab23bc3ce760f47be13a055f28256a68469fb4cf9d8ca33fcb09bcd53f51"
+    },
+    "chevron-down.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/chevron-down.svg",
+      "sha256": "a095650d385a333f147922ac05374bc17a5014bc1249f06d98f7114330b28a21"
+    },
+    "download.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/download.svg",
+      "sha256": "34936df0195c2610b2468acd3e78d4be38443e7c076bfb5131827d3ad2827a21"
+    },
+    "brand-apple.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/brand-apple.svg",
+      "sha256": "282d7a9d6bc9f46117cb3edf6aabd6785f43643c4a4934ddef8687fc5cc86908"
+    },
+    "brand-android.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/brand-android.svg",
+      "sha256": "e9ea25c1034d8ba1f3357c4c07d355d1bd9d8d1fed1add9f2edf0c9b34549c39"
+    },
+    "x.svg": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/icons/outline/x.svg",
+      "sha256": "f443b1f763bd3dc0f867c0a6d721b6e1f5ef79a6886e67d937ec05c60b170e16"
+    },
+    "LICENSE": {
+      "url": "https://raw.githubusercontent.com/tabler/tabler-icons/v3.35.0/LICENSE",
+      "sha256": "5a3b65e1ad6a081759fde376fe14e2cd88552a9ebea89a8168f34eab1e96109f"
+    }
+  }
+}

@@ -4,23 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Connector 安装包</title>
+  <title>Testflying · 控制中心</title>
+  <link rel="preload" href="./font-inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script src="./jszip.min.js" defer></script>
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
-  <main class="shell">
+  <div class="shell" data-unlocked="false" data-page="accounts">
     <aside class="intro">
-      <div class="brand"><span class="mark">C</span> STORE CONNECTOR</div>
-      <h1>填好账号，<br>下载就能启动。</h1>
-      <p>一个节点，同时连接 iOS 和 Android。中心地址、节点身份、文件路径和启动脚本自动准备好。</p>
-      <ol class="steps"><li>验证管理员 Token</li><li>选择节点并配置商店账号</li><li>下载、解压、启动</li></ol>
-      <div class="privacy"><strong>商店凭据留在你手中</strong><p>商店账号文件在当前浏览器内合并，不上传或保存在中心。应用映射由中心维护，不写入安装包。截图 OSS 与通知密钥单独加密保存在中心。</p></div>
+      <a class="brand" href="#accounts" aria-label="Testflying 控制中心"><img src="./icon-send.svg" alt="" width="32" height="32"><span>Testflying</span></a>
+      <nav class="main-nav" aria-label="控制中心导航">
+        <button type="button" data-nav-page="accounts" disabled><img src="./icon-stack-2.svg" alt="">账号与应用</button>
+        <button type="button" data-nav-page="nodes" disabled><img src="./icon-device-desktop.svg" alt="">节点管理</button>
+        <button type="button" data-nav-page="logs" disabled><img src="./icon-file-text.svg" alt="">运行日志</button>
+        <button type="button" data-nav-page="settings" disabled><img src="./icon-settings.svg" alt="">系统设置</button>
+      </nav>
+      <div class="sidebar-footer"><dl id="componentVersions" aria-label="组件版本" aria-live="polite"></dl><a href="./license.txt" target="_blank" rel="noopener noreferrer">开源许可证</a></div>
     </aside>
-    <section class="workspace">
-      <header><div><span class="eyebrow">安装配置</span><h2>生成专属安装包</h2></div><button id="adminLock" class="quiet" type="button" hidden>锁定管理</button></header>
-      <p id="componentVersions" class="hint" aria-live="polite"></p>
+    <main class="workspace">
+      <header class="topbar"><div class="page-heading"><h1 id="pageHeading" tabindex="-1">欢迎回来</h1><p id="pageDescription">解锁后管理你的账号、应用与连接节点。</p></div><div class="session-controls"><button id="adminLock" class="quiet" type="button" hidden>锁定管理</button></div></header>
       <p id="adminHttps" class="card" hidden>管理操作需要 HTTPS。<a id="adminHttpsLink">打开 HTTPS 配置页</a></p>
       <form id="adminUnlock" class="card" autocomplete="off" hidden>
         <label for="adminCredential">管理员 Token</label>
@@ -28,94 +31,61 @@
         <p class="hint">解锁后可以安装节点和管理接入凭据。锁定或离开页面时会清除表单内容。</p>
         <button id="loginButton" type="submit">解锁管理</button>
       </form>
-      <div id="status" role="status" aria-live="polite" hidden></div>
-      <form id="setupForm" hidden>
-        <section class="card">
-          <div class="section-title"><div><h3>账号与节点配置</h3><p class="muted">在这里创建商店账号并安装节点。同一个账号可配置 iOS、Android 两个平台，应用由商店接口自动发现。</p></div></div>
-          <div class="grid">
-            <div><label for="connector">使用节点</label><select id="connector"><option value="new">＋ 新建节点</option></select><p id="connectorVersion" class="hint" aria-live="polite"></p></div>
-            <div><label for="installTarget">安装系统</label><select id="installTarget"><option value="windows-amd64">Windows · x64</option><option value="linux-amd64">Linux · x64</option><option value="darwin-arm64">macOS · Apple Silicon</option></select></div>
-          </div>
-          <div id="nameRow"><label for="connectorName">新节点名称</label><input id="connectorName" maxlength="160" value="双平台商店节点" required autocomplete="off"></div>
-          <label id="upgradeRow" class="toggle" hidden><input id="upgrade" type="checkbox"><span><strong>仅升级程序</strong><small>沿用这台机器上的节点配置和商店凭据</small></span></label>
-          <p class="hint">重新下载安装现有节点时，请停止旧程序后再运行。同一身份只允许一个活动连接。</p>
-          <div id="accountSection">
-          <h4>商店凭据</h4><p class="muted">选择本次要配置的平台，可以同时提供两边资料。</p>
-          <p id="accountMergeHint" class="hint" hidden>安装到已有节点时，自动补充或更新本次提供的平台资料，未勾选的平台继续保留。只补 iOS 时，无需重新选择原安卓账号文件。</p>
-          <div class="account">
-            <label class="toggle"><input id="appleEnabled" type="checkbox" checked><span><strong>iOS / App Store Connect</strong><small>Apple 账号</small></span></label>
-            <fieldset id="appleFields">
-              <div class="grid"><div><label for="issuerId">Issuer ID</label><input id="issuerId" required autocomplete="off" spellcheck="false" placeholder="App Store Connect 中的 Issuer ID"></div><div><label for="keyId">Key ID</label><input id="keyId" required autocomplete="off" spellcheck="false" placeholder="选择 AuthKey 文件时可自动识别"></div></div>
-              <label for="appleFile">Apple 私钥文件</label><input id="appleFile" type="file" accept=".p8,.pem" required><p class="hint">选择下载的 .p8 文件，无需重命名，也无需填写文件路径。</p>
-            </fieldset>
-          </div>
-          <div class="account">
-            <label class="toggle"><input id="googleEnabled" type="checkbox" checked><span><strong>Android / Google Play</strong><small>Google 服务账号</small></span></label>
-            <fieldset id="googleFields"><label for="googleFile">服务账号 JSON 文件</label><input id="googleFile" type="file" accept=".json,application/json" required><p class="hint">账号信息直接从文件读取，无需手动填写邮箱、私钥或路径。</p></fieldset>
-          </div>
-          </div>
-        </section>
-        <div class="download-bar"><p>生成的 ZIP 含私钥与节点凭据，请勿公开分享。</p><button id="downloadButton" type="submit">生成并下载 Windows 安装包</button></div>
-      </form>
-      <section id="storeUpgradeWorkspace" class="card" hidden>
-        <h3>商店节点 · 后台升级</h3>
-        <p id="storeUpgradeVersion" class="account-metadata"></p>
-        <p class="muted">发布新版后，由此按钮升级点击时在线且启用的商店节点。节点先等待已有任务与上传结束，再更换程序；未连接节点本次跳过，上线后不会自动加入。</p>
-        <p class="hint">旧商店节点需先手动安装一次带更新能力的新版安装包。Windows 与 macOS 的已安装节点支持后台升级；Linux 请手动安装。截图节点不参与。</p>
-        <button id="storeUpgradeStart" type="button" disabled>升级全部在线商店节点（0）</button>
-        <button id="storeUpgradeRefresh" type="button" class="quiet">刷新升级状态</button>
-        <p id="storeUpgradeBatch" class="account-metadata"></p>
-        <p id="storeUpgradeStatus" role="status" aria-live="polite"></p>
-        <p id="storeUpgradeEmpty" class="hint">暂无商店节点。</p>
-        <ul id="storeUpgradeNodes" aria-label="商店节点升级状态"></ul>
+      <div id="globalStatus"><div id="status" role="status" aria-live="polite" hidden></div></div>
+      <div class="settings-tabs" role="tablist" aria-label="系统设置分类" data-panel="settings"><button id="settingsTabForwarding" type="button" role="tab" data-settings-view="forwarding" aria-controls="forwardingWorkspace" aria-selected="false" tabindex="-1">接口转发</button><button id="settingsTabScreenshot" type="button" role="tab" data-settings-view="screenshot" aria-controls="screenshotSettingsWorkspace" aria-selected="true">截图设置</button><button id="settingsTabSkill" type="button" role="tab" data-settings-view="skill" aria-controls="screenshotSkillWorkspace" aria-selected="false" tabindex="-1">截图 Skill</button><button id="settingsTabTokens" type="button" role="tab" data-settings-view="tokens" aria-controls="integrationWorkspace" aria-selected="false" tabindex="-1">接入 Token</button></div>
+      <section id="nodeOverviewWorkspace" data-panel="nodes" hidden>
+        <div class="node-overview-toolbar"><div class="node-summary" aria-label="节点统计"><div><span>全部节点</span><strong id="nodeCountAll">0</strong></div><div><span>在线</span><strong id="nodeCountOnline">0</strong></div><div><span>离线</span><strong id="nodeCountOffline">0</strong></div><div><span>待升级</span><strong id="nodeCountOutdated">0</strong></div></div><div class="node-page-actions"><time id="nodeOverviewUpdated" aria-live="polite" hidden></time><button id="nodeOverviewRefresh" type="button" class="quiet"><img src="./icon-refresh.svg" alt="">刷新状态</button><button id="nodeCreateOpen" type="button" aria-haspopup="dialog" aria-controls="nodeCreateDialog"><img src="./icon-plus.svg" alt="">添加节点</button></div></div>
+        <div class="node-list-toolbar"><div class="app-tabs" role="tablist" aria-label="节点类型"><button type="button" role="tab" data-node-kind="all" aria-selected="true">全部节点</button><button type="button" role="tab" data-node-kind="store" aria-selected="false" tabindex="-1">商店节点</button><button type="button" role="tab" data-node-kind="screenshot" aria-selected="false" tabindex="-1">截图节点</button></div></div>
+        <div class="node-table" role="table" aria-label="所有节点状态"><div class="node-table-header" role="row"><span role="columnheader">节点</span><span role="columnheader">类型</span><span role="columnheader">连接状态</span><span role="columnheader">账号配置</span><span role="columnheader">上报版本</span><span role="columnheader">最新版本</span><span role="columnheader">版本状态</span><span role="columnheader">操作</span></div><div id="nodeOverviewRows" role="rowgroup"></div></div>
+        <p id="nodeOverviewEmpty" class="app-empty" hidden>暂无节点。点击「添加节点」创建，再从列表安装。</p>
+        <p id="nodeOverviewStatus" class="hint" role="status" aria-live="polite"></p>
       </section>
-      <details id="screenshotSkillWorkspace" class="card" hidden>
+      <button id="storeUpgradeOpen" class="upgrade-entry quiet" type="button" data-panel="nodes" aria-haspopup="dialog" aria-controls="storeUpgradeDialog"><span class="upgrade-entry-icon"><img src="./icon-refresh.svg" alt=""></span><strong>商店节点升级</strong><span id="storeUpgradeVersion" class="upgrade-entry-version"></span><span id="storeUpgradeEntryState" class="upgrade-entry-state"></span><span class="upgrade-entry-link">查看详情<img src="./icon-chevron-down.svg" alt=""></span></button>
+      <details id="screenshotSkillWorkspace" class="settings-panel skill-settings" data-panel="settings" data-settings-section="skill" role="tabpanel" aria-labelledby="settingsTabSkill" hidden>
         <summary>截图 Skill · 自动更新</summary>
-        <p class="muted">发布完整 Skill ZIP，包含 SKILL.md、脚本和参考资料。截图节点每次开始任务前检查版本，校验更新后显式交给 Codex；更新或加载失败会报错，运行中的任务保持原版本。</p>
-        <p class="hint">已有截图节点需先升级一次以支持 Skill；之后更新 Skill 无需重装节点。ZIP 不超过 2 MiB，支持一个技能目录。</p>
+        <h2>截图 Skill</h2><p class="muted">管理截图任务使用的 Skill 与发布版本。</p>
+        <div class="skill-settings-layout"><section>
         <p id="screenshotSkillActive" class="account-metadata"></p>
         <form id="screenshotSkillForm">
+          <h3>发布新版本</h3>
           <label for="screenshotSkillFile">Skill ZIP</label><input id="screenshotSkillFile" type="file" accept=".zip,application/zip" required>
           <button id="screenshotSkillPublish" type="submit">上传并发布 Skill</button>
         </form>
-        <label for="screenshotSkillVersion">已有版本</label><select id="screenshotSkillVersion"></select>
+        <div class="skill-version-settings"><h3>已有版本</h3>
+        <label for="screenshotSkillVersion" class="sr-only">已有版本</label><select id="screenshotSkillVersion"></select>
         <button id="screenshotSkillActivate" type="button" class="quiet" disabled>切换到所选版本</button>
         <button id="screenshotSkillRefresh" type="button" class="quiet">刷新 Skill 版本</button>
+        </div>
         <p id="screenshotSkillStatus" role="status" aria-live="polite"></p>
+        </section><aside class="settings-explainer"><h3>更新如何生效</h3><p>截图节点在新任务开始前检查并加载最新 Skill。运行中的任务继续使用原版本。</p><p>ZIP 包含 SKILL.md、脚本和参考资料，不超过 2 MiB，支持一个技能目录。</p><p>已有节点首次需升级至支持 Skill 的版本；之后发布 Skill 无需重装节点。</p></aside></div>
       </details>
-      <details id="accountsWorkspace" class="card" hidden>
+      <details id="accountsWorkspace" class="accounts-page" data-panel="accounts" hidden>
         <summary>账号目录与节点路由</summary>
-        <p class="muted">账号下拉和详情展示节点已上报的支持平台，区分仅 iOS、仅 Android 和双平台；目录读取失败不等于不支持，尚未上报时标为待确认。选择账号后查看其应用，并分别配置两个平台的截图节点。Android 支持手动添加和移除应用，iOS 由商店目录自动归属。应用默认开启转发；关闭后不再转发新请求，已创建任务继续执行。账号仍在上方「账号与节点配置」中创建。</p>
-        <label for="accountSelector">账号</label><select id="accountSelector"></select>
-        <button id="accountsReload" type="button" class="quiet">重新读取目录</button>
+        <div class="account-main">
+        <div class="account-toolbar"><div class="account-choice"><label for="accountSelector" class="sr-only">账号</label><select id="accountSelector" aria-label="选择商店账号"></select></div><div class="account-toolbar-actions"><button id="accountScreenshotOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="accountScreenshotDialog" disabled><img src="./icon-device-desktop.svg" alt="">截图节点设置</button><button id="accountAddAndroid" type="button" aria-haspopup="dialog" aria-controls="accountAndroidDialog" disabled><img src="./icon-plus.svg" alt="">添加 Android 应用</button></div></div>
+        <div id="accountSyncOverview" class="account-sync-overview" hidden><div id="accountSupport" class="account-support" aria-label="各平台连接和应用列表同步状态"></div><button id="accountsReload" type="button" class="quiet"><img src="./icon-refresh.svg" alt="">刷新应用列表</button></div>
         <p id="accountsStatus" role="status" aria-live="polite"></p>
         <p id="accountMigrationIssues" class="account-metadata"></p>
-        <p class="hint">目录失败时保留上次结果；Android 手动添加及升级保留的应用不受刷新影响，移除后不会自动恢复。重复归属不会自动选择账号。截图路由可用不代表节点在线。</p>
         <p id="accountAppsEmpty" hidden>暂无账号目录。启动商店节点后自动上报。</p>
         <div id="accountGroups"></div>
+        </div>
       </details>
-      <section id="forwardingWorkspace" class="card" hidden>
-        <h3>商店接口转发</h3>
-        <p class="muted">独立控制所有节点的 iOS 和 Android 商店请求、图片上传。暂停不影响节点连接和日志；已转发的任务继续执行。</p>
-        <div class="grid">
+      <section id="forwardingWorkspace" class="settings-panel forwarding-settings" data-panel="settings" data-settings-section="forwarding" role="tabpanel" aria-labelledby="settingsTabForwarding" hidden>
+        <div class="forwarding-heading"><h2>商店接口转发</h2><button id="forwardingRefresh" type="button" class="quiet" aria-label="刷新转发状态"><img src="./icon-refresh.svg" alt="">刷新状态</button></div>
+        <p class="muted">分别控制 iOS 和 Android 商店请求与图片上传。</p>
+        <div class="forwarding-platforms">
           <div><h4>iOS · App Store</h4><p id="iosForwardingState"></p><button id="iosForwardingToggle" type="button" disabled>暂停转发</button></div>
           <div><h4>Android · Google Play</h4><p id="androidForwardingState"></p><button id="androidForwardingToggle" type="button" disabled>暂停转发</button></div>
         </div>
-        <button id="forwardingRefresh" type="button" class="quiet">刷新转发状态</button>
+        <p class="hint">暂停不影响节点连接和日志，已转发的任务继续执行。</p>
         <p id="forwardingStatus" role="status" aria-live="polite"></p>
       </section>
-      <details id="screenshotSettingsWorkspace" class="card" hidden>
+      <details id="screenshotSettingsWorkspace" class="settings-panel" data-panel="settings" data-settings-section="screenshot" role="tabpanel" aria-labelledby="settingsTabScreenshot" hidden>
         <summary>截图上传与结果通知</summary>
-        <p class="muted">全局配置影响后续签发的上传凭证。中心加密保存 OSS 与通知密钥，只向截图节点发放短时签名 URL；PNG 由节点直传 OSS，不经过中心。</p>
         <form id="screenshotSettingsForm" autocomplete="off">
-          <h3>截图执行预算</h3>
-          <p class="hint">总执行预算＝准备时间＋截图目标数×单张预算，与上传顺序无关。只影响之后领取的任务；新版截图节点升级后生效。</p>
-          <div class="grid">
-            <div><label for="screenshotPreparationMinutes">首次准备时间（分钟）</label><input id="screenshotPreparationMinutes" type="number" min="0" max="1440" step="1" value="30" required></div>
-            <div><label for="screenshotPerImageMinutes">单张图片预算（分钟）</label><input id="screenshotPerImageMinutes" type="number" min="1" max="1440" step="1" value="15" required></div>
-          </div>
-          <h3>阿里云 OSS</h3>
-          <label class="toggle"><input id="ossEnabled" type="checkbox"><span><strong>启用 OSS 上传</strong><small>未启用或未配置时，任务仍可提交和截图，上传阶段会提示配置问题。</small></span></label>
+          <div class="screenshot-settings-grid">
+          <section class="oss-settings">
+          <div class="settings-section-heading"><div><h2>阿里云 OSS</h2><p class="muted">用于截图文件存储与访问。</p></div><label class="toggle settings-oss-switch"><input id="ossEnabled" type="checkbox"><span>启用 OSS 上传</span></label></div>
           <div class="grid">
             <div><label for="ossRegion">Region</label><input id="ossRegion" autocomplete="off" spellcheck="false" placeholder="cn-hangzhou"></div>
             <div><label for="ossBucket">Bucket</label><input id="ossBucket" autocomplete="off" spellcheck="false" placeholder="截图存储 Bucket"></div>
@@ -123,26 +93,38 @@
           <label for="ossEndpoint">Bucket Endpoint / CNAME</label>
           <input id="ossEndpoint" type="url" autocomplete="off" spellcheck="false" placeholder="https://your-bucket.oss-cn-hangzhou.aliyuncs.com" aria-describedby="ossEndpointHint">
           <p id="ossEndpointHint" class="hint">填写完整 HTTPS Bucket 域名或 CNAME，不填写路径、查询参数或账号信息。</p>
-          <label for="ossPrefix">对象路径前缀</label><input id="ossPrefix" autocomplete="off" spellcheck="false" placeholder="screenshots" aria-describedby="ossPrefixHint">
-          <p id="ossPrefixHint" class="hint">例如 screenshots；不以斜杠开头或结尾。</p>
-          <label for="ossPublicBaseUrl">图片访问域名（可选）</label><input id="ossPublicBaseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://images.example.com" aria-describedby="ossPublicBaseUrlHint">
+          <div class="grid"><div><label for="ossPrefix">对象路径前缀</label><input id="ossPrefix" autocomplete="off" spellcheck="false" placeholder="screenshots" aria-describedby="ossPrefixHint">
+          <p id="ossPrefixHint" class="hint">不以斜杠开头或结尾。</p></div>
+          <div><label for="ossPublicBaseUrl">图片访问域名（可选）</label><input id="ossPublicBaseUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://images.example.com" aria-describedby="ossPublicBaseUrlHint"></div></div>
           <p id="ossPublicBaseUrlHint" class="hint">留空时使用 Bucket Endpoint 下的公开 HTTPS 直链；填写时使用该访问域名。链接不含限时签名，不修改对象 ACL。</p>
+          <details id="ossCredentials" class="settings-credentials"><summary>访问凭据 <span id="ossCredentialsState">未读取</span></summary><div class="settings-credentials-body">
           <label for="ossAccessKeyId">AccessKey ID</label><input id="ossAccessKeyId" autocomplete="off" spellcheck="false">
           <label for="ossAccessKeySecret">AccessKey Secret</label><input id="ossAccessKeySecret" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="screenshotSecretsHint">
           <label for="ossSecurityToken">STS Security Token（可选）</label><input id="ossSecurityToken" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="screenshotSecretsHint">
           <p id="screenshotSecretsHint" class="hint">密钥不会回显或写入浏览器存储。密码框留空保留已保存的值；更换 AccessKey ID 时请同时填写新的 Secret。</p>
-          <h3>外部结果通知</h3>
+          </div></details>
+          <p class="hint settings-storage-note">中心保管上传凭证，截图节点直传 OSS。未配置时不影响任务执行。</p>
+          </section>
+          <aside class="screenshot-secondary-settings">
+          <section><h2>截图执行预算</h2>
+          <label for="screenshotPreparationMinutes">首次准备时间（分钟）</label><input id="screenshotPreparationMinutes" type="number" min="0" max="1440" step="1" value="30" required>
+          <label for="screenshotPerImageMinutes">单张图片预算（分钟）</label><input id="screenshotPerImageMinutes" type="number" min="1" max="1440" step="1" value="15" required>
+          <p class="hint">总执行预算＝准备时间＋截图目标数 × 单张预算，与上传顺序无关。仅影响后续领取的任务。</p></section>
+          <section class="notification-settings"><h2>外部结果通知</h2>
           <label for="screenshotNotificationUrl">通知 URL（可选）</label><input id="screenshotNotificationUrl" type="url" autocomplete="off" spellcheck="false" placeholder="https://notify.example.com/screenshot">
           <label for="screenshotNotificationToken">通知鉴权 Token（可选）</label><input id="screenshotNotificationToken" type="password" autocomplete="new-password" spellcheck="false" aria-describedby="screenshotSecretsHint">
-          <label for="screenshotNotificationState">通知协议状态</label><input id="screenshotNotificationState" readonly value="读取配置后显示通知状态">
-          <p class="hint">填写 Studio 的 /api/hooks/captures 完整 HTTP 或 HTTPS 地址与独立回传 Token。任务结束后中心自动回传；未配置不影响截图，上传成功与通知成功分别记录。</p>
+          <label for="screenshotNotificationState" class="sr-only">通知协议状态</label><input id="screenshotNotificationState" readonly value="读取配置后显示通知状态">
+          <p class="hint">填写 Studio 的 /api/hooks/captures 地址。未配置时不影响截图执行，上传与通知成功分别记录。</p></section>
+          </aside></div>
+          <div class="settings-savebar"><div class="settings-save-actions">
           <button id="screenshotSettingsSave" type="submit" disabled>保存截图设置</button>
           <button id="screenshotSettingsRefresh" type="button" class="quiet">刷新截图设置</button>
+          </div><p>截图设置包含执行预算、OSS 与外部通知。</p></div>
         </form>
         <p id="screenshotSettingsStatus" role="status" aria-live="polite"></p>
       </details>
-      <details id="integrationWorkspace" class="card" hidden>
-        <summary>接入凭据</summary>
+      <details id="integrationWorkspace" class="settings-panel token-settings" data-panel="settings" data-settings-section="tokens" role="tabpanel" aria-labelledby="settingsTabTokens" hidden>
+        <summary>接入凭据</summary><h2>接入 Token</h2>
         <p class="muted">接入 Token 授权全部节点，包括以后新增的节点。</p>
         <section>
           <form id="integrationIssue">
@@ -159,48 +141,119 @@
         </section>
         <p id="integrationStatus" role="status" aria-live="polite"></p>
       </details>
-      <details id="logWorkspace" class="card" hidden>
+      <details id="logWorkspace" class="logs-page" data-panel="logs" hidden>
         <summary>中心商店日志 · 最近七天</summary>
-        <section>
-          <h3>节点本机日志</h3>
-          <p class="muted">读取所选商店节点的最新日志文件。文件由中心转发，不在中心保存副本。</p>
-          <label for="nodeLogSelect">商店节点</label><select id="nodeLogSelect"></select>
-          <button id="nodeLogDownload" type="button" disabled>下载最新节点日志</button>
-          <button id="nodeLogRefresh" type="button" class="quiet">刷新节点状态</button>
-          <p id="nodeLogStatus" role="status" aria-live="polite"></p>
-        </section>
-        <p class="muted">查看请求、节点转发和错误。文案仅记录字段长度与摘要，凭据及图片内容不会写入日志。超过七天自动清理。</p>
+        <div class="logs-layout">
+        <section class="logs-main" aria-label="中心事件日志">
+        <div class="logs-section-heading"><h2>中心事件</h2><span class="logs-retention">最近 7 天</span></div>
         <form id="logFilters">
-          <div class="grid">
-            <div><label for="logRequestId">请求 ID</label><input id="logRequestId" maxlength="128" autocomplete="off" placeholder="响应头 X-Testflying-Request-Id"></div>
-            <div><label for="logIdentifier">应用标识</label><input id="logIdentifier" maxlength="180" autocomplete="off" placeholder="例如 com.cfs.amberia"></div>
-            <div><label for="logPlatform">平台</label><select id="logPlatform"><option value="">全部</option><option value="ios">iOS</option><option value="android">Android</option></select></div>
-            <div><label for="logConnectorId">节点 ID</label><input id="logConnectorId" maxlength="128" autocomplete="off"></div>
-          </div>
+          <div class="log-secondary-filters">
+          <div><label for="logConnectorId">账号节点</label><select id="logConnectorId"><option value="">全部账号节点</option></select></div>
+          <div><label for="logPlatform">平台</label><select id="logPlatform"><option value="">全部平台</option><option value="ios">iOS</option><option value="android">Android</option></select></div>
           <label class="toggle"><input id="logErrorsOnly" type="checkbox"><span>仅看失败事件</span></label>
           <button id="logSearch" type="submit">查询日志</button>
+          </div>
         </form>
+        <div id="logTrace" class="log-trace" hidden><span>请求追踪</span><code id="logTraceId"></code><button id="logTraceClear" class="link-button" type="button">退出追踪</button></div>
+        <div class="log-result-bar"><span id="logResultCount">事件记录</span><span class="hint">展开查看详情</span></div>
+        <div class="log-table-heading" aria-hidden="true"><span>时间</span><span>事件 / 请求</span><span>结果</span><span>应用 / 平台</span><span></span></div>
         <p id="logStatus" role="status" aria-live="polite"></p>
+        <div id="logEmpty" class="log-empty"><h3>查询运行记录</h3><p>设置筛选条件，查看最近七天的请求、转发与错误。</p></div>
         <div id="logEntries"></div>
         <button id="logMore" class="quiet" type="button" hidden>加载更早日志</button>
+        <p class="log-privacy-note">超过七天自动清理。文案仅记录字段长度与摘要，凭据及图片内容不写入日志。</p>
+        </section>
+        <aside class="log-node-tools" aria-label="节点本机日志">
+          <h2>节点本机日志</h2>
+          <p class="muted">下载商店节点的最新日志，用于排查节点执行问题。</p>
+          <label for="nodeLogSelect">商店节点</label><select id="nodeLogSelect"></select>
+          <button id="nodeLogDownload" type="button" class="quiet" disabled><img src="./icon-file-text.svg" alt="">下载最新节点日志</button>
+          <p id="nodeLogStatus" role="status" aria-live="polite"></p>
+          <button id="nodeLogRefresh" type="button" class="link-button"><img src="./icon-refresh.svg" alt="">刷新节点状态</button>
+          <p class="log-node-note">文件由中心转发，不在中心保存副本。</p>
+        </aside>
+        </div>
       </details>
-      <details id="screenshotWorkspace" class="card" hidden>
-        <summary>截图 Connector 部署</summary>
+      <footer class="workspace-footer"><span>Testflying · 连接账号与应用</span><span>凭据仅在本机浏览器合并进安装包</span></footer>
+    </main>
+  </div>
+
+  <aside id="notificationToast" class="notification-toast" role="status" aria-live="polite" hidden><p id="notificationToastMessage"></p><button id="notificationToastClose" type="button" class="quiet icon-button" aria-label="关闭提示"><img src="./icon-x.svg" alt=""></button></aside>
+  <dialog id="accountAndroidDialog" class="node-install-dialog account-dialog" aria-labelledby="accountAndroidHeading">
+    <header class="install-header"><h2 id="accountAndroidHeading">添加 Android 应用</h2><button id="accountAndroidClose" type="button" class="quiet icon-button" aria-label="关闭添加 Android 应用" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="install-body"><p id="accountAndroidAccount" class="inspector-account"></p><div id="accountAndroidFormHost"></div><p id="accountAndroidStatus" class="account-feedback" role="status" aria-live="polite"></p></div>
+  </dialog>
+  <dialog id="accountScreenshotDialog" class="node-install-dialog account-dialog" aria-labelledby="accountScreenshotHeading">
+    <header class="install-header"><h2 id="accountScreenshotHeading">截图节点设置</h2><button id="accountScreenshotClose" type="button" class="quiet icon-button" aria-label="关闭截图节点设置" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="install-body"><div id="accountScreenshotSettings" hidden></div><p id="accountScreenshotStatus" class="account-feedback" role="status" aria-live="polite"></p></div>
+  </dialog>
+  <dialog id="nodeCreateDialog" class="node-install-dialog account-dialog node-create-dialog" aria-labelledby="nodeCreateHeading" data-create-kind="store">
+    <header class="install-header"><h2 id="nodeCreateHeading">添加节点</h2><button id="nodeCreateClose" type="button" class="quiet icon-button" aria-label="关闭添加节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="install-body">
+      <fieldset class="install-kind"><legend class="sr-only">节点类型</legend><label><input type="radio" name="nodeCreationKind" value="store" checked>商店节点</label><label><input type="radio" name="nodeCreationKind" value="screenshot">截图节点</label></fieldset>
+      <form id="nodeCreateForm" data-create-section="store"><label for="nodeCreateName">节点名称</label><input id="nodeCreateName" maxlength="160" placeholder="例如 商店节点" required autocomplete="off"><button id="nodeCreateSubmit" type="submit">完成</button></form>
+      <form id="screenshotProvision" data-create-section="screenshot"><label for="screenshotName">节点名称</label><input id="screenshotName" maxlength="160" placeholder="例如 截图 Mac" required autocomplete="off"><button id="screenshotCreate" type="submit">完成</button></form>
+      <p class="hint">创建后，在节点列表点击“安装”获取对应程序。</p><div id="nodeCreateStatus"></div>
+    </div>
+  </dialog>
+  <dialog id="nodeInstallDialog" class="node-install-dialog" aria-labelledby="nodeInstallHeading" data-install-kind="store">
+    <header class="install-header"><h2 id="nodeInstallHeading">安装节点</h2><button id="nodeInstallClose" type="button" class="quiet icon-button" aria-label="关闭安装节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="install-body">
+      <p id="nodeInstallIdentity" class="inspector-account"></p>
+      <div id="nodeInstallStatus"></div>
+      <form id="setupForm" data-install-section="store" hidden>
+        <section class="install-form-fields">
+          <div class="install-basics">
+            <div><select id="connector" aria-label="安装目标节点" hidden><option value="">请选择节点</option></select><p id="connectorVersion" class="hint" aria-live="polite"></p></div>
+            <div id="nameRow"><label for="connectorName">新节点名称</label><input id="connectorName" maxlength="160" value="双平台商店节点" required autocomplete="off"></div>
+            <div><label for="installTarget">安装系统</label><select id="installTarget"><option value="windows-amd64">Windows · x64</option><option value="linux-amd64">Linux · x64</option><option value="darwin-arm64">macOS · Apple Silicon</option></select></div>
+          </div>
+          <label id="upgradeRow" class="toggle" hidden><input id="upgrade" type="checkbox"><span><strong>仅升级程序</strong><small>沿用这台机器上的节点配置和商店凭据</small></span></label>
+          <div id="accountSection">
+          <h3 class="sr-only">商店凭据</h3>
+          <p id="accountMergeHint" class="hint" hidden>安装到已有节点时，自动补充或更新本次提供的平台资料，未勾选的平台继续保留。只补 iOS 时，无需重新选择原安卓账号文件。</p>
+          <div class="account">
+            <label class="toggle install-platform"><input id="appleEnabled" type="checkbox" checked><span><strong>iOS · App Store Connect</strong></span></label>
+            <fieldset id="appleFields">
+              <div class="grid"><div><label for="issuerId">Issuer ID</label><input id="issuerId" required autocomplete="off" spellcheck="false" placeholder="Issuer ID"></div><div><label for="keyId">Key ID</label><input id="keyId" required autocomplete="off" spellcheck="false" placeholder="选择文件时自动识别"></div></div>
+              <label for="appleFile">Apple 私钥文件</label><input id="appleFile" type="file" accept=".p8,.pem" required><p class="hint">选择 .p8 文件，Key ID 可自动识别。</p>
+            </fieldset>
+          </div>
+          <div class="account">
+            <label class="toggle install-platform"><input id="googleEnabled" type="checkbox" checked><span><strong>Android · Google Play</strong></span></label>
+            <fieldset id="googleFields"><label for="googleFile">服务账号 JSON 文件</label><input id="googleFile" type="file" accept=".json,application/json" required><p class="hint">服务账号信息直接从 JSON 文件读取。</p></fieldset>
+          </div>
+          </div>
+        </section>
+      </form>
+      <section id="screenshotWorkspace" data-install-section="screenshot" hidden>
+        <h3>截图节点部署</h3>
         <p class="muted">下载绑定截图节点的 macOS · Apple Silicon（arm64）部署包。项目与模拟器在对应 Mac 上配置。</p>
-        <form id="screenshotProvision">
-          <label for="screenshotName">新截图节点名称</label>
-          <input id="screenshotName" maxlength="160" placeholder="例如 截图 Mac" required autocomplete="off">
-          <button id="screenshotCreate" type="submit" class="quiet">新建截图节点</button>
-        </form>
-        <label for="screenshotNode">截图节点</label>
-        <select id="screenshotNode"></select>
+        <select id="screenshotNode" aria-label="截图下载目标节点" hidden></select>
         <p id="screenshotVersion" class="hint" aria-live="polite"></p>
-        <button id="screenshotDownload" type="button" disabled>下载 macOS 部署包</button>
         <button id="screenshotRefresh" type="button" class="quiet">刷新连接状态</button>
         <p id="screenshotStatus" role="status" aria-live="polite"></p>
-      </details>
-      <footer>Windows 和 macOS 的安装脚本会设置开机启动。新增应用只需更新中心映射，无需重新打包。<a href="./license.txt" target="_blank" rel="noopener noreferrer">开源许可证</a></footer>
-    </section>
-  </main>
+      </section>
+
+    </div>
+    <footer class="install-footer">
+      <p><img src="./icon-lock.svg" alt="">安装包含节点凭据，请妥善保管。</p>
+      <button id="downloadButton" data-install-section="store" type="submit" form="setupForm">生成并下载安装包</button>
+      <button id="screenshotDownload" data-install-section="screenshot" type="button" disabled>下载 macOS 部署包</button>
+    </footer>
+  </dialog>
+
+  <dialog id="storeUpgradeDialog" class="node-install-dialog upgrade-dialog" aria-labelledby="storeUpgradeHeading">
+    <header class="install-header"><h2 id="storeUpgradeHeading">商店节点升级</h2><button id="storeUpgradeClose" type="button" class="quiet icon-button" aria-label="关闭商店节点升级" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="upgrade-dialog-tools"><p id="storeUpgradeDialogVersion"></p><div class="upgrade-actions"><button id="storeUpgradeRefresh" type="button" class="quiet" aria-label="刷新升级状态"><img src="./icon-refresh.svg" alt="">刷新状态</button><button id="storeUpgradeStart" type="button" disabled>暂无可升级节点</button></div></div>
+    <div class="install-body"><section id="storeUpgradeWorkspace" hidden>
+        <div class="upgrade-toolbar"><p class="upgrade-intro">仅升级点击时在线且启用的商店节点，离线节点本次跳过。</p></div>
+        <p id="storeUpgradeBatch" class="account-metadata"></p>
+        <div class="upgrade-table" role="table" aria-label="商店节点升级状态"><div class="upgrade-table-header" role="row"><span role="columnheader">节点</span><span role="columnheader">系统</span><span role="columnheader">当前版本</span><span role="columnheader">连接状态</span><span role="columnheader">后台更新</span><span role="columnheader">升级结果</span></div><ul id="storeUpgradeNodes" role="rowgroup"></ul></div>
+        <p id="storeUpgradeEmpty" class="hint">暂无商店节点。</p>
+        <p id="storeUpgradeCapabilityHint" class="upgrade-note" hidden>尚未启用后台更新的节点，需手动安装支持更新的版本。</p>
+        <div class="upgrade-footer"><details class="upgrade-help"><summary>升级说明</summary><p>发布新版不会自动安装。点击升级后，节点先等待已有任务与上传结束，再更换程序；离线节点不会自动加入本次批次。</p><p>Windows 与 macOS 的已安装商店节点支持后台升级；旧节点需先手动安装支持更新的版本。Linux 请手动安装，截图节点不参与。</p></details><p id="storeUpgradeStatus" role="status" aria-live="polite"></p></div>
+      </section></div>
+  </dialog>
 </body>
 </html>

@@ -49,6 +49,9 @@ let server;
 let insecureServer;
 let base = process.env.SETUP_BASE_URL;
 let downloadAttempts = 0;
+let failNextScreenshotDownload = false;
+let logFixtureMode = "entries";
+const logQueries = [];
 let listAttempts = 0;
 let fixtureSession;
 const forwardingFixture={ios:true,android:true};
@@ -84,6 +87,8 @@ if (!production) {
   const assetPaths = {
     "": [path.join(web, "index.html"), "text/html"],
     "app.mjs": [path.join(web, "app.mjs"), "text/javascript"],
+    "workspace.mjs": [path.join(web, "workspace.mjs"), "text/javascript"],
+    "nodes.mjs": [path.join(web, "nodes.mjs"), "text/javascript"],
     "versions.mjs": [path.join(web, "versions.mjs"), "text/javascript"],
     "accounts.mjs": [path.join(web, "accounts.mjs"), "text/javascript"],
     "skills.mjs": [path.join(web, "skills.mjs"), "text/javascript"],
@@ -94,6 +99,8 @@ if (!production) {
     "screenshot-settings.mjs": [path.join(web, "screenshot-settings.mjs"), "text/javascript"],
     "packager.mjs": [path.join(web, "packager.mjs"), "text/javascript"],
     "style.css": [path.join(web, "style.css"), "text/css"],
+    "font-inter.woff2": [path.join(web, "fonts/InterVariable.woff2"), "font/woff2"],
+    "font-license.txt": [path.join(web, "fonts/OFL.txt"), "text/plain"],
     "jszip.min.js": [path.join(web, "vendor/jszip.min.js"), "text/javascript"],
     "license.txt": [path.join(web, "vendor/JSZIP-LICENSE.markdown"), "text/plain"],
     "ca.crt": [path.join(project, "deploy/testflying-prod-ca.crt"), "application/x-pem-file"],
@@ -103,6 +110,9 @@ if (!production) {
     "install.ps1": [path.join(project, "packaging/connector/install.ps1"), "text/plain"],
     "install.sh": [path.join(project, "packaging/connector/install.sh"), "text/plain"],
   };
+  for (const name of fs.readdirSync(path.join(web, "icons")).filter((name) => name.endsWith(".svg"))) {
+    assetPaths[`icon-${name}`] = [path.join(web, "icons", name), "image/svg+xml"];
+  }
   const csp = fs.readFileSync(path.join(project, "crates/store-api/src/setup.rs"), "utf8").match(/const CSP: &str = "([^"]+)"/)[1];
   const handler = async (req, res) => {
     try {
@@ -285,13 +295,16 @@ if (!production) {
         return;
       }
       if (url.pathname === setupApi + "logs") {
-        res.end(JSON.stringify({retentionDays:7,storageHealthy:true,nextCursor:null,entries:[{
-          id:1,timestampMs:Date.now(),event:"connector.result",status:502,requestId:"fixture-request-id",
-          identifier:"com.cfs.amberia",details:{error:{code:"store_upstream_error",upstreamStatus:400},unsafe:"<img src=x onerror=alert(1)>"}
+        logQueries.push(Object.fromEntries(url.searchParams));
+        if (logFixtureMode === "error") { res.writeHead(503).end(JSON.stringify({error:{code:"log_storage_unavailable",message:"Logs unavailable"}})); return; }
+        res.end(JSON.stringify({retentionDays:7,storageHealthy:true,nextCursor:logFixtureMode === "pages" && !url.searchParams.has("before") ? 2 : null,entries:logFixtureMode === "empty" ? [] : [{
+          id:1,timestampMs:Date.now(),event:"connector.result",status:logFixtureMode === "business-failed" ? 200 : 502,requestId:"fixture-request-id",
+          identifier:"com.cfs.amberia",platform:"ios",details:{error:{code:"store_upstream_error",upstreamStatus:400},response:logFixtureMode === "business-failed" ? {businessStatus:"blocked",canSync:false} : undefined,unsafe:"<img src=x onerror=alert(1)>"}
         }]}));
         return;
       }
       if (screenshot) {
+        if (failNextScreenshotDownload) { failNextScreenshotDownload = false; res.writeHead(503).end("{}"); return; }
         if (!nodes.some((node) => node.kind === "screenshot" && node.connectorId === screenshot[1])) {
           res.writeHead(422).end("{}");
           return;
@@ -375,8 +388,9 @@ if (!production) {
 const origin = new URL(base).origin;
 const privateKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" });
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
-const appleFile = path.join(tmp, "AuthKey_TESTKEY123.p8");
-const googleFile = path.join(tmp, "service-account.json");
+const fixtureFiles = fs.mkdtempSync(path.join(tmp, "setup-fixtures-"));
+const appleFile = path.join(fixtureFiles, "AuthKey_TESTKEY123.p8");
+const googleFile = path.join(fixtureFiles, "service-account.json");
 fs.writeFileSync(appleFile, privateKey, { mode: 0o600, flag: "wx" });
 fs.writeFileSync(googleFile, JSON.stringify({ type: "service_account", client_email: "test@example.invalid", private_key: rsa }), { mode: 0o600, flag: "wx" });
 const checks = [];
@@ -384,7 +398,7 @@ let browser;
 let reportPath;
 try {
   browser = await chromium.connectOverCDP(process.env.SETUP_CDP_ENDPOINT);
-  const context = await browser.newContext({ acceptDownloads: true, ignoreHTTPSErrors: !production, viewport: { width: 1440, height: 1100 } });
+  const context = await browser.newContext({ acceptDownloads: true, ignoreHTTPSErrors: !production, reducedMotion: "reduce", viewport: { width: 1440, height: 1100 } });
   if (!production) {
     const insecure = await context.newPage();
     const insecureApi = [];
@@ -400,6 +414,8 @@ try {
     checks.push("HTTP displays the HTTPS link without prompting for credentials or contacting the node API");
   }
   const page = await context.newPage();
+  let observedDownloads = 0, storeInstallId;
+  page.on("download", () => { observedDownloads++; });
   if (!production) {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", {
@@ -468,6 +484,10 @@ try {
     }
   });
   await page.goto(base + "/connector-setup/", { waitUntil: "domcontentloaded" });
+  await page.evaluate(async () => { await document.fonts.ready; });
+  assert.equal(await page.evaluate(() => [...document.fonts].some((font) => font.family.replaceAll('"', "").replaceAll("'", "") === "Inter" && font.status === "loaded")), true);
+  assert.match(await page.locator("body").evaluate((body) => getComputedStyle(body).fontFamily), /Inter/);
+  checks.push("self-hosted Inter web font loads with same-origin font-src only; Chinese sans-serif fallbacks and all form controls inherit the webpage font");
   assert.equal(new URL(page.url()).origin === origin, true, "page opened on the requested origin");
   await page.locator("#adminUnlock").waitFor();
   assert.equal(await page.locator("#setupForm").isVisible(), false);
@@ -481,15 +501,43 @@ try {
     await page.locator("#adminCredential").fill(admin);
     await page.locator("#loginButton").click();
   }
+  async function createNode(kind, name) {
+    if (await page.locator("#nodeInstallDialog").evaluate(dialog=>dialog.open)) await page.locator("#nodeInstallClose").click();
+    const before = observedDownloads;
+    await page.locator("#nodeCreateOpen").click();
+    await page.getByRole("radio",{name:kind==="screenshot"?"截图节点":"商店节点",exact:true}).check();
+    await page.locator(kind==="screenshot"?"#screenshotName":"#nodeCreateName").fill(name);
+    await page.locator(kind==="screenshot"?"#screenshotCreate":"#nodeCreateSubmit").click();
+    await page.locator("#nodeCreateDialog").waitFor({state:"hidden"});
+    assert.equal(observedDownloads,before,"creating a registry node must not download a package");
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
+    return await page.locator(kind==="screenshot"?"#screenshotNode":"#connector").inputValue();
+  }
+  async function openPage(name, install = true) {
+    await page.locator(`.shell[data-unlocked="true"]`).waitFor();
+    if (await page.locator("#nodeInstallDialog").evaluate((dialog) => dialog.open)) await page.locator("#nodeInstallClose").click();
+    if (await page.locator("#storeUpgradeDialog").evaluate((dialog) => dialog.open)) await page.locator("#storeUpgradeClose").click();
+    if (await page.locator("#nodeCreateDialog").evaluate(dialog=>dialog.open)) await page.locator("#nodeCreateClose").click();
+    const navPage = name === "tokens" ? "settings" : name;
+    await page.locator(`[data-nav-page="${navPage}"]`).click();
+    await page.locator(`[data-nav-page="${navPage}"][aria-current="page"]`).waitFor();
+    if (name === "tokens") await page.getByRole("tab", {name:"接入 Token",exact:true}).click();
+    if (name === "nodes" && install) {
+      if (!storeInstallId) storeInstallId = await createNode("store","Browser verification · dual platform");
+      await page.locator(`#node-install-${storeInstallId}`).click();
+    }
+    assert.equal(await page.locator('[data-panel][data-active="true"]').evaluateAll((panels) => panels.every((panel) => panel.dataset.panel === location.hash.slice(1).split("/")[0])), true);
+  }
   if (!production) {
     await unlock("wrong-fixture");
     await page.getByText("管理员 Token 无效", { exact: true }).waitFor();
     assert.equal(await page.locator("#setupForm").isVisible(), false);
     await unlock();
-    await page.locator("#status[data-kind=error]").waitFor();
+    await page.locator("#notificationToast[data-kind=error]").waitFor();
     checks.push("wrong Token stays locked and transient unlock failure can be retried");
   }
   await unlock();
+  await openPage("nodes");
   await page.locator("#setupForm").waitFor({ state: "visible" });
   assert.equal(await page.locator("#setupForm input[type=password]").count(), 0);
   assert.deepEqual(await page.evaluate(() => {
@@ -497,8 +545,21 @@ try {
     return [typeof form.nodeName, typeof form.target];
   }), ["string", "string"]);
   checks.push("node setup and integration management appear only after shared HTTPS administrator unlock");
-  await page.locator("#screenshotSettingsWorkspace summary").click();
+  await openPage("settings");
   await page.locator("#screenshotSettingsSave:enabled").waitFor();
+  assert.equal(await page.locator('#forwardingWorkspace').isVisible(),false);
+  assert.equal(await page.locator('#screenshotSkillWorkspace').isVisible(),false);
+  await page.locator('#ossCredentials > summary').click();
+  await page.locator('#ossBucket').fill('fixture-unsaved-bucket');
+  await page.locator('#ossAccessKeySecret').fill('fixture-unsaved-draft');
+  await page.getByRole('tab',{name:'接口转发',exact:true}).click();
+  assert.equal(await page.locator('#screenshotSettingsWorkspace').isVisible(),false);
+  await page.getByRole('tab',{name:'截图设置',exact:true}).click();
+  assert.equal(await page.locator('#ossBucket').inputValue(),'fixture-unsaved-bucket');
+  assert.equal(await page.locator('#ossAccessKeySecret').inputValue(),'fixture-unsaved-draft');
+  assert.equal(screenshotSettingsWrites.length,0);
+  await page.locator('#ossBucket').fill(''); await page.locator('#ossAccessKeySecret').fill('');
+  checks.push('system settings tabs keep local unsaved fields without implicit saves and separate forwarding, screenshot settings and Skill');
   const settingsSecrets = ["ossAccessKeySecret", "ossSecurityToken", "screenshotNotificationToken"];
   async function assertSettingsSecretsEmpty() {
     for (const id of settingsSecrets) assert.equal(await page.locator(`#${id}`).inputValue(), "");
@@ -559,9 +620,11 @@ try {
     checks.push("dynamic screenshot budget defaults to preparation 30 plus target count times 15 minutes; administrator edits persist and invalid values never submit or alter secrets");
     checks.push("blank screenshot passwords are omitted to preserve configured secrets and masked refresh retains ordinary fields");
     await page.locator("#ossAccessKeyId").fill("fixture-replaced-key-id");
+    await page.locator('#ossCredentials > summary').click();
     await page.locator("#screenshotSettingsSave").click();
     assert.equal(screenshotSettingsWrites.length, 2);
     assert.equal(await page.locator("#ossAccessKeySecret").evaluate((input) => input.validity.valueMissing), true);
+    assert.equal(await page.locator('#ossCredentials').evaluate(e=>e.open),true);
     await page.locator("#ossAccessKeyId").fill("fixture-access-key-id");
     failNextSettingsSave = true;
     await page.locator("#ossAccessKeySecret").fill("fixture-retry-secret");
@@ -570,12 +633,13 @@ try {
     await assertSettingsSecretsEmpty();
     assert.equal(await page.locator("#screenshotSettingsWorkspace img").count(), 0);
     assert.equal((await page.locator("#screenshotSettingsWorkspace").textContent()).includes("fixture-secret-should-not-display"), false);
-    assert.equal(await page.locator("#setupForm").isVisible(), true);
+    assert.equal(await page.locator(".shell").getAttribute("data-unlocked"), "true");
     checks.push("AccessKey changes require a new Secret; failed settings saves keep the admin unlocked and display a fixed safe error");
   } else {
     checks.push("production screenshot settings are read only with empty password inputs and pending notification state");
   }
-  await page.locator("#screenshotSettingsWorkspace summary").click();
+  await openPage("settings");
+  await page.getByRole('tab',{name:'接口转发',exact:true}).click();
   if(!production) {
     await page.locator("#androidForwardingToggle:enabled").waitFor();
     await page.locator("#androidForwardingToggle").click();
@@ -590,16 +654,21 @@ try {
     checks.push("administrator can pause iOS and Android independently and refresh persisted forwarding state");
   }
   if (!production) {
-    await page.locator("#screenshotSettingsWorkspace summary").click();
+    await openPage("settings");
     await assertSettingsSecretsEmpty();
+    await page.locator('#ossCredentials > summary').click();
+    await page.setViewportSize({width:1536,height:1024});
+    await page.screenshot({path:path.join(tmp,'settings-preview.png'),fullPage:false});
+    await page.setViewportSize({width:1440,height:1100});
     await page.screenshot({ path: path.join(tmp, "setup-preview.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
     checks.push("mobile layout with expanded OSS and notification settings has no horizontal overflow");
     await page.setViewportSize({ width: 1440, height: 1100 });
-    await page.locator("#screenshotSettingsWorkspace summary").click();
+    await openPage("nodes");
   }
-  await page.locator("#connectorName").fill("Browser verification · dual platform");
+  assert.equal(await page.locator("#connector").isVisible(),false);
+  assert.equal(await page.locator("#nameRow").isVisible(),false);
   await page.locator("#issuerId").fill("test-issuer");
   await page.locator("#appleFile").setInputFiles(appleFile);
   await page.locator("#googleFile").setInputFiles(googleFile);
@@ -609,7 +678,7 @@ try {
   checks.push("Apple Key ID recognized from the original filename");
   if (!production) {
     await page.locator("#downloadButton").click();
-    await page.locator("#status[data-kind=error]").waitFor();
+    await page.locator("#notificationToast[data-kind=error]").waitFor();
     assert.equal(nodes.length, 1);
     assert.notEqual(await page.locator("#connector").inputValue(), "new");
     checks.push("failed download retains the newly created node");
@@ -659,9 +728,57 @@ try {
   if (!production) assert.equal(nodes.length, 1);
   checks.push("program-only upgrade preserves node identity without including local configuration");
   if (!production) {
+    await page.locator("#nodeInstallClose").click();
+    await page.locator("#storeUpgradeOpen").click();
     await page.locator("#storeUpgradeRefresh:enabled").waitFor();
     assert.equal(await page.locator("#storeUpgradeStart").isDisabled(), true);
     const makeUpgradeNode = (name, extra = {}) => ({connectorId:randomUUID(),name,kind:"store",online:true,enabled:true,version:"0.2.10",target:"windows-amd64",supported:true,reason:null,...extra});
+    const upgradePreviewNodes = [makeUpgradeNode("示例出版账号",{version:"0.2.11",supported:false,reason:"current"}),makeUpgradeNode("示例阅读账号",{version:"0.2.11",online:false,supported:false,reason:"current"})];
+    upgradeFixture.nodes = upgradePreviewNodes;
+    await page.locator("#storeUpgradeRefresh").click();
+    await page.locator("#storeUpgradeRefresh:enabled").waitFor();
+    assert.equal(await page.locator("#storeUpgradeStart").textContent(),"暂无可升级节点");
+    assert.equal(await page.locator("#storeUpgradeStart").isDisabled(),true);
+    assert.equal(await page.locator(".upgrade-table-header [role=columnheader]").count(),6);
+    assert.equal(await page.locator(".upgrade-row .upgrade-capability[data-state=manual]").count(),2);
+    assert.equal(await page.locator(".upgrade-row .upgrade-result > span").allTextContents().then(values=>values.join(",")),"已是最新,本次跳过");
+    assert.equal(await page.locator(".upgrade-help").evaluate(help=>help.open),false);
+    assert.equal(upgradePosts,0);
+    await page.locator("#storeUpgradeClose").click();
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(),false);
+    assert.equal(await page.locator("#storeUpgradeOpen").isVisible(),true);
+    const beforeUpgradeDrawer = await page.locator(".node-table").boundingBox();
+    await page.locator("#storeUpgradeOpen").click();
+    assert.deepEqual(await page.locator(".node-table").boundingBox(),beforeUpgradeDrawer);
+    assert.equal(await page.locator("#storeUpgradeDialog").evaluate(dialog=>dialog.matches(":modal")),true);
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(),false);
+    assert.equal(await page.locator("#storeUpgradeOpen").evaluate(button=>button===document.activeElement),true);
+    await page.locator("#storeUpgradeOpen").click();
+    await page.mouse.click(235,600);
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(),false);
+    await page.locator("#storeUpgradeOpen").click();
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.locator("#storeUpgradeDialog .install-body").evaluate(body=>body.scrollWidth<=body.clientWidth));
+    await page.locator("#storeUpgradeClose").click();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.setViewportSize({width:1536,height:1024});
+    await page.locator("#storeUpgradeOpen").click();
+    await page.screenshot({path:path.join(tmp,"upgrade-preview.png"),fullPage:false});
+    checks.push("compact upgrade entry opens a modal drawer without moving the overview; Escape, backdrop and X close and restore focus; narrow entry and drawer fit mobile");
+    const unknownUpgrade = makeUpgradeNode("Unknown version " + "long-node-name-".repeat(15),{version:null,supported:undefined,online:undefined});
+    upgradeFixture.nodes=[unknownUpgrade];
+    await page.locator("#storeUpgradeRefresh").click(); await page.locator("#storeUpgradeRefresh:enabled").waitFor();
+    assert.equal(await page.locator(".upgrade-row .upgrade-capability").textContent(),"未上报");
+    assert.equal(await page.locator(".upgrade-row .node-state").textContent(),"批次记录");
+    assert.equal(await page.locator(".upgrade-row .upgrade-result > span").textContent(),"状态待确认");
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.locator(".upgrade-help > summary").click();
+    assert.match(await page.locator(".upgrade-help").textContent(),/Linux 请手动安装/);
+    await page.locator(".upgrade-help > summary").click();
+    await page.setViewportSize({width:1491,height:1056});
+    checks.push("upgrade table separates connection, update capability and result, renders no-version disabled action without POST, keeps unknown reports explicit, collapses help and fits long names on mobile");
     const upgradeable = makeUpgradeNode("Upgradeable store");
     const legacy = makeUpgradeNode("Legacy store", {supported:false,reason:"manual_install_required"});
     const current = makeUpgradeNode("Current store", {version:"0.2.11"});
@@ -672,9 +789,11 @@ try {
     await page.locator("#storeUpgradeStart:enabled").waitFor();
     assert.equal(await page.locator("#storeUpgradeStart").textContent(), "升级全部在线商店节点（3）");
     assert.equal(await page.locator("#storeUpgradeNodes li").count(), 4);
-    assert.match(await page.locator("#storeUpgradeNodes").textContent(), /需手动安装一次/);
+    assert.match(await page.locator(`#storeUpgradeNodes li[data-connector-id="${legacy.connectorId}"] .upgrade-capability`).getAttribute("title"), /需手动安装一次/);
     assert(!(await page.locator("#storeUpgradeNodes").textContent()).includes(screenshot.name));
+    assert.equal(await page.locator("#storeUpgradeStart").isVisible(),true);
     await page.locator("#storeUpgradeStart").evaluate((button) => { button.click(); button.click(); });
+    assert.equal(await page.locator("#storeUpgradeDialog").evaluate(dialog=>dialog.open),true);
     await page.getByText(/批次进行中，页面会自动刷新/).waitFor();
     assert.equal(upgradePosts, 1);
     assert.equal(await page.locator("#storeUpgradeStart").isDisabled(), true);
@@ -686,11 +805,14 @@ try {
     assert.match(await page.locator("#storeUpgradeNodes").textContent(), /等待任务结束/);
     for (const [state,label] of [["downloading","下载中"],["installing","升级中"],["awaiting_confirmation","待中心确认"],["rolled_back","已回滚"],["failed","升级失败"],["cleanup_pending","清理待完成"],["expired","批次已过期"],["succeeded","升级成功"]]) {
       result.state = state;
+      if (state === "failed") result.errorCode = "fixture_upgrade_failed";
+      else delete result.errorCode;
       await page.locator("#storeUpgradeRefresh:enabled").click();
       await page.locator(`#storeUpgradeNodes li[data-connector-id="${upgradeable.connectorId}"][data-state="${state}"]`).waitFor();
       assert.match(await page.locator("#storeUpgradeNodes").textContent(), new RegExp(label));
+      if (state === "failed") assert.match(await page.locator(`#storeUpgradeNodes li[data-connector-id="${upgradeable.connectorId}"] .upgrade-result`).textContent(),/错误码：fixture_upgrade_failed/);
       if (state === "expired") {
-        assert.equal(await page.locator("#setupForm").isVisible(), true);
+        assert.equal(await page.locator(".shell").getAttribute("data-unlocked"), "true");
         assert.equal(await page.locator("#storeUpgradeWorkspace").isVisible(), true);
         assert.equal(await page.locator("#adminUnlock").isVisible(), false);
         assert(!(await page.locator("#status").textContent()).includes("管理员会话已失效"));
@@ -709,12 +831,14 @@ try {
     const started = new Promise((resolve) => { upgradeStarted = resolve; });
     const aborted = page.waitForEvent("requestfailed", (request) => new URL(request.url()).pathname === setupApi + "store-node-upgrades");
     await page.locator("#storeUpgradeRefresh:enabled").click(); await started;
+    await page.locator("#storeUpgradeClose").click();
     await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),page.locator("#adminLock").click()]);
     await aborted; releaseUpgrade(); heldUpgrade = undefined;
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeWorkspace").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeNodes li").count(), 0);
     assert.equal(await page.locator("#storeUpgradeBatch").textContent(), "");
-    await unlock(); await page.locator("#setupForm").waitFor({state:"visible"});
+    await unlock(); await openPage("nodes", false); await page.locator("#storeUpgradeOpen").click();
     upgradeFixture.latestBatch.state = "active";
     result.state = "awaiting_confirmation";
     const batchPath = setupApi + "store-node-upgrades/" + upgradeFixture.latestBatch.batchId;
@@ -724,14 +848,16 @@ try {
     assert.equal(activePoll.status(), 200);
     await activePoll.finished();
     await page.locator("#storeUpgradeRefresh:enabled").waitFor();
+    await page.locator("#storeUpgradeClose").click();
     await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),page.locator("#adminLock").click()]);
     const readsAfterActiveLock = upgradeReads;
     await page.waitForTimeout(3000); // Cross the next 2.5-second automatic-poll deadline.
     assert.equal(upgradeReads, readsAfterActiveLock, "an active batch must stop polling when management is locked");
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeWorkspace").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeNodes li").count(), 0);
     assert.equal(await page.locator("#storeUpgradeBatch").textContent(), "");
-    await unlock(); await page.locator("#setupForm").waitFor({state:"visible"});
+    await unlock(); await openPage("nodes", false); await page.locator("#storeUpgradeOpen").click();
     await page.locator(`#storeUpgradeNodes li[data-connector-id="${upgradeable.connectorId}"][data-state="awaiting_confirmation"]`).waitFor();
     await page.locator("#storeUpgradeRefresh:enabled").waitFor();
     const expiredSessionPoll = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === batchPath && response.status() === 401);
@@ -743,6 +869,7 @@ try {
     await page.waitForTimeout(3000);
     assert.equal(upgradeReads, readsAfterSessionExpiry, "401 must clear the active batch poll timer");
     assert.equal(await page.locator("#setupForm").isVisible(), false);
+    assert.equal(await page.locator("#storeUpgradeDialog").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeWorkspace").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeNodes li").count(), 0);
     assert.equal(await page.locator("#storeUpgradeBatch").textContent(), "");
@@ -752,10 +879,10 @@ try {
     checks.push("mock store upgrades filter screenshots and offline nodes, skip current and legacy nodes, disable duplicate submits, poll progress, display rollback/failure/expiry/cleanup, and disable when no newer release exists");
     checks.push("store upgrade requests begin only after unlock; lock aborts pending refresh and prevents stale responses restoring the card; production upgrade writes are blocked");
     checks.push("after a verified active-batch automatic poll, locking stops requests across the next polling deadline; an automatic poll returning HTTP 401 clears the card and stops all further upgrade requests; a node expired state leaves management unlocked");
-    await unlock(); await page.locator("#setupForm").waitFor({state:"visible"});
+    await unlock(); await openPage("nodes"); await page.locator("#setupForm").waitFor({state:"visible"});
   }
   if (!production) {
-    await page.locator("#logWorkspace summary").click();
+    await openPage("logs");
     assert.equal(await page.locator("#nodeLogDownload").isDisabled(),true);
     nodes[0].connected=true;nodes[0].logsAvailable=true;
     await page.locator("#nodeLogRefresh").click();
@@ -768,19 +895,61 @@ try {
     assert.equal(fs.readFileSync(logPath,"utf8"),'{"event":"fixture.node.log"}\n');
     assert.match(downloadedLog.suggestedFilename(),/^store-connector-.*-latest\.jsonl$/);
     checks.push("node log download uses the authenticated session and hides unsupported old nodes");
-    await page.locator("#logIdentifier").fill("com.cfs.amberia");
+    assert.equal(await page.locator("#logIdentifier, #logRequestId, #logFilters input[type=text]").count(),0);
+    await page.locator("#logConnectorId").selectOption(nodes[0].connectorId);
+    await page.locator("#nodeLogRefresh").click();
+    assert.equal(await page.locator("#logConnectorId").inputValue(),nodes[0].connectorId);
     await page.locator("#logSearch").click();
-    await page.locator("#logEntries details").waitFor();
+    await page.locator("#logEntries > details").waitFor();
     assert.match(await page.locator("#logEntries").textContent(),/store_upstream_error/);
-    assert.equal(await page.locator("#logEntries img").count(),0);
+    assert.equal(await page.locator('#logEntries img:not([src="./icon-chevron-down.svg"])').count(),0);
+    assert.equal(await page.locator('.log-result[data-kind="error"]').textContent(), "502");
+    assert.equal(logQueries.at(-1).connectorId,nodes[0].connectorId);
+    assert.equal(logQueries.at(-1).identifier,undefined);
+    assert.equal(logQueries.at(-1).requestId,undefined);
     await page.locator("#logEntries > details > summary").click();
     await page.getByRole("button",{name:"查看此请求全过程",exact:true}).click();
     await page.locator("#logSearch:enabled").waitFor();
-    assert.equal(await page.locator("#logRequestId").inputValue(),"fixture-request-id");
-    checks.push("seven-day logs support application filters and request traces without rendering HTML");
+    assert.equal(await page.locator("#logTraceId").textContent(),"fixture-request-id");
+    assert.equal(logQueries.at(-1).requestId,"fixture-request-id");
+    assert.equal(logQueries.at(-1).connectorId,undefined);
+    await page.locator("#logTraceClear").click(); await page.locator("#logSearch:enabled").waitFor();
+    assert.equal(await page.locator("#logTrace").isVisible(),false);
+    assert.equal(logQueries.at(-1).requestId,undefined);
+    await page.locator("#logEntries > details > summary").click();
+    await page.getByText("原始 JSON",{exact:true}).click();
+    assert.match(await page.locator("#logEntries pre").innerText(), /<img src=x onerror=alert\(1\)>/);
+    logFixtureMode = "pages";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    await page.locator("#logMore").click(); await page.locator("#logMore").waitFor({state:"hidden"});
+    assert.equal(await page.locator("#logEntries > details").count(),2);
+    assert.equal(logQueries.at(-1).before,"2");
+    assert.equal(await page.locator("#logResultCount").textContent(),"已显示 2 条事件");
+    logFixtureMode = "empty";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    assert.equal(await page.locator("#logEmpty").isVisible(),true);
+    assert.match(await page.locator("#logEmpty").textContent(),/没有匹配日志/);
+    logFixtureMode = "error";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    assert.match(await page.locator("#logEmpty").textContent(),/暂时无法读取/);
+    logFixtureMode = "entries";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    logFixtureMode = "business-failed";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    assert.equal(await page.locator('.log-result[data-kind="error"]').textContent(), "200 / 失败");
+    logFixtureMode = "entries";
+    await page.locator("#logSearch").click(); await page.locator("#logSearch:enabled").waitFor();
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.setViewportSize({width:1536,height:1024});
+    await page.locator("#logEntries > details > summary").click();
+    await page.screenshot({path:path.join(tmp,"logs-preview.png"),fullPage:false});
+    await page.setViewportSize({width:1440,height:1100});
+    checks.push("structured log rows preserve safe JSON, request traces and pagination, show recoverable empty/error states, and fit narrow screens");
+    checks.push("seven-day logs select account nodes by name, retain node selection across refresh, remove manual app/request fields, and preserve internal request tracing with exit without rendering HTML");
     await Promise.all([
       page.waitForResponse((response) => new URL(response.url()).pathname === setupApi + "integrations"),
-      page.getByText("接入凭据", { exact: true }).click(),
+      openPage("tokens"),
     ]);
     await page.locator("#integrationName").fill("Fixture System");
     assert.equal(await page.locator("#integrationIssue select").count(), 0);
@@ -792,11 +961,13 @@ try {
     await page.locator("#integrationCopy").click();
     await page.waitForFunction((expected) => window.fixtureCopiedToken === expected, fixtureIntegrationToken);
     await page.getByText("Token 已复制。", { exact: true }).waitFor();
-    await page.locator("#screenshotSettingsWorkspace summary").click();
+    await openPage("settings");
+    if (!(await page.locator('#ossCredentials').evaluate(e=>e.open))) await page.locator('#ossCredentials > summary').click();
     for (const id of settingsSecrets) await page.locator(`#${id}`).fill("fixture-unsaved-secret");
     heldReveal = new Promise((resolve) => { releaseReveal = resolve; });
     const started = new Promise((resolve) => { revealStarted = resolve; });
     const aborted = page.waitForEvent("requestfailed", (request) => new URL(request.url()).pathname.endsWith("/token"));
+    await openPage("tokens");
     await page.getByRole("button", { name: "取回 Token", exact: true }).click();
     await started;
     await page.locator("#adminLock").click();
@@ -819,17 +990,85 @@ try {
     const screenshotNode = { ...unknownVersion, connectorVersion:"0.2.0", versionStatus:"current", connectorId: randomUUID(), kind: "screenshot", name: "Fixture Screenshot Mac", enabled: true, connected: false };
     nodes.push(screenshotNode);
     await unlock();
-    await page.getByText("中心 0.1.1 · 截图节点 0.2.9 · 商店节点 0.2.8", {exact:true}).waitFor();
-    assert.equal(await page.locator("#componentVersions").textContent(), "中心 0.1.1 · 截图节点 0.2.9 · 商店节点 0.2.8");
-    await page.getByText("接入凭据", { exact: true }).click();
+    await page.locator("#componentVersions dd").first().waitFor();
+    assert.deepEqual(await page.locator("#componentVersions dt").allTextContents(), ["中心", "截图节点", "商店节点"]);
+    assert.deepEqual(await page.locator("#componentVersions dd").allTextContents(), ["0.1.1", "0.2.9", "0.2.8"]);
+    await openPage("tokens");
     assert.equal(await page.locator(`#connector option[value="${screenshotNode.connectorId}"]`).count(), 0);
     assert.equal(await page.locator(`#screenshotNode option[value="${screenshotNode.connectorId}"]`).textContent(),
-      "Fixture Screenshot Mac · 未连接 · 最后上报版本 0.2.0 · 最新版本 0.2.0 · 离线未核验（已是最新）");
-    assert.match(await page.locator("#screenshotVersion").textContent(), /离线未核验/);
-    await page.locator("#connector").selectOption(firstId);
+      "Fixture Screenshot Mac");
+    assert.equal(await page.locator("#screenshotNode").inputValue(), "");
+    assert.equal(await page.locator("#screenshotVersion").textContent(), "");
+    await openPage("nodes");
+    assert.equal(await page.locator("#connector").inputValue(),firstId);
     assert.match(await page.locator("#connectorVersion").textContent(), /当前版本 0\.1\.0 · 最新版本 0\.2\.0 · 需要升级/);
-    assert.match(await page.locator(`#connector option[value="${firstId}"]`).textContent(), /需要升级/);
-    checks.push("screenshot node is available in its own deployment panel and excluded from Store Connector downloads");
+    assert.equal(await page.locator(`#connector option[value="${firstId}"]`).textContent(), firstVersionNode.name);
+    await openPage("nodes", false);
+    await page.locator("#nodeOverviewRefresh:enabled").waitFor();
+    assert.equal(await page.locator("#setupForm").isVisible(), false);
+    assert.equal(await page.locator("#nodeOverviewRows .node-row").count(), nodes.length);
+    assert.equal(await page.locator("#nodeCountAll").textContent(), String(nodes.length));
+    assert.equal(await page.locator("#nodeCountOnline").textContent(), "1");
+    const overviewStore = page.locator(`#nodeOverviewRows [data-connector-id="${firstId}"]`);
+    assert.equal(await overviewStore.locator(".node-name strong").textContent(), firstVersionNode.name);
+    assert.match(await overviewStore.locator(".node-release").textContent(), /需要升级/);
+    await page.getByRole("tab", {name:"截图节点",exact:true}).click();
+    assert.equal(await page.locator("#nodeOverviewRows .node-row").count(), 1);
+    assert.match(await page.locator("#nodeOverviewRows").textContent(), /离线版本待核验/);
+    await page.getByRole("tab", {name:"商店节点",exact:true}).click();
+    assert.equal(await page.locator("#nodeOverviewRows .node-row").count(), 1);
+    await page.getByRole("tab", {name:"全部节点",exact:true}).click();
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    await page.setViewportSize({width:1491,height:1056});
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(), false);
+    await page.setViewportSize({width:1536,height:1024});
+    const geometry = () => page.locator(".node-table").evaluate((table) => ({box:table.getBoundingClientRect().toJSON(),columns:getComputedStyle(table.querySelector(".node-row")).gridTemplateColumns}));
+    const beforeDrawer = await geometry();
+    const beforeCreate = posts.length;
+    await page.locator("#nodeCreateOpen").click();
+    assert.equal(await page.locator("#nodeCreateDialog").evaluate(dialog=>dialog.matches(":modal")),true);
+    assert.equal(await page.locator('#nodeCreateDialog button').filter({hasText:"下载"}).count(),0);
+    await page.getByRole("radio",{name:"商店节点",exact:true}).check();
+    await page.locator("#nodeCreateName").fill("Unsaved node draft");
+    await page.getByRole("radio",{name:"截图节点",exact:true}).check();
+    await page.locator("#screenshotName").fill("Screenshot name draft");
+    await page.getByRole("radio",{name:"商店节点",exact:true}).check();
+    assert.equal(await page.locator("#nodeCreateName").inputValue(),"Unsaved node draft");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#nodeCreateDialog").isVisible(),false);
+    assert.equal(await page.locator("#nodeCreateOpen").evaluate(button=>document.activeElement===button),true);
+    assert.equal(posts.length,beforeCreate);
+    await page.locator(`#node-install-${firstId}`).click();
+    assert.equal(await page.locator("#nodeInstallDialog").evaluate(dialog=>dialog.matches(":modal")),true);
+    assert.deepEqual(await geometry(),beforeDrawer);
+    assert.equal(Math.round((await page.locator("#nodeInstallDialog").boundingBox()).width),540);
+    assert.equal(await page.locator("#nodeInstallDialog input[type=radio]").count(),0);
+    assert.equal(await page.locator("#connector").isVisible(),false);
+    assert.equal(await page.locator("#connector").inputValue(),firstId);
+    assert.match(await page.locator("#nodeInstallIdentity").textContent(),new RegExp(firstVersionNode.name));
+    const issuerDraft = await page.locator("#issuerId").inputValue();
+    await page.locator("#upgrade").uncheck();
+    await page.locator("#issuerId").fill("Unsaved issuer draft");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(`#node-install-${firstId}`).evaluate(button=>document.activeElement===button),true);
+    await page.locator(`#node-install-${firstId}`).click();
+    assert.equal(await page.locator("#issuerId").inputValue(),"Unsaved issuer draft");
+    await page.locator("#issuerId").fill(issuerDraft);
+    await page.mouse.click(240,600);
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
+    await page.setViewportSize({width:390,height:844});
+    await page.locator("#nodeCreateOpen").click();
+    assert(await page.locator("#nodeCreateDialog .install-body").evaluate(body=>body.scrollWidth<=body.clientWidth));
+    await page.locator("#nodeCreateClose").click();
+    await page.locator(`#node-install-${firstId}`).click();
+    assert(await page.locator("#nodeInstallDialog .install-body").evaluate(body=>body.scrollWidth<=body.clientWidth));
+    assert.equal(await page.locator("#downloadButton").isVisible(),true);
+    await page.locator("#nodeInstallClose").click();
+    await page.setViewportSize({width:1491,height:1056});
+    assert.equal(await page.locator('.node-table-header [role=columnheader]').count(),8);
+    checks.push("creation only registers a typed node and preserves drafts without downloading; per-row store install fixes identity, preserves drafts, keeps table geometry, restores focus and fits mobile");
+    await openPage("tokens");
     await page.getByRole("button", { name: "取回 Token", exact: true }).click();
     await page.getByText("可以复制这枚接入 Token。", { exact: true }).waitFor();
     assert.equal(await page.locator("#integrationToken").inputValue(), fixtureIntegrationToken);
@@ -839,34 +1078,40 @@ try {
     assert.equal(await page.locator("#integrationToken").inputValue(), "");
     assert.equal(integrationFixtures.length, 0);
     checks.push("admin can issue an all-node integration token using only the system name, then copy, retrieve, and revoke it");
-    await page.getByText("截图 Connector 部署", { exact: true }).click();
-    assert.match(await page.locator("#screenshotWorkspace").textContent(), /Apple Silicon（arm64）/);
+    await openPage("nodes",false);
     screenshotNode.connected = true;
-    await page.getByRole("button", { name: "刷新连接状态", exact: true }).click();
-    await page.getByText("连接状态已刷新。", { exact: true }).waitFor();
-    assert.equal(await page.locator(`#screenshotNode option[value="${screenshotNode.connectorId}"]`).textContent(),
-      "Fixture Screenshot Mac · 已连接 · 当前版本 0.2.0 · 最新版本 0.2.0 · 已是最新");
-    assert.match(await page.locator("#screenshotVersion").textContent(), /当前版本 0\.2\.0/);
+    await page.locator("#nodeOverviewRefresh").click();
+    await page.locator("#nodeOverviewRefresh:enabled").waitFor();
+    const shotRow = page.locator(`#nodeOverviewRows [data-connector-id="${screenshotNode.connectorId}"]`);
+    assert.equal(await shotRow.locator(".node-version").first().textContent(),"0.2.0");
     screenshotNode.connectorVersion = "0.10.0"; screenshotNode.versionStatus = "newer";
-    await page.locator("#screenshotRefresh").click();
-    await page.getByText("连接状态已刷新。", {exact:true}).waitFor();
-    await page.waitForFunction(() => document.getElementById("screenshotVersion").textContent.includes("0.10.0"));
-    assert.match(await page.locator("#screenshotVersion").textContent(), /高于中心发布版本/);
+    await page.locator("#nodeOverviewRefresh").click();
+    await page.locator("#nodeOverviewRefresh:enabled").waitFor();
+    assert.match(await shotRow.locator(".node-release").textContent(),/高于发布版本/);
     screenshotNode.connectorVersion = null; screenshotNode.versionStatus = "unknown";
-    await page.locator("#screenshotRefresh").click();
-    await page.waitForFunction(() => document.getElementById("screenshotVersion").textContent.includes("当前版本 未知"));
-    assert.match(await page.locator("#screenshotVersion").textContent(), /需升级确认/);
-    assert.doesNotMatch(await page.locator("#screenshotVersion").textContent(), /已是最新/);
-    checks.push("store and screenshot selectors show current/latest versions and outdated/current/newer/unknown states; offline reports stay explicitly unverified");
-    await page.locator("#screenshotName").fill("New Screenshot Mac");
-    await page.getByRole("button", { name: "新建截图节点", exact: true }).click();
-    await page.getByText("截图节点已创建，可以下载部署包。", { exact: true }).waitFor();
-    const nodeId = await page.locator("#screenshotNode").inputValue();
+    await page.locator("#nodeOverviewRefresh").click();
+    await page.locator("#nodeOverviewRefresh:enabled").waitFor();
+    assert.equal(await shotRow.locator(".node-version").first().textContent(),"未上报");
+    assert.match(await shotRow.locator(".node-release").textContent(),/待确认版本/);
+    const nodeId = await createNode("screenshot", "New Screenshot Mac");
     assert.notEqual(nodeId, screenshotNode.connectorId);
+    assert.notEqual(nodeId, "");
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
+    const postsBeforeShotInstall = posts.length;
+    failNextScreenshotDownload = true;
+    await page.locator(`#node-install-${nodeId}`).click();
+    await page.locator("#notificationToast[data-kind=error]").waitFor();
+    assert.equal(await page.locator("#screenshotStatus").textContent(),"");
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
+    await page.locator("#notificationToastClose").click();
+    assert.equal(await page.locator("#notificationToast").isVisible(),false);
     const [installerDownload] = await Promise.all([
       page.waitForEvent("download"),
-      page.getByRole("button", { name: "下载 macOS 部署包", exact: true }).click(),
+      page.locator(`#node-install-${nodeId}`).click(),
     ]);
+    assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
+    assert.equal(posts.length,postsBeforeShotInstall);
+    checks.push("screenshot creation never downloads; its row Install downloads the bound macOS package directly without any sidebar or extra registry creation");
     assert.equal(installerDownload.suggestedFilename(), `screenshot-connector-macos-New-Screenshot-Mac-${nodeId.slice(0, 8)}.zip`);
     const installerFile = path.join(tmp, "fixture-screenshot-connector.zip");
     await installerDownload.saveAs(installerFile);
@@ -876,7 +1121,8 @@ try {
     assert.equal(nodeConfig.kind, "screenshot");
     assert.deepEqual(Object.keys(deployment.files).sort(),
       ["README.md", "connector.json", "install.sh", "run.sh", "screenshot-connector", "testflying-prod-ca.crt"]);
-    await page.locator("#screenshotSkillWorkspace summary").click();
+    await openPage("settings");
+    await page.getByRole('tab',{name:'截图 Skill',exact:true}).click();
     await page.locator("#screenshotSkillPublish:enabled").waitFor();
     assert.match(await page.locator("#screenshotSkillActive").textContent(), /尚未发布/);
     const skillZip = async (text) => {
@@ -895,7 +1141,7 @@ try {
     await page.getByText("Skill ZIP 无效，请检查 SKILL.md、文件路径和包大小", {exact:true}).waitFor();
     assert.equal(await page.locator("#screenshotSkillWorkspace img").count(), 0);
     assert.equal((await page.locator("#screenshotSkillWorkspace").textContent()).includes("fixture-skill-private"), false);
-    assert.equal(await page.locator("#setupForm").isVisible(), true);
+    assert.equal(await page.locator(".shell").getAttribute("data-unlocked"), "true");
     await uploadSkill(firstSkill);
     await page.getByText("Skill 已发布，后续开始的任务会先更新并显式加载。运行中的任务继续使用原版本。", {exact:true}).waitFor();
     assert.equal(skillFixture.active.version, hash(firstSkill));
@@ -914,7 +1160,7 @@ try {
     await page.setViewportSize({width:390,height:844});
     assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
     await page.setViewportSize({width:1440,height:1100});
-    await page.locator("#screenshotSkillWorkspace summary").click();
+    await openPage("accounts");
     checks.push("administrator publishes complete Skill ZIPs, safely handles invalid packages, reads immutable versions and rolls back without reinstalling; long hashes fit mobile layout");
     await page.locator("#accountsReload:enabled").waitFor();
     const firstStore = nodes.find((node) => node.kind === "store");
@@ -929,7 +1175,7 @@ try {
     await page.locator("#accountsReload").click();
     await page.getByText("账号目录已读取。", { exact: true }).waitFor();
     assert.equal(await page.locator("#accountsWorkspace").evaluate((element) => element.open), true);
-    assert.match(await page.locator("#accountsWorkspace").textContent(), /分别配置两个平台的截图节点/);
+    assert.equal(await page.locator(".directory-details").count(), 0);
     assert.equal(await page.locator("#accountGroups > section").count(), 1);
     assert.equal(await page.locator("#accountSelector").inputValue(), firstStore.connectorId);
     assert.deepEqual([...new Set(directoryReads)].sort(), [firstAccount.id, androidAccount.id].sort());
@@ -937,8 +1183,15 @@ try {
     assert.equal(await firstGroup.locator(":scope > section").count(), 2);
     assert.match(await firstGroup.textContent(), /iOS 目录/);
     assert.match(await firstGroup.textContent(), /Android 目录/);
-    assert.match(await page.locator(`#accountSelector option[value="${firstStore.connectorId}"]`).textContent(), /iOS \+ Android（双平台）/);
+    const platformStatus = page.locator("#accountSupport .account-platform-status");
+    assert.deepEqual(await platformStatus.evaluateAll(items => items.map(item => [item.dataset.platform, item.querySelector("time").getAttribute("datetime")])), [["ios",new Date(firstAccount.lastCatalogAt * 1000).toISOString()],["android",new Date(androidAccount.lastCatalogAt * 1000).toISOString()]]);
+    assert.equal(await page.locator("#accountsReload").textContent(), "刷新应用列表");
+    assert.equal(await page.locator(".account-toolbar #accountsReload").count(), 0);
+    assert.equal(await page.locator(`#accountSelector option[value="${firstStore.connectorId}"]`).textContent(), firstStore.name);
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /iOS：已配置.*Android：已配置/s);
+    const configRow = page.locator(`#nodeOverviewRows [data-connector-id="${firstStore.connectorId}"] .node-account-config`);
+    assert.deepEqual(await configRow.locator('.node-platform-config [data-state="configured"]').allTextContents(),["已配置","已配置"]);
+    assert.equal(await page.locator(`#nodeOverviewRows [data-connector-id="${screenshotNode.connectorId}"] .node-account-config`).textContent(),"不适用");
     const platformRefresh = async () => {
       await page.locator("#accountsReload:enabled").click();
       await page.getByText("账号目录已读取。", {exact:true}).waitFor();
@@ -947,6 +1200,9 @@ try {
     await platformRefresh();
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /仅 iOS（单平台）/);
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /Android：未配置/);
+    assert.match(await configRow.locator('[data-platform="android"]').textContent(),/未配置/);
+    assert.equal(await platformStatus.locator('[data-online="true"]').count(), 1);
+    assert.match(await page.locator('#accountSupport [data-platform="android"]').textContent(), /未配置/);
     firstAccount.catalogStatus = "unsupported"; androidAccount.catalogStatus = "ready";
     await platformRefresh();
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /仅 Android（单平台）/);
@@ -954,37 +1210,132 @@ try {
     await platformRefresh();
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /iOS \+ Android（双平台）/);
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /iOS：已配置，目录读取失败/);
+    assert.match(await configRow.locator('[data-platform="ios"]').textContent(),/已配置/);
+    assert.equal(await page.locator('#accountSupport [data-platform="ios"] .account-platform-warning').getAttribute("title"), "catalog_discovery_failed");
+    assert.equal(await page.locator('#accountSupport [data-platform="ios"] time').getAttribute("datetime"), new Date(firstAccount.lastCatalogAt * 1000).toISOString());
     firstAccount.catalogStatus = "awaiting_catalog"; firstAccount.catalogError = null;
     await platformRefresh();
     assert.match(await firstGroup.locator(".account-platform-summary").textContent(), /Android 已配置 · iOS 待确认/);
     assert(!(await firstGroup.locator(".account-platform-summary").textContent()).includes("单平台"));
-    firstAccount.catalogStatus = "ready";
+    firstAccount.catalogStatus = "ready"; firstAccount.lastCatalogAt = null;
     await platformRefresh();
+    assert.equal(await page.locator('#accountSupport [data-platform="ios"] .account-platform-sync').textContent(), "应用列表尚未同步");
+    assert.equal(await page.locator('#accountSupport [data-platform="ios"] time').count(), 0);
+    assert.equal(await firstGroup.locator(".catalog-warning").count(), 0);
     checks.push("account selector and details distinguish iOS-only, Android-only, both, unconfigured, unsupported and pending; failed discovery does not erase configured platform support");
-    assert.match(await firstGroup.textContent(), /商店节点：.*当前版本 0\.1\.0 · 最新版本 0\.2\.0 · 需要升级/);
-    assert.match(await firstGroup.textContent(), /截图节点：.*当前版本 未知 · 最新版本 0\.2\.0 · 需升级确认/);
-    assert.match(await page.locator(`#accountScreenshotNode-ios option[value="${screenshotNode.connectorId}"]`).textContent(), /需升级确认/);
+    checks.push("directory details are removed; per-platform last successful catalog times remain visible, missing times stay explicit and failed discovery retains its prior success time and visible error");
+    assert.equal(await page.locator(`#accountScreenshotNode-ios option[value="${screenshotNode.connectorId}"]`).textContent(), screenshotNode.name);
+    assert.equal(await page.locator("#accountScreenshotDetails-ios").count(), 0);
+    const inspector = page.locator("#accountScreenshotSettings");
+    const screenshotDialog = page.locator("#accountScreenshotDialog"), androidDialog = page.locator("#accountAndroidDialog");
+    assert.equal(await screenshotDialog.isVisible(), false);
+    assert.equal(await androidDialog.isVisible(), false);
+    assert.match(await inspector.locator(".inspector-account").textContent(), new RegExp(firstStore.name));
+    const directoryBounds = await page.locator(".account-main").boundingBox();
+    await page.locator("#accountScreenshotOpen").click();
+    assert.equal(await inspector.getByRole("button", {name:"保存 iOS 截图节点",exact:true}).count(), 1);
+    assert.equal(await inspector.getByRole("button", {name:"保存 Android 截图节点",exact:true}).count(), 1);
+    assert.equal(await screenshotDialog.evaluate(dialog=>dialog.matches(":modal")),true);
+    assert.deepEqual(await page.locator(".account-main").boundingBox(),directoryBounds,"overlay keeps the full-width application list unchanged");
+    assert.equal(Math.round((await screenshotDialog.boundingBox()).width),420);
+    await page.keyboard.press("Escape");
+    assert.equal(await screenshotDialog.isVisible(),false);
+    assert.equal(await page.locator("#accountScreenshotOpen").evaluate(button=>document.activeElement===button),true);
+    await page.locator("#accountScreenshotOpen").click();
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(Math.round((await screenshotDialog.boundingBox()).width),390);
+    assert(await screenshotDialog.locator(".install-body").evaluate(body=>body.scrollWidth<=body.clientWidth));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.setViewportSize({width:1440,height:1100});
+    await page.mouse.click(240,600);
+    assert.equal(await screenshotDialog.isVisible(),false);
+    checks.push("account screenshot settings open only via a dedicated button, overlay the full-width directory without resizing it, fit 420px desktop and 390px mobile, and close via Escape/backdrop with focus restored");
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    await page.locator("#accountScreenshotOpen").click();
+    const motion = await screenshotDialog.evaluate(async dialog => {
+      const style = getComputedStyle(dialog), backdrop = getComputedStyle(dialog,"::backdrop");
+      const result = {panelName:style.animationName,panelDuration:style.animationDuration,backdropName:backdrop.animationName,backdropDuration:backdrop.animationDuration};
+      await Promise.all(dialog.getAnimations().map(animation=>animation.finished.catch(()=>{})));
+      return result;
+    });
+    assert.equal(motion.panelName,"drawer-enter"); assert.equal(motion.panelDuration,"0.24s");
+    assert.equal(motion.backdropName,"drawer-backdrop-in"); assert.equal(motion.backdropDuration,"0.22s");
+    await page.locator("#accountScreenshotClose").click();
+    assert.equal(await screenshotDialog.evaluate(dialog=>dialog.open && dialog.matches(":modal") && dialog.dataset.closing==="true"),true,"closing remains modal while sliding out");
+    await page.keyboard.press("Escape");
+    await screenshotDialog.waitFor({state:"hidden"});
+    assert.equal(await page.locator("#accountScreenshotOpen").evaluate(button=>document.activeElement===button),true);
+    assert.equal(await screenshotDialog.getAttribute("data-closing"),null);
+    assert.deepEqual(await page.locator(".account-main").boundingBox(),directoryBounds);
+    await page.locator("#accountScreenshotOpen").click();
+    await page.keyboard.press("Escape");
+    await page.evaluate(()=>{location.hash="nodes";});
+    await page.locator('[data-nav-page="nodes"][aria-current="page"]').waitFor();
+    assert.equal(await screenshotDialog.evaluate(dialog=>dialog.open),false);
+    assert.equal(await screenshotDialog.getAttribute("data-closing"),null);
+    assert.equal(await page.evaluate(()=>document.documentElement.classList.contains("account-overlay-open")),false);
+    await page.locator("#nodeOverviewRefresh").focus();
+    await page.waitForTimeout(260);
+    assert.equal(await page.locator("#nodeOverviewRefresh").evaluate(button=>document.activeElement===button),true,"interrupted exit must not steal focus later");
+    await openPage("accounts");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.locator("#accountScreenshotOpen").click();
+    assert.equal(await screenshotDialog.evaluate(dialog=>getComputedStyle(dialog).animationName),"none");
+    await page.locator("#accountScreenshotClose").click();
+    assert.equal(await screenshotDialog.evaluate(dialog=>dialog.open),false);
+    checks.push("drawers slide in and out with a fading backdrop, remain modal during exit, handle repeated Escape and navigation during exit without stale focus or scroll lock, and close immediately with reduced motion");
     assert.equal(await page.locator("#accountScreenshotNode-ios").inputValue(), screenshotNode.connectorId);
     assert.equal(await page.locator("#accountScreenshotNode-android").inputValue(), screenshotNode.connectorId);
     assert.equal((await firstGroup.textContent()).includes(await page.evaluate(() => new Date(1800000000 * 1000).toLocaleString())), true);
     assert.equal(await page.locator("#managedAccountForm, #managedAccount, #accountSave").count(), 0);
     assert.equal(await page.getByRole("button", {name:"绑定到此账号", exact:true}).count(), 0);
-    assert.equal(await page.locator("#accountsWorkspace form").count(), 1);
+    assert.equal(await page.locator("#accountsWorkspace form").count(), 0);
+    assert.equal(await androidDialog.locator("form").count(),1);
     const androidSection = firstGroup.locator(`section[data-account-id="${androidAccount.id}"]`);
     const iosSection = firstGroup.locator(`section[data-account-id="${firstAccount.id}"]`);
+    const readsBeforeFilter = directoryReads.length;
+    await page.getByRole("tab", {name:"Android (1)",exact:true}).click();
+    assert.equal(await iosSection.locator("li").count(), 0);
+    assert.equal(await androidSection.locator("li").count(), 1);
+    await page.locator("#accountAppSearch").fill("com.example.android");
+    assert.equal(await firstGroup.locator("li").count(), 1);
+    await page.locator("#accountAppSearch").fill("no-matching-application");
+    await page.getByText("没有符合条件的应用。", {exact:true}).waitFor();
+    await page.locator("#accountAppSearch").fill("");
+    await page.getByRole("tab", {name:"全部应用 (3)",exact:true}).click();
+    assert.equal(await firstGroup.locator("li").count(), 3);
+    assert.equal(directoryReads.length, readsBeforeFilter);
+    await page.locator("#accountAddAndroid").click();
+    assert.equal(await androidDialog.evaluate(dialog=>dialog.matches(":modal")),true);
+    await androidDialog.getByLabel("Android 包名", {exact:true}).fill("com.example.cancelled");
+    await androidDialog.getByRole("button",{name:"取消",exact:true}).click();
+    assert.equal(await androidDialog.isVisible(), false);
+    assert.equal(await page.locator("#accountAddAndroid").evaluate(button=>document.activeElement===button),true);
+    await page.locator("#accountAddAndroid").click();
+    assert.equal(await androidDialog.getByLabel("Android 包名", {exact:true}).inputValue(), "com.example.cancelled");
+    await page.setViewportSize({width:390,height:844});
+    assert(await androidDialog.locator(".install-body").evaluate(body=>body.scrollWidth<=body.clientWidth));
+    await page.setViewportSize({width:1440,height:1100});
+    await page.locator("#accountAndroidClose").click();
+    checks.push("four-page navigation shows only the chosen workspace; application tabs, empty searches and package searches filter locally without requests; cancelling Android add retains its draft");
     assert.equal(await iosSection.locator("form").count(), 0);
     assert.equal(await iosSection.getByRole("button", {name:"移除应用", exact:true}).count(), 0);
-    await androidSection.getByLabel("Android 包名", {exact:true}).fill("com.example.manual-ui");
-    await androidSection.getByLabel("应用名称（选填）", {exact:true}).fill("Manual UI app");
-    await androidSection.getByRole("button", {name:"添加应用", exact:true}).click();
+    await page.locator("#accountAddAndroid").click();
+    await androidDialog.getByLabel("Android 包名", {exact:true}).fill("com.example.manual-ui");
+    await androidDialog.getByLabel("应用名称（选填）", {exact:true}).fill("Manual UI app");
+    await androidDialog.getByRole("button", {name:"添加应用", exact:true}).click();
     await page.getByText("Android 应用已添加。", {exact:true}).waitFor();
+    assert.equal(await androidDialog.isVisible(),false);
     const manualRow = () => androidSection.locator('li[data-identifier="com.example.manual-ui"]');
     assert.match(await manualRow().textContent(), /Manual UI app/);
     assert.match(await manualRow().textContent(), /手动添加/);
-    await androidSection.getByLabel("Android 包名", {exact:true}).fill("com.example.manual-ui");
-    await androidSection.getByRole("button", {name:"添加应用", exact:true}).click();
+    await page.locator("#accountAddAndroid").click();
+    await androidDialog.getByLabel("Android 包名", {exact:true}).fill("com.example.manual-ui");
+    await androidDialog.getByRole("button", {name:"添加应用", exact:true}).click();
     await page.getByText("此账号目录已包含该应用", {exact:true}).waitFor();
-    assert.equal(await androidSection.getByLabel("Android 包名", {exact:true}).inputValue(), "com.example.manual-ui");
+    assert.equal(await androidDialog.getByLabel("Android 包名", {exact:true}).inputValue(), "com.example.manual-ui");
+    assert.equal(await page.locator("#accountAndroidStatus").getAttribute("data-kind"),"error");
+    await page.locator("#accountAndroidClose").click();
     page.once("dialog", (dialog) => dialog.dismiss());
     await manualRow().getByRole("button", {name:"移除应用", exact:true}).click();
     assert.equal(await manualRow().count(), 1);
@@ -998,10 +1349,11 @@ try {
     const ownedRow = () => firstGroup.locator(`li[data-identifier="com.example.account-ui"]`);
     assert.equal(await ownedRow().locator('input[type="checkbox"]').isChecked(), true);
     await ownedRow().locator("input").uncheck();
-    await page.getByText("应用已关闭转发，已创建任务继续执行。", { exact: true }).waitFor();
+    await page.getByText("账号目录已读取。", { exact: true }).waitFor();
+    assert.equal(await page.locator("#accountsStatus").evaluate(element=>element.classList.contains("sr-only")),true);
     assert.equal(appForwarding.get("ios/com.example.account-ui"), false);
     assert.equal(await ownedRow().locator("input").isChecked(), false);
-    assert.match(await ownedRow().textContent(), /app_forwarding_disabled/);
+    assert.doesNotMatch(await ownedRow().textContent(), /app_forwarding_disabled/);
     await page.locator("#accountsReload").click();
     await page.getByText("账号目录已读取。", { exact: true }).waitFor();
     assert.equal(await ownedRow().locator("input").isChecked(), false);
@@ -1010,6 +1362,14 @@ try {
     nodes.push(otherScreenshot);
     await page.locator("#accountsReload").click();
     await page.getByText("账号目录已读取。", {exact:true}).waitFor();
+    const reloadAccount = async () => {
+      const reopen = await screenshotDialog.isVisible();
+      if (reopen) await page.locator("#accountScreenshotClose").click();
+      await page.locator("#accountsReload").click();
+      await page.getByText("账号目录已读取。", {exact:true}).waitFor();
+      if (reopen) await page.locator("#accountScreenshotOpen").click();
+    };
+    await page.locator("#accountScreenshotOpen").click();
     await page.locator("#accountScreenshotNode-ios").selectOption(otherScreenshot.connectorId);
     await page.locator("#accountScreenshotNode-android").selectOption("");
     await page.locator("#accountScreenshotSave-ios").click();
@@ -1019,8 +1379,7 @@ try {
     assert.equal(await page.locator("#accountScreenshotNode-android").inputValue(), "");
     assert.equal(secondAccount.screenshotConnectorId, screenshotNode.connectorId);
     assert.equal(await ownedRow().locator("input").isChecked(), false);
-    await page.locator("#accountsReload").click();
-    await page.getByText("账号目录已读取。", {exact:true}).waitFor();
+    await reloadAccount();
     assert.equal(await page.locator("#accountScreenshotNode-ios").inputValue(), otherScreenshot.connectorId);
     await page.locator("#accountScreenshotSave-android").click();
     await page.getByText("Android 截图节点已保存，已创建任务不受影响。", {exact:true}).waitFor();
@@ -1032,14 +1391,12 @@ try {
     platformAccountScreenshotBindings.delete(`${firstStore.connectorId}/android`);
     firstAccount.screenshotConnectorId = screenshotNode.connectorId;
     androidAccount.screenshotConnectorId = otherScreenshot.connectorId;
-    await page.locator("#accountsReload").click();
-    await page.getByText("账号目录已读取。", {exact:true}).waitFor();
+    await reloadAccount();
     assert.equal(await page.locator("#accountScreenshotNode-ios").inputValue(), screenshotNode.connectorId);
     assert.equal(await page.locator("#accountScreenshotNode-android").inputValue(), otherScreenshot.connectorId);
     firstAccount.screenshotConnectorId = null; androidAccount.screenshotConnectorId = null;
     firstAccount.migrationError = "legacy_screenshot_conflict";
-    await page.locator("#accountsReload").click();
-    await page.getByText("账号目录已读取。", {exact:true}).waitFor();
+    await reloadAccount();
     assert.equal(await page.locator("#accountScreenshotNode-ios").inputValue(), "__mixed__");
     assert.equal(await page.locator("#accountScreenshotSave-ios").isDisabled(), true);
     await page.locator("#accountScreenshotNode-ios").selectOption(screenshotNode.connectorId);
@@ -1047,13 +1404,16 @@ try {
     await page.getByText("iOS 截图节点已保存，已创建任务不受影响。", {exact:true}).waitFor();
     assert.equal(androidAccount.screenshotConnectorId, null);
     assert.deepEqual(accountBindingWrites, [{platform:"ios",connectorId:otherScreenshot.connectorId},{platform:"android",connectorId:null},{platform:"ios",connectorId:screenshotNode.connectorId}]);
+    await page.locator("#accountScreenshotClose").click();
     await ownedRow().locator("input").check();
-    await page.getByText("应用已开启转发。", { exact: true }).waitFor();
+    await page.getByText("账号目录已读取。", { exact: true }).waitFor();
+    assert.equal(await page.locator("#accountsStatus").evaluate(element=>element.classList.contains("sr-only")),true);
     assert.equal(appForwarding.get("ios/com.example.account-ui"), true);
     assert.deepEqual(accountWrites.map((write) => write.input), [{enabled:false},{enabled:true}]);
     secondAccount.catalogStatus = "failed"; secondAccount.catalogError = "catalog_discovery_failed";
     await page.locator("#accountSelector").selectOption(secondStore.connectorId);
     await page.getByText("账号目录已读取。", { exact: true }).waitFor();
+    assert.equal(await page.locator("#accountAddAndroid").isDisabled(),true);
     assert.match(await page.locator("#accountGroups").textContent(), /catalog_discovery_failed/);
     assert.match(await page.locator("#accountGroups .account-platform-summary").textContent(), /Android：尚未确认/);
     assert.equal(await page.locator('#accountGroups li[data-identifier="com.example.second"]').count(), 1);
@@ -1071,9 +1431,9 @@ try {
     await page.setViewportSize({width:390,height:844});
     assert(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
     await page.setViewportSize({width:1440,height:1100});
-    await page.locator("#accountsWorkspace").screenshot({ path: path.join(tmp, "setup-preview.png") });
-    await page.locator("#accountsWorkspace summary").click();
-    await page.locator("#screenshotSettingsWorkspace summary").click();
+    await page.setViewportSize({width:1491,height:1056});
+    await page.screenshot({ path: path.join(tmp, "setup-preview.png"), fullPage:true });
+    await openPage("settings");
     await page.locator("#screenshotSettingsSave:enabled").waitFor();
     heldSettings = new Promise((resolve) => { releaseSettings = resolve; });
     const refreshStarted = new Promise((resolve) => { settingsStarted = resolve; });
@@ -1099,16 +1459,49 @@ try {
     checks.push("unlocked admin can provision a screenshot node and download its macOS deployment ZIP");
     checks.push("locking aborts an in-flight screenshot settings refresh and prevents a late response from restoring the form");
     await unlock();
+    await openPage("nodes");
     await page.locator("#setupForm").waitFor({ state: "visible" });
   }
   await page.locator("#appleFile").setInputFiles(appleFile);
   await page.locator("#googleFile").setInputFiles(googleFile);
+  if (!production) {
+    await page.setViewportSize({width:1536,height:1024});
+    await page.screenshot({path:path.join(tmp,"nodes-drawer-preview.png"),fullPage:false});
+  }
   const cookie = (await context.cookies()).find((entry) => entry.name === sessionCookie);
   assert.equal(!!cookie && cookie.httpOnly && cookie.secure && cookie.sameSite === "Strict" &&
     cookie.path === setupApi.slice(0, -1), true, "login issued a scoped HttpOnly cookie");
   await page.reload({ waitUntil: "domcontentloaded" });
+  await openPage("nodes");
   await page.locator("#setupForm").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#integrationWorkspace").isVisible(), false);
+  await openPage("tokens");
   assert.equal(await page.locator("#integrationWorkspace").isVisible(), true);
+  assert.equal(await page.locator(".main-nav [data-nav-page]").count(),4);
+  assert.equal(await page.locator('.main-nav [data-nav-page="tokens"]').count(),0);
+  assert.equal(new URL(page.url()).hash,"#settings/tokens");
+  await page.evaluate(()=>{location.hash="tokens";});
+  await page.waitForURL("**/#settings/tokens");
+  assert.equal(await page.locator('#settingsTabTokens[aria-selected="true"]').count(),1);
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.locator('#integrationWorkspace[data-active="true"]').waitFor();
+  assert.equal(await page.locator('#settingsTabTokens[aria-selected="true"]').count(),1);
+  assert.equal(await page.locator("#pageHeading").textContent(),"系统设置");
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator("#settingsTabTokens").press("ArrowLeft");
+  assert.equal(await page.locator('#settingsTabSkill[aria-selected="true"]').count(),1);
+  await page.locator("#settingsTabSkill").press("ArrowRight");
+  assert.equal(await page.locator('#settingsTabTokens[aria-selected="true"]').count(),1);
+  await page.setViewportSize({width:1536,height:1024});
+  if (!production) {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    await page.screenshot({path:path.join(tmp,"token-settings-preview.png"),fullPage:false});
+  }
+  checks.push("Tokens live in the fourth System Settings tab with no sidebar item; legacy #tokens normalizes to #settings/tokens, refresh restores the tab, four mobile tabs fit and keyboard navigation works");
   assert.equal(await page.locator("#adminUnlock").isVisible(), false);
   assert.equal(await page.locator("#appleFile").inputValue(), "");
   assert.equal(await page.locator("#googleFile").inputValue(), "");
@@ -1171,5 +1564,5 @@ if (reportPath) {
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
   Object.assign(report, { stage: "browser-verified", browserVerified: true, verificationNodesDisabled: production });
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
-  if (!production) fs.copyFileSync(path.join(tmp, "setup-preview.png"), path.join(project, "docs/connector-setup-preview.png"));
+  if (!production) fs.copyFileSync(path.join(tmp, "token-settings-preview.png"), path.join(project, "docs/connector-setup-preview.png"));
 }
