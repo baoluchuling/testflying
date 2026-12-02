@@ -262,7 +262,7 @@ for target,entry in replacements.items():
                 cookies: list[str] | None = None) -> tuple[int, bytes]:
         try:
             return request_once(path, token, method, data, scheme, setup_session, cookies)
-        except http.client.RemoteDisconnected:
+        except (http.client.RemoteDisconnected, TimeoutError):
             connection = connections.pop(scheme, None)
             if connection is not None:
                 connection.close()
@@ -273,10 +273,14 @@ for target,entry in replacements.items():
     def request_once(path: str, token: str | None, method: str, data: dict | None,
                      scheme: str, setup_session: str | None,
                      cookies: list[str] | None) -> tuple[int, bytes]:
+        timeout = 180 if method == "GET" and "/installer/" in path else 45
         if scheme not in connections:
-            connections[scheme] = (http.client.HTTPSConnection(public.hostname, context=ca, timeout=45)
-                                   if scheme == "https" else http.client.HTTPConnection(public.hostname, timeout=45))
+            connections[scheme] = (http.client.HTTPSConnection(public.hostname, context=ca, timeout=timeout)
+                                   if scheme == "https" else http.client.HTTPConnection(public.hostname, timeout=timeout))
         connection = connections[scheme]
+        connection.timeout = timeout
+        if connection.sock is not None:
+            connection.sock.settimeout(timeout)
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = "Bearer " + token

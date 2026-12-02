@@ -213,7 +213,7 @@
     "scripts/component_release.py": "56130daf6e88f871cf42acd96e14e6d2c181ea8aee1e8c90524b9e67631397a6",
     "scripts/connector_release.py": "16b712b4dbd6f4d4fee0487096ba175d86fbf81118998120515818b815b05040",
     "scripts/deploy_prod.py": "f80ed1fcd3a726495cf0902031135ed19ba7358726755116e66af74081af777a",
-    "scripts/deploy_setup.py": "87f7eb6df1694e356866f5792389a7793794e6fa08a21b6c0c60f22502c7c2b0",
+    "scripts/deploy_setup.py": "0b821bc13f33b7d6597ab9fee853b59aec501291542e5560d2fc810f2bb50b07",
     "scripts/enable_http.py": "76d3c0c72270be678ae3992da3332e8d9a3390489c775309cc0eec57c4d8b85d",
     "scripts/managed_workspace.py": "840a77c1c75de77372bacfcbd5049179340a5e910923f30b4a7ed0828a37e203",
     "scripts/preview_admin_ui.py": "2035ee5bcc0753009c000a158d0ed365686fb32c6f45e34ad05e84cc8a2c6bc6",
@@ -272,5 +272,13 @@
       "current": "/opt/testflying-store-api/versions/e5ccd9edaf99ff38a02e01bf0f47545235949488"
     },
     "actualStoreAccountsUsed": false
+  },
+  "deploymentReadTimeout": {
+    "runId": "e7b1ebf38390484a9281d9e7c6aef141",
+    "installerGetSeconds": 180,
+    "otherRequestsSeconds": 45,
+    "getRetryOnly": true,
+    "mutationsRetried": false,
+    "scriptSyntaxChecked": true
   }
 }
