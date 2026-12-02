@@ -29,6 +29,7 @@ struct Entry {
 }
 
 pub struct AssetStore {
+    binary: bool,
     connector_id: String,
     key: String,
     entries: Mutex<HashMap<String, Entry>>,
@@ -55,6 +56,7 @@ impl AssetStore {
     }
     pub fn new(connector_id: String, key: String) -> Arc<Self> {
         Arc::new(Self {
+            binary: false,
             connector_id,
             key,
             entries: Mutex::new(HashMap::new()),
@@ -62,7 +64,31 @@ impl AssetStore {
     }
 
     pub fn claims(&self, ticket: &str) -> Result<UploadClaims, StoreError> {
-        upload::verify(ticket, &self.key, &self.connector_id)
+        if self.binary {
+            crate::binary::verify(ticket, &self.key, &self.connector_id)
+        } else {
+            upload::verify(ticket, &self.key, &self.connector_id)
+        }
+    }
+
+    pub fn new_binary(connector_id: String, key: String) -> Arc<Self> {
+        Arc::new(Self {
+            binary: true,
+            connector_id,
+            key,
+            entries: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn open_binary(&self, id: &str) -> Result<(File, upload::UploadInput), StoreError> {
+        let entries = self.entries.lock().unwrap();
+        let entry = entries.get(id).ok_or_else(missing)?;
+        if !self.binary || !entry.complete || !entry.claimed {
+            return Err(missing());
+        }
+        let mut file = entry.file.try_clone().map_err(|_| storage_error())?;
+        file.seek(SeekFrom::Start(0)).map_err(|_| storage_error())?;
+        Ok((file, entry.claims.file.clone()))
     }
 
     pub fn purge(&self) {
@@ -90,13 +116,17 @@ impl AssetStore {
                 "This asset already has an upload session",
             ));
         }
-        if entries.len() >= MAX_ASSETS
+        if entries.len() >= if self.binary { 4 } else { MAX_ASSETS }
             || entries
                 .values()
                 .map(|e| e.claims.file.size_bytes)
                 .sum::<u64>()
                 + claims.file.size_bytes
-                > MAX_RESERVED
+                > if self.binary {
+                    2 * crate::binary::MAX_BYTES
+                } else {
+                    MAX_RESERVED
+                }
         {
             return Err(StoreError::new(
                 429,
@@ -105,6 +135,9 @@ impl AssetStore {
             ));
         }
         let file = tempfile::tempfile().map_err(|_| storage_error())?;
+        if self.binary {
+            crate::binary::check_space(&file, claims.file.size_bytes)?;
+        }
         entries.insert(
             claims.asset_id.clone(),
             Entry {
@@ -152,6 +185,9 @@ impl AssetStore {
                 "Upload offset or size is invalid",
             ));
         }
+        if self.binary {
+            crate::binary::check_space(&entry.file, data.len() as u64)?;
+        }
         entry.file.write_all(data).map_err(|_| storage_error())?;
         entry.digest.update(data);
         entry.received += data.len() as u64;
@@ -191,18 +227,22 @@ impl AssetStore {
                 .file
                 .seek(SeekFrom::Start(0))
                 .map_err(|_| storage_error())?;
-            let mut bytes = Vec::with_capacity(entry.received as usize);
-            entry
-                .file
-                .read_to_end(&mut bytes)
-                .map_err(|_| storage_error())?;
-            let (mime, _) = images::validate_bytes(&bytes)?;
-            if mime != entry.claims.file.content_type {
-                return Err(StoreError::new(
-                    422,
-                    "invalid_upload",
-                    "Image content type does not match",
-                ));
+            if self.binary {
+                crate::binary::validate_zip(&mut entry.file)?;
+            } else {
+                let mut bytes = Vec::with_capacity(entry.received as usize);
+                entry
+                    .file
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| storage_error())?;
+                let (mime, _) = images::validate_bytes(&bytes)?;
+                if mime != entry.claims.file.content_type {
+                    return Err(StoreError::new(
+                        422,
+                        "invalid_upload",
+                        "Image content type does not match",
+                    ));
+                }
             }
             entry.complete = true;
             entry.expires = Instant::now() + Duration::from_secs(upload::ASSET_SECONDS);
@@ -240,7 +280,17 @@ impl AssetStore {
 
     pub fn claim(self: &Arc<Self>, request: &StoreRequest) -> Result<AssetLease, StoreError> {
         self.purge();
-        let ids = asset_ids(&request.payload);
+        let ids = if self.binary {
+            if !crate::binary::is_request(request) {
+                return Err(crate::invalid("Package assets require a binary task"));
+            }
+            crate::binary::input(request)?
+                .asset_id
+                .into_iter()
+                .collect()
+        } else {
+            asset_ids(&request.payload)
+        };
         let mut entries = self.entries.lock().unwrap();
         for id in &ids {
             let entry = entries.get(id).ok_or_else(missing)?;
@@ -263,6 +313,11 @@ impl AssetStore {
     }
 
     pub fn read(&self, id: &str) -> Result<(Vec<u8>, String, String), StoreError> {
+        if self.binary {
+            return Err(crate::invalid(
+                "Package files must be read in bounded chunks",
+            ));
+        }
         let mut entries = self.entries.lock().unwrap();
         let entry = entries.get_mut(id).ok_or_else(missing)?;
         if !entry.complete || !entry.claimed {

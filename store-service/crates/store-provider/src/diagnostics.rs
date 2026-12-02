@@ -512,6 +512,10 @@ fn path_template(path: &str) -> String {
 }
 
 pub fn summary(payload: &Value) -> Value {
+    if payload["operation"] == crate::binary::OPERATION {
+        return json!({"operation":crate::binary::OPERATION,"format":payload["format"].as_str().filter(|v| matches!(*v,"aab"|"apk")),
+            "track":crate::binary::TRACK,"source":if payload.get("assetId").is_some() {"asset"} else {"url"},"replaceDraft":payload["replaceDraft"].as_bool().unwrap_or(false)});
+    }
     let mut value = json!({});
     if let Some(items) = payload.get("localizations").and_then(Value::as_array) {
         value["localizationCount"] = json!(items.len());

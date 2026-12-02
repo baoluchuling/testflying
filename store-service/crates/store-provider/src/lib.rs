@@ -3,10 +3,12 @@ mod apple;
 mod apple_image_upload;
 mod apple_images;
 pub mod assets;
+pub mod binary;
 pub mod catalog;
 pub mod diagnostics;
 mod firebase;
 mod google;
+mod google_binary;
 mod multilocale;
 pub use multilocale::is_multilocale_sync;
 mod image_query;
@@ -123,6 +125,7 @@ pub struct Gateway {
 struct Inner {
     log: Option<Arc<diagnostics::Log>>,
     assets: Option<Arc<assets::AssetStore>>,
+    binary_assets: Option<Arc<assets::AssetStore>>,
     config: ProviderConfig,
     client: Client,
     apple_key: Option<EncodingKey>,
@@ -144,6 +147,13 @@ struct Limits {
 }
 
 impl Gateway {
+    /// Attach the separate package pool before sharing this Gateway.
+    pub fn with_binary_assets(mut self, assets: Arc<assets::AssetStore>) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("Gateway is not shared during setup")
+            .binary_assets = Some(assets);
+        self
+    }
     pub fn new(config: ProviderConfig) -> Result<Self> {
         Self::with_assets(config, None)
     }
@@ -236,6 +246,7 @@ impl Gateway {
             inner: Arc::new(Inner {
                 log,
                 assets,
+                binary_assets: None,
                 config,
                 client,
                 apple_key,
@@ -271,6 +282,16 @@ impl Gateway {
     }
     async fn execute_inner(&self, request: &StoreRequest) -> Result<Value> {
         validate_request(request)?;
+        if binary::is_request(request) {
+            let store = self
+                .inner
+                .binary_assets
+                .as_ref()
+                .ok_or_else(|| invalid("Package uploads unavailable"))?;
+            return self
+                .execute_with_assets(request, store.claim(request)?)
+                .await;
+        }
         let uses_assets = request.operation == Operation::Sync
             && (scopes(&request.payload, "store_images", false) || is_multilocale_sync(request));
         let _assets = if uses_assets {
@@ -309,6 +330,12 @@ impl Gateway {
         Ok(response)
     }
     fn mock(&self, r: &StoreRequest) -> Result<Value> {
+        if binary::is_request(r) {
+            binary::input(r)?;
+            return Ok(succeeded(
+                json!({"mock":true,"track":binary::TRACK,"releaseStatus":"draft","versionCode":"1","submittedForReview":false}),
+            ));
+        }
         Ok(match r.operation {
             Operation::Preflight => preflight(true, None, "mock", true),
             Operation::SupportedLocales => json!({"locales":["en-US", "zh-Hans"]}),
@@ -651,6 +678,9 @@ fn copy_field(
 /// Validate caller data without network calls, consuming uploads or reading credentials.
 pub fn validate_request(request: &StoreRequest) -> Result<()> {
     request.validate()?;
+    if binary::is_request(request) {
+        return binary::input(request).map(|_| ());
+    }
     if request.operation == Operation::StartStoreImageSync {
         if !request.is_image_only_sync() && !is_multilocale_sync(request) {
             return Err(invalid(

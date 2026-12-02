@@ -484,7 +484,7 @@ if """ + repr(restart_center) + """ :
             for scheme in ("http", "https"):
                 status, body = request(docs, snapshot["token"], scheme=scheme)
                 catalog = json.loads(body)
-                check(status == 200 and catalog["contractVersion"] == "2026-11-27",
+                check(status == 200 and catalog["contractVersion"] == "2026-12-02",
                       scheme + " business-token documentation available")
                 check(catalog["sync"]["multiLocaleSync"]["android"]["commitCount"] == 1
                       and catalog["sync"]["multiLocaleSync"]["minimumStoreConnectorVersion"] == "0.2.9"
@@ -499,14 +499,17 @@ if """ + repr(restart_center) + """ :
                       and "update_release_notes" not in catalog["sync"]["operations"],
                       scheme + " optional version notes are part of metadata sync")
                 endpoints = catalog["endpoints"]
-                check(len(endpoints) == 23
+                check(len(endpoints) == 25
                       and sum(row["group"] == "store" for row in endpoints) == 11
+                      and sum(row["group"] == "binary" for row in endpoints) == 2
                       and sum(row["group"] == "node" for row in endpoints) == 2
                       and sum(row["group"] == "screenshot" for row in endpoints) == 6
                       and sum(row["group"] == "account" for row in endpoints) == 4
-                      and catalog["endpointCounts"] == {"store": 11, "node": 2, "screenshot": 6, "account": 4, "uploads": 2}
-                      and len(catalog["uploadEndpoints"]) == 2,
-                      scheme + " eleven store, two node, six screenshot and four account endpoints plus two upload helpers")
+                      and catalog["endpointCounts"] == {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "uploads": 4}
+                      and len(catalog["uploadEndpoints"]) == 4
+                      and catalog["androidBinaryUploads"]["autoSubmitForReview"] is False
+                      and catalog["androidBinaryUploads"]["releaseStatus"] == "draft",
+                      scheme + " eleven store, two binary, two node, six screenshot and four account endpoints plus four upload helpers")
                 account_contract = {(row["method"], row["path"]) for row in endpoints if row["group"] == "account"}
                 check(account_contract == {("GET", "/v1/store-management/accounts"),
                                            ("GET", "/v1/store-management/accounts/{accountId}/apps"),
@@ -671,7 +674,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "actualStoreAccountsUsed": False,
                       "storeNodeUpgrades": {"verificationMode": "read-only administrator GET",
                                             "overviewShapeVerified": True, "upgradeRequestsCreatedByChecks": 0},
-                      "apiDocumentation": {"contractVersion": "2026-11-27", "coreEndpoints": 23, "uploadHelpers": 2, "formats": ["json", "markdown", "openapi"],
+                      "apiDocumentation": {"contractVersion": "2026-12-02", "coreEndpoints": 25, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
                                            "existingIntegrationTokenVerified": bool(existing_token)},
                       "cleanup": "See the supervisor cleanup report for this runId"}
             if account_migration is not None:

@@ -13,9 +13,34 @@ pub(super) async fn prepare(
     Path((platform, app)): Path<(Platform, String)>,
     Json(file): Json<UploadInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
+    prepare_kind(state, context, platform, app, file, false).await
+}
+pub(super) async fn prepare_binary(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, app)): Path<(Platform, String)>,
+    Json(file): Json<UploadInput>,
+) -> Result<(StatusCode, Json<Value>)> {
+    prepare_kind(state, context, platform, app, file, true).await
+}
+async fn prepare_kind(
+    state: Arc<ApiState>,
+    context: logs::RequestContext,
+    platform: Platform,
+    app: String,
+    file: UploadInput,
+    binary: bool,
+) -> Result<(StatusCode, Json<Value>)> {
     state.registry.require_forwarding(platform)?;
-    file.validate()?;
+    if binary {
+        store_provider::binary::validate_file(&file)?;
+    } else {
+        file.validate()?;
+    }
     let node = state.registry.resolve(platform, &app)?;
+    if binary {
+        super::binary::require_node(&node, platform)?;
+    }
     if !state.transport.connected(&node.connector_id) && node.base_url.is_none() {
         return Err(
             StoreError::new(503, "connector_disconnected", "Connector is not reachable").into(),
@@ -23,7 +48,12 @@ pub(super) async fn prepare(
     }
     let now = upload::now()?;
     let claims = UploadClaims {
-        iss: "testflying-store-api".into(),
+        iss: if binary {
+            store_provider::binary::ISSUER
+        } else {
+            "testflying-store-api"
+        }
+        .into(),
         aud: format!("connector:{}", node.connector_id),
         iat: now,
         exp: now + upload::TOKEN_SECONDS,
@@ -37,8 +67,10 @@ pub(super) async fn prepare(
     state.registry.logs.record(logs::Event {name:"upload.prepared",request_id:Some(context.0),connector_id:Some(node.connector_id.clone()),
         platform:Some(platform),identifier:Some(app.clone()),details:json!({"assetId":claims.asset_id,"sizeBytes":claims.file.size_bytes,"contentType":claims.file.content_type}),..Default::default()});
     let url = format!(
-        "{}/v1/store-management/apps/{platform}/{app}/uploads/{}",
-        state.public_url, claims.asset_id
+        "{}/v1/store-management/apps/{platform}/{app}/{}/{}",
+        state.public_url,
+        if binary { "binary-uploads" } else { "uploads" },
+        claims.asset_id
     );
     Ok((
         StatusCode::CREATED,
@@ -49,6 +81,7 @@ pub(super) async fn prepare(
 }
 
 struct Relay {
+    binary: bool,
     context: logs::RequestContext,
     state: Arc<ApiState>,
     node: Connector,
@@ -79,6 +112,9 @@ impl Relay {
         mut payload: Value,
     ) -> std::result::Result<Value, StoreError> {
         payload["sessionId"] = json!(self.session);
+        if self.binary {
+            payload["assetKind"] = json!("android_binary");
+        }
         let request = StoreRequest {
             request_id: Uuid::new_v4().to_string(),
             platform: self.claims.platform,
@@ -137,13 +173,14 @@ impl Drop for Relay {
             details: json!({"assetId":self.claims.asset_id}),
             ..Default::default()
         });
-        let (state, node, token, claims, websocket, session) = (
+        let (state, node, token, claims, websocket, session, binary) = (
             self.state.clone(),
             self.node.clone(),
             self.token.clone(),
             self.claims.clone(),
             self.websocket,
             self.session.clone(),
+            self.binary,
         );
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
@@ -152,7 +189,7 @@ impl Drop for Relay {
                     platform: claims.platform,
                     bundle_identifier: claims.bundle_identifier,
                     operation: Operation::UploadAbort,
-                    payload: json!({"assetId":claims.asset_id,"sessionId":session}),
+                    payload: if binary {json!({"assetId":claims.asset_id,"sessionId":session,"assetKind":"android_binary"})} else {json!({"assetId":claims.asset_id,"sessionId":session})},
                 };
                 let _ = tokio::time::timeout(
                     Duration::from_secs(5),
@@ -173,13 +210,46 @@ pub(super) async fn receive(
     headers: HeaderMap,
     body: Body,
 ) -> Result<(StatusCode, Json<Value>)> {
+    receive_kind(state, context, platform, app, id, headers, body, false).await
+}
+pub(super) async fn receive_binary(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, app, id)): Path<(Platform, String, String)>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<(StatusCode, Json<Value>)> {
+    receive_kind(state, context, platform, app, id, headers, body, true).await
+}
+#[allow(clippy::too_many_arguments)]
+async fn receive_kind(
+    state: Arc<ApiState>,
+    context: logs::RequestContext,
+    platform: Platform,
+    app: String,
+    id: String,
+    headers: HeaderMap,
+    body: Body,
+    binary: bool,
+) -> Result<(StatusCode, Json<Value>)> {
     let node = state.registry.resolve(platform, &app)?;
+    if binary {
+        super::binary::require_node(&node, platform)?;
+    }
     let ticket = bearer(&headers).to_owned();
-    let claims = upload::verify(
-        &ticket,
-        &state.registry.purpose_key(&node, "upload"),
-        &node.connector_id,
-    )?;
+    let claims = if binary {
+        store_provider::binary::verify(
+            &ticket,
+            &state.registry.purpose_key(&node, "upload"),
+            &node.connector_id,
+        )?
+    } else {
+        upload::verify(
+            &ticket,
+            &state.registry.purpose_key(&node, "upload"),
+            &node.connector_id,
+        )?
+    };
     if claims.platform != platform || claims.bundle_identifier != app || claims.asset_id != id {
         return Err(upload::invalid_token().into());
     }
@@ -198,6 +268,7 @@ pub(super) async fn receive(
     let token = state.registry.token(&node);
     let websocket = state.transport.connected(&node.connector_id);
     let mut relay = Relay {
+        binary,
         context,
         state,
         node,

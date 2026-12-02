@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Unified Center API - Stores, Accounts, Nodes and Screenshots
-  version: '2026-11-27'
+  version: '2026-12-02'
   description: >-
-    Store calls are real-time without drafts or automatic mutation retries.
+    Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
     Screenshot images upload directly from nodes to OSS; center stores no image bytes. Screenshot routes require HTTPS.
-    Public core endpoints total 23 (store 11, node 2, screenshot 6, account 4), plus two upload helpers.
+    Public core endpoints total 25 (store 11, binary 2, node 2, screenshot 6, account 4), plus four upload helpers.
     Ownership is determined before availability; disabled candidates remain ambiguous. Merchant disable stops store execution only;
     account disable stops both store and screenshot execution. Account queries use cached directories, never provider calls.
     Directory discovery requires upgraded store nodes (program-only upgrade preserves node credentials/configuration).
@@ -548,6 +548,31 @@ components:
         contentType: {type: string, enum: [image/png, image/jpeg]}
         sizeBytes: {type: integer, minimum: 1, maximum: 67108864}
         sha256: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
+    BinaryUploadInput:
+      type: object
+      additionalProperties: false
+      required: [format]
+      oneOf:
+        - required: [downloadUrl]
+          not: {required: [assetId]}
+        - required: [assetId]
+          not: {required: [downloadUrl]}
+      properties:
+        format: {type: string, enum: [aab, apk]}
+        releaseName: {type: string, minLength: 1, maxLength: 50}
+        downloadUrl: {type: string, format: uri, maxLength: 8192, description: HTTP(S) without credentials or fragment; downloaded on the node, maximum 1 GiB.}
+        assetId: {type: string, format: uuid}
+        sha256: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
+        replaceDraft: {type: boolean, default: false, description: Explicitly replace the one existing unsubmitted draft package. Preserve notes and other releases; never withdraw reviews or publish.}
+    BinaryFileInput:
+      type: object
+      additionalProperties: false
+      required: [fileName, contentType, sizeBytes, sha256]
+      properties:
+        fileName: {type: string, minLength: 5, maxLength: 255, pattern: '\.(aab|apk)$'}
+        contentType: {type: string, enum: [application/octet-stream, application/vnd.android.package-archive], description: AAB uses application/octet-stream; APK uses application/vnd.android.package-archive.}
+        sizeBytes: {type: integer, minimum: 1, maximum: 1073741824}
+        sha256: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
     PPO:
       type: object
       required: [name, trafficProportion]
@@ -593,6 +618,63 @@ components:
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
 security: [{integrationToken: []}, {clientToken: []}]
 paths:
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/binary-uploads:
+    parameters:
+      - {name: platform, in: path, required: true, schema: {type: string, enum: [android]}}
+      - {name: bundleIdentifier, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Upload an Android AAB/APK and save a Google Play draft only
+      description: >-
+        Requires store node 0.2.12+. Fixed internal testing track; caller track fields are rejected. URL or preuploaded assetId, never both. Per-app and platform forwarding switches apply.
+        HTTP 200 means admission only; query binary-upload-jobs for completion. New builds need unused versionCodes.
+        Fixed draft; no caller status/review/rollout flags. Existing draft requires replaceDraft=true.
+        Pending review or approved unpublished releases must first be handled in Play Console.
+        Unknown writes are never replayed. This API does not sync store listings or images.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/BinaryUploadInput'}}}
+      responses:
+        '200': {description: Validated and queued with jobId and executionStatus=queued; not actual Google completion, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/binary-uploads/prepare:
+    parameters:
+      - {name: platform, in: path, required: true, schema: {type: string, enum: [android]}}
+      - {name: bundleIdentifier, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Prepare a local package upload ticket
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/BinaryFileInput'}}}
+      responses:
+        '201': {description: assetId, uploadUrl, uploadToken, expiresAt and method=PUT; 30-minute ticket, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/binary-uploads/{assetId}:
+    parameters:
+      - {name: platform, in: path, required: true, schema: {type: string, enum: [android]}}
+      - {name: bundleIdentifier, in: path, required: true, schema: {type: string}}
+      - {name: assetId, in: path, required: true, schema: {type: string, format: uuid}}
+    put:
+      summary: Stream raw AAB/APK to the node without persisting bytes at center
+      security: [{uploadToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {schema: {type: string, format: binary}}
+          application/vnd.android.package-archive: {schema: {type: string, format: binary}}
+      responses:
+        '201': {description: Complete file received and SHA-256 checked; unclaimed asset expires in 15 minutes, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        default: {$ref: '#/components/responses/Error'}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/binary-upload-jobs/{jobId}:
+    parameters:
+      - {name: platform, in: path, required: true, schema: {type: string, enum: [android]}}
+      - {name: bundleIdentifier, in: path, required: true, schema: {type: string}}
+      - {name: jobId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Read the creating credential's Android package upload result
+      description: Retained seven days. Actual success result.storeState has releaseStatus=draft and submittedForReview=false. Unknown outcome requires manual reconciliation.
+      responses:
+        '200': {description: Job snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/StoreImageSyncJob'}}}}
+        default: {$ref: '#/components/responses/Error'}
   /v1/store-node-upgrades:
     get:
       summary: Read store node upgrade availability (administrator only)

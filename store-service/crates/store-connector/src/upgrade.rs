@@ -196,7 +196,7 @@ impl State {
             .as_ref()
             .is_some_and(|c| c.request.request_id == id);
         let (jobs_idle, ids) = executor.image_jobs.upgrade_snapshot();
-        let assets = executor.assets.pending_count();
+        let assets = executor.assets.pending_count() + executor.binary_assets.pending_count();
         let ready = matches
             && self.draining.load(Ordering::SeqCst)
             && self.active.load(Ordering::SeqCst) == 0

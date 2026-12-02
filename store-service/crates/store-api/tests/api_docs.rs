@@ -74,7 +74,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
     assert!(!raw.contains(ADMIN));
     let catalog: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(catalog["schemaVersion"], 1);
-    assert_eq!(catalog["contractVersion"], "2026-11-27");
+    assert_eq!(catalog["contractVersion"], "2026-12-02");
     assert_eq!(
         catalog["sync"]["releaseNotes"]["field"],
         "metadata.releaseNotes"
@@ -105,10 +105,10 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "0.2.9"
     );
     let endpoints = catalog["endpoints"].as_array().unwrap();
-    assert_eq!(endpoints.len(), 23);
+    assert_eq!(endpoints.len(), 25);
     assert_eq!(
         catalog["endpointCounts"],
-        json!({"store":11,"node":2,"screenshot":6,"account":4,"uploads":2})
+        json!({"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"uploads":4})
     );
     assert_eq!(
         endpoints
@@ -155,7 +155,18 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
             )
         })
         .collect();
-    assert_eq!(unique.len(), 23);
+    assert_eq!(unique.len(), 25);
+    assert_eq!(
+        catalog["androidBinaryUploads"]["autoSubmitForReview"],
+        false
+    );
+    assert_eq!(catalog["androidBinaryUploads"]["releaseStatus"], "draft");
+    assert_eq!(catalog["androidBinaryUploads"]["trackFixed"], "internal");
+    assert_eq!(catalog["androidBinaryUploads"]["callerTrackAllowed"], false);
+    assert_eq!(
+        catalog["androidBinaryUploads"]["replaceDraft"]["default"],
+        false
+    );
     for (method, path) in [
         ("GET", "/v1/store-management/accounts"),
         ("GET", "/v1/store-management/accounts/{accountId}/apps"),
@@ -246,7 +257,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
     }
     assert!(unique.contains(&("GET", "/v1/store-management/connectors")));
     assert!(unique.contains(&("PUT", "/v1/apps/{platform}/{bundleIdentifier}/connector")));
-    assert_eq!(catalog["uploadEndpoints"].as_array().unwrap().len(), 2);
+    assert_eq!(catalog["uploadEndpoints"].as_array().unwrap().len(), 4);
     assert_eq!(catalog["iosVersions"]["validationOwner"], "connector");
     assert_eq!(
         catalog["iosVersions"]["creation"]["submitsForReview"],

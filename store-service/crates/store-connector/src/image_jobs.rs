@@ -122,6 +122,11 @@ impl Executor {
         if request.operation == Operation::StoreImageSyncStatus {
             return StoreReply::from_result(id, self.image_jobs.status(&request));
         }
+        let message = if store_provider::binary::is_request(&request) {
+            "Package upload was validated and accepted; query jobId for the draft result"
+        } else {
+            "Image sync was validated and accepted for background execution"
+        };
         let result = (|| {
             store_provider::validate_request(&request)?;
             let digest: [u8; 32] = Sha256::digest(serde_json::to_vec(&request).map_err(|_| {
@@ -144,7 +149,7 @@ impl Executor {
                 }
                 return Ok(
                     json!({"status":"succeeded","jobId":id,"executionStatus":job.snapshot["status"],
-                    "message":"Image sync was validated and accepted for background execution","errorCode":null,"errorSummary":null,"storeState":null}),
+                    "message":message,"errorCode":null,"errorSummary":null,"storeState":null}),
                 );
             }
             let slot = self
@@ -155,7 +160,12 @@ impl Executor {
                 .map_err(|_| {
                     StoreError::new(429, "store_image_queue_full", "Image sync queue is full")
                 })?;
-            let lease = self.assets.claim(&request)?;
+            let binary = store_provider::binary::is_request(&request);
+            let lease = if binary {
+                self.binary_assets.claim(&request)?
+            } else {
+                self.assets.claim(&request)?
+            };
             jobs.insert(id.clone(), Job {platform:request.platform, app:request.bundle_identifier.clone(), digest,
                 snapshot:json!({"jobId":id,"status":"queued","result":null,"httpStatus":null,"errorCode":null,"outcomeUnknown":false}), completed:None});
             drop(jobs);
@@ -216,7 +226,7 @@ impl Executor {
             });
             Ok(
                 json!({"status":"succeeded","jobId":id,"executionStatus":"queued",
-                "message":"Image sync was validated and accepted for background execution","errorCode":null,"errorSummary":null,"storeState":null}),
+                "message":message,"errorCode":null,"errorSummary":null,"storeState":null}),
             )
         })();
         StoreReply::from_result(id, result)
@@ -231,6 +241,81 @@ mod tests {
         Executor::new(serde_json::from_value(json!({"connectorId":"image-node","token":"fixture-token-0123456789",
             "messageKey":"01".repeat(32),"uploadKey":"02".repeat(32),"serverUrl":"http://127.0.0.1:1",
             "provider":{"mode":"mock"}})).unwrap()).unwrap()
+    }
+    #[tokio::test]
+    async fn binary_job_pins_files_while_queued_and_releases_after_real_completion() {
+        use sha2::Digest;
+        use store_protocol::upload::{self, UploadClaims, UploadInput};
+        let executor = executor();
+        let permit = executor.capacity.acquire().await.unwrap();
+        let now = upload::now().unwrap();
+        let asset = "00000000-0000-4000-8000-000000000001";
+        let session = "00000000-0000-4000-8000-000000000002";
+        let bytes = b"PK\x03\x04binary";
+        let claims = UploadClaims {
+            iss: store_provider::binary::ISSUER.into(),
+            aud: "connector:image-node".into(),
+            connector_id: "image-node".into(),
+            iat: now,
+            exp: now + 1800,
+            asset_id: asset.into(),
+            platform: Platform::Android,
+            bundle_identifier: "com.example.binary".into(),
+            file: UploadInput {
+                file_name: "app.aab".into(),
+                content_type: "application/octet-stream".into(),
+                size_bytes: bytes.len() as u64,
+                sha256: hex::encode(Sha256::digest(bytes)),
+            },
+        };
+        let ticket = upload::sign(&claims, &"02".repeat(32)).unwrap();
+        executor.binary_assets.start(&ticket, session).unwrap();
+        executor
+            .binary_assets
+            .chunk(
+                Platform::Android,
+                "com.example.binary",
+                asset,
+                session,
+                0,
+                bytes,
+            )
+            .unwrap();
+        executor
+            .binary_assets
+            .finish(Platform::Android, "com.example.binary", asset, session)
+            .unwrap();
+        let request = StoreRequest {
+            request_id: "binary-queued".into(),
+            platform: Platform::Android,
+            bundle_identifier: "com.example.binary".into(),
+            operation: Operation::StartStoreImageSync,
+            payload: json!({"operation":store_provider::binary::OPERATION,"format":"aab","assetId":asset}),
+        };
+        for _ in 0..2 {
+            let ack = executor.clone().execute(request.clone()).await;
+            assert_eq!(ack.status, 200);
+            assert_eq!(ack.body["executionStatus"], "queued");
+            assert!(ack.body["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Package upload"));
+        }
+        executor.binary_assets.purge();
+        assert_eq!(executor.binary_assets.pending_count(), 1);
+        assert_eq!(executor.assets.pending_count(), 0);
+        let mut query = request.clone();
+        query.operation = Operation::StoreImageSyncStatus;
+        query.payload = json!({"jobId":"binary-queued"});
+        let mut wrong = query.clone();
+        wrong.bundle_identifier = "com.example.other".into();
+        assert_eq!(executor.clone().execute(wrong).await.status, 404);
+        drop(permit);
+        executor.drain().await;
+        let result = executor.clone().execute(query).await;
+        assert_eq!(result.body["status"], "succeeded");
+        assert_eq!(result.body["result"]["storeState"]["track"], "internal");
+        assert_eq!(executor.binary_assets.pending_count(), 0);
     }
     #[tokio::test]
     async fn platform_batches_are_accepted_while_busy_and_finish_as_one_background_job() {

@@ -1,6 +1,6 @@
 # 中心统一接口文档
 
-外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **23 个核心接口：11 个商店业务／任务查询接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 2 个商店图片上传配套接口与管理员接口。契约版本：`2026-11-27`。
+外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **25 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-02`。
 
 ## 在线获取文档和功能目录
 
@@ -13,7 +13,7 @@ Authorization: Bearer INTEGRATION_TOKEN
 
 | format 参数 | 响应类型 | 内容 |
 |---|---|---|
-| 省略或 json | application/json | schemaVersion、contractVersion、23 个核心接口的 endpoints、2 个配套 uploadEndpoints、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
+| 省略或 json | application/json | schemaVersion、contractVersion、25 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
 | markdown | text/markdown | 本文完整内容 |
 | openapi | application/yaml | 可导入工具的完整 OpenAPI 定义 |
 
@@ -29,6 +29,54 @@ curl --fail "$BASE_URL/v1/store-management/api-docs?format=openapi" \
 `BASE_URL` 使用下文中心基础地址，私有 CA 认证方式同其他 HTTPS 调用。未知 format 返回 `422 invalid_document_format`，未认证或已撤销 Token 返回 401。JSON 中路径为相对中心基础地址的路径，`{platform}`、`{bundleIdentifier}` 等为调用时需要替换的占位符。
 
 该接口说明的是中心公开契约，不会调用商店、修改绑定或探测节点本地平台配置。节点需运行新版商店 Connector；实际调用仍受节点 `all`／`ios`／`android` 平台配置、在线状态、商店凭据权限和目标版本状态影响。中心不保存节点的平台模式。文档随中心程序发布，三个格式来自同一部署版本。
+
+## Android 安装包上传（仅保存草稿）
+
+需要中心 0.1.7 和商店节点 0.2.12；截图节点无需更新。通过平台 `android`＋包名自动路由，受全局 Android 和单应用转发开关控制。固定上传到内部测试轨道 `internal` 并保存草稿，不分发、不送审、不发布。调用者不能指定 `track`。与图片和文案 `sync` 分开，后者原有 Google commit 行为不变。
+
+### URL 来源
+
+```http
+POST /v1/store-management/apps/android/com.example.app/binary-uploads
+Authorization: Bearer INTEGRATION_TOKEN
+Content-Type: application/json
+
+{"format":"aab","downloadUrl":"https://example.com/app.aab","releaseName":"1.2.1","replaceDraft":true}
+```
+
+`format` 必填 `aab`／`apk`；`downloadUrl` 与 `assetId` 恰好传一个。可选 `sha256`（64位十六进制，建议传入），`releaseName` 最多50字符。轨道固定 `internal`，外部传 `track` 返回422。`replaceDraft` 默认 false，已有草稿返回 `google_draft_exists`；显式 true 只替换内部测试的一份未送审草稿中的安装包，保留版本说明和其他已发布版本，传入 releaseName 时更新草稿名称。不是向草稿同时追加两个修复包。Google包内的 `versionCode` 每次必须使用新值；显示版本号/接口releaseName不是构建号。内部测试草稿不会自动分发给测试者。测试分发、晋级正式版、送审和发布均由运营在Google后台手动执行；晋级可以复用同一个已上传包，无需重新上传或修改构建号。
+
+在审、审核通过待发布、待提交等非草稿待处理版本返回 `google_release_requires_console`，先去 Google Play 发布概览处理；新构建须重新审核。接口不接受调用者的 `status`、送审或发布参数。固定 `draft`，Google提交使用 `ERROR_IF_IN_REVIEW`，不取消既有审核，不取消保护重试。API依赖Google发布状态查询，查询失败则停止写入。
+
+### 本地文件来源
+
+1. `POST /v1/store-management/apps/android/{包名}/binary-uploads/prepare`，使用同一接入Token：
+
+```json
+{"fileName":"app.aab","contentType":"application/octet-stream","sizeBytes":123456,"sha256":"替换为文件实际64位SHA256"}
+```
+
+APK使用 `.apk` 和 `application/vnd.android.package-archive`。单文件最大1GiB。响应HTTP201为 `assetId/uploadUrl/uploadToken/expiresAt/method`。
+
+2. 向返回的 `uploadUrl` 发 PUT，Authorization为 `Bearer uploadToken`，正文为文件原始字节（不是multipart或base64）。上传后HTTP201只代表文件已接收校验。票据30分钟有效；未使用资产15分钟后过期。
+3. 调用上面的 `binary-uploads`，用 `"assetId":"返回的UUID"` 替代 downloadUrl。图片与安装包票据不能互用。
+
+文件仅在节点匿名临时文件中保存；中心只做分块中转。资产在后台任务接管后保留至实际完成或失败再释放；URL下载也流式落盘并清理，不整体装入内存。节点预上传安装包池最多4份/2GiB，当前串行执行的URL下载另占最多1GiB，磁盘须保留20GiB可用空间。Google上传使用resumable会话和8MiB顺序分块；失败不自动重发，状态不明时人工核对。
+
+部署时，中心前面的 HTTP／HTTPS 代理须允许1GiB请求（Nginx `client_max_body_size 1024m`），保持 `proxy_request_buffering off` 和现有长请求超时；旧64MiB配置会在请求到达中心前拦截大文件。本仓库新安装模板已更新，程序升级不会静默改写既有代理配置；升级已有部署时须校验并reload代理。中心图片票据的64MiB和JSON的2MiB限制保持。
+
+### 受理与最终状态
+
+创建任务 HTTP200 示例：`{"status":"succeeded","jobId":"UUID","executionStatus":"queued",...}`，表示已校验、排队，**不是已上传至Google**。
+
+```http
+GET /v1/store-management/apps/android/{包名}/binary-upload-jobs/{jobId}
+Authorization: Bearer INTEGRATION_TOKEN
+```
+
+使用创建任务的同一凭证；查询保留7天。状态 `queued/running/succeeded/failed/unknown`。最终成功时 `result.storeState` 包含 `track/versionCode/releaseStatus:"draft"/replacedDraft/submittedForReview:false`。失败信息在 `result.error`；网络断开等结果不明标 `unknown`，须人工核对Google后台，禁止自动重发写任务。转发开关关闭后，已受理任务继续且可查询。
+
+Google参考：[草稿上传流程](https://developers.google.com/android-publisher/tracks#draft_releases)、[发布生命周期查询](https://developers.google.com/android-publisher/api-ref/rest/v3/applications.tracks.releases/list)。
 
 ## 通用约定
 
@@ -237,7 +285,7 @@ Apple 目录来自 [App Store Connect GET /v1/apps](https://developer.apple.com/
 
 ### 商店节点后台升级（管理员专用）
 
-以下是管理接口，不增加或改变 23 个公开核心接口、两个上传辅助接口及其请求／返回格式。仅通过 HTTPS 允许管理员 Bearer Token 或既有 HTTPS 管理会话；业务 Token、接入 Token 无权创建或读取批次。后台镜像要求 `X-Testflying-Setup: 1`。
+以下是管理接口，不改变公开业务接口的请求／返回格式。仅通过 HTTPS 允许管理员 Bearer Token 或既有 HTTPS 管理会话；业务 Token、接入 Token 无权创建或读取批次。后台镜像要求 `X-Testflying-Setup: 1`。
 
 | 方法 | 管理路径 | HTTPS 会话镜像 | 返回 |
 |---|---|---|---|
@@ -1040,7 +1088,7 @@ Get-Content -LiteralPath $logFile.FullName -Tail 50 -Wait
 
 新节点声明 `X-Screenshot-Protocol: 3` 和 `X-Screenshot-Skill-Protocol: 1`。发布 Skill 后，缺少新能力的旧节点领取待执行任务返回 `409 screenshot_skill_upgrade_required`，不会消费任务或绕过技能执行。节点用自己的凭据 HTTPS GET `/v1/connectors/{id}/screenshot-skill/{version}` 获取标准化完整包，中心不提供外部下载地址。包最大 8 MiB，校验 SHA 后原子更新本机缓存，并为本次任务准备独立的 `.agents/skills/{name}`；不覆盖全机 Codex Skills 或修改 `CODEX_HOME`。相同版本复用已校验缓存；有新版但下载或校验失败时任务明确失败。
 
-Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 23 个公开核心接口。
+Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 25 个公开核心接口。
 
 正常业务链路无需外部轮询：中心生成并持久保存 jobId，将它返回给调用方并转给节点；节点完成截图与 OSS 上传后向中心确认，再由中心带同一个 jobId 和目标图片结果通知外部。查询接口仅作排障或核对备用，不参与任务执行和完成判定。当前外部回调 POST 协议尚未补齐，本版先完成任务字段、节点转发和 OSS 结果关联，暂不发送外部通知。
 

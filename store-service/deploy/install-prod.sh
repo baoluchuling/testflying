@@ -82,7 +82,7 @@ location = '''        location = /store-api {
             proxy_send_timeout 90s;
             proxy_request_buffering off;
             client_body_buffer_size 64k;
-            client_max_body_size 64m;
+            client_max_body_size 1024m;
         }
 
 '''

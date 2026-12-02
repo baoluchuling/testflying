@@ -1278,6 +1278,163 @@ fn google_base(r: &Record) -> Option<Reply> {
     None
 }
 
+#[tokio::test]
+async fn google_packages_url_stream_only_drafts_preserve_releases_and_do_not_retry() {
+    use store_provider::{assets::AssetStore, binary};
+    for format in ["aab", "apk"] {
+        for scenario in [
+            "success",
+            "file",
+            "chunked",
+            "unsafe_session",
+            "draft",
+            "replace",
+            "approved",
+            "in_review",
+            "lost_commit",
+            "bad_zip",
+            "bad_hash",
+        ] {
+            let fake = Fake::new(move |r| {
+                if r.uri == "/package" {
+                    let bytes = if scenario == "bad_zip" {b"bad-body".to_vec()} else if scenario=="chunked" {let mut b=vec![0;8*1024*1024+32];b[..4].copy_from_slice(b"PK\x03\x04");b} else {b"PK\x03\x04test-package".to_vec()};
+                    return (StatusCode::OK,vec![],bytes);
+                }
+                if r.uri.ends_with("/tracks/internal/releases") {
+                    return ok(json!({"releases":[{"releaseLifecycleState":if scenario=="approved" {"RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED"} else {"RELEASE_LIFECYCLE_STATE_PUBLISHED"}}]}));
+                }
+                if r.uri.ends_with("/tracks/internal") {
+                    if r.method == "GET" {
+                        let mut releases = vec![json!({"name":"Live version","status":"completed","versionCodes":["100"]})];
+                        if ["draft","replace"].contains(&scenario) { releases.push(json!({"name":"Old draft","status":"draft","versionCodes":["99"],"releaseNotes":[{"language":"en-US","text":"Keep these notes"}]})); }
+                        return ok(json!({"track":"internal","releases":releases}));
+                    }
+                    let body = r.body();
+                    assert_eq!(body["releases"][0],json!({"name":"Live version","status":"completed","versionCodes":["100"]}));
+                    let mut expected = json!({"name":"1.2.0","status":"draft","versionCodes":["101"]});
+                    if scenario=="replace" { expected["releaseNotes"] = json!([{"language":"en-US","text":"Keep these notes"}]); }
+                    assert_eq!(body["releases"][1],expected);
+                    assert_eq!(body["releases"].as_array().unwrap().len(),2);
+                    return ok(body);
+                }
+                if r.uri.starts_with("/upload/") {
+                    if r.method=="POST" {
+                        assert!(r.uri.ends_with(if format=="aab" {"/bundles?uploadType=resumable"} else {"/apks?uploadType=resumable"}));
+                        assert_eq!(r.headers["x-upload-content-type"],binary::mime(format));
+                        assert!(r.bytes.is_empty());
+                        return (StatusCode::OK,vec![("location",if scenario=="unsafe_session" {"https://evil.example/collect".into()} else {format!("{}&upload_id=fixture",r.uri)})],vec![]);
+                    }
+                    assert_eq!(r.method,"PUT");
+                    assert_eq!(r.headers["content-type"],binary::mime(format));
+                    assert_eq!(r.headers["content-length"],r.bytes.len().to_string());
+                    if scenario=="chunked" {
+                        if r.bytes.len()==8*1024*1024 {
+                            assert_eq!(r.headers["content-range"],"bytes 0-8388607/8388640");
+                            return (StatusCode::PERMANENT_REDIRECT,vec![("range","bytes=0-8388607".into())],vec![]);
+                        }
+                        assert_eq!(r.bytes.len(),32);
+                        assert_eq!(r.headers["content-range"],"bytes 8388608-8388639/8388640");
+                    } else {assert_eq!(r.bytes,b"PK\x03\x04test-package");}
+                    return ok(json!({"versionCode":101}));
+                }
+                if r.uri.contains(":commit") {
+                    assert_eq!(r.uri,"/androidpublisher/v3/applications/com%2Eexample%2EApp/edits/edit:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW");
+                    assert!(r.bytes.is_empty());
+                    if scenario == "in_review" { return (StatusCode::BAD_REQUEST,vec![],br#"{"error":{"message":"Changes already in review"}}"#.to_vec()); }
+                    if scenario == "lost_commit" { return (StatusCode::OK,vec![],b"invalid json".to_vec()); }
+                    return ok(json!({"id":"edit"}));
+                }
+                google_base(r).unwrap_or_else(|| panic!("Unexpected package call {} {}",r.method,r.uri))
+            }).await;
+            let keys = Keys::new();
+            let assets = AssetStore::new_binary("binary-test".into(), "02".repeat(32));
+            let gateway = Gateway::new(keys.config(&fake.url))
+                .unwrap()
+                .with_binary_assets(assets.clone());
+            let mut payload = json!({"operation":binary::OPERATION,"format":format,"releaseName":"1.2.0","downloadUrl":format!("{}/package",fake.url)});
+            if scenario == "bad_hash" {
+                payload["sha256"] = json!("0".repeat(64));
+            }
+            if scenario == "replace" {
+                payload["replaceDraft"] = json!(true);
+            }
+            if scenario == "file" {
+                use sha2::{Digest, Sha256};
+                use store_protocol::upload::{self, UploadClaims, UploadInput};
+                let bytes = b"PK\x03\x04test-package";
+                let now = upload::now().unwrap();
+                let id = "00000000-0000-4000-8000-000000000001";
+                let session = "00000000-0000-4000-8000-000000000002";
+                let claims = UploadClaims {
+                    iss: binary::ISSUER.into(),
+                    aud: "connector:binary-test".into(),
+                    connector_id: "binary-test".into(),
+                    iat: now,
+                    exp: now + 1800,
+                    platform: Platform::Android,
+                    bundle_identifier: "com.example.App".into(),
+                    asset_id: id.into(),
+                    file: UploadInput {
+                        file_name: format!("app.{format}"),
+                        content_type: binary::mime(format).into(),
+                        size_bytes: bytes.len() as u64,
+                        sha256: hex::encode(Sha256::digest(bytes)),
+                    },
+                };
+                let ticket = upload::sign(&claims, &"02".repeat(32)).unwrap();
+                assets.start(&ticket, session).unwrap();
+                assets
+                    .chunk(Platform::Android, "com.example.App", id, session, 0, bytes)
+                    .unwrap();
+                assets
+                    .finish(Platform::Android, "com.example.App", id, session)
+                    .unwrap();
+                payload.as_object_mut().unwrap().remove("downloadUrl");
+                payload["assetId"] = json!(id);
+            }
+            let r = request(Platform::Android, Operation::Sync, payload);
+            let result = gateway
+                .execute_with_assets(&r, assets.claim(&r).unwrap())
+                .await;
+            let records = fake.records();
+            let uploads = records
+                .iter()
+                .filter(|r| r.uri.starts_with("/upload/"))
+                .count();
+            let commits = records.iter().filter(|r| r.uri.contains(":commit")).count();
+            if ["success", "file", "replace", "chunked"].contains(&scenario) {
+                let value = result.unwrap();
+                assert_eq!(value["status"], "succeeded");
+                assert_eq!(value["storeState"]["releaseStatus"], "draft");
+                assert_eq!(value["storeState"]["submittedForReview"], false);
+                assert_eq!(value["storeState"]["replacedDraft"], scenario == "replace");
+                assert_eq!(
+                    (uploads, commits),
+                    (if scenario == "chunked" { 3 } else { 2 }, 1)
+                );
+                assert!(!records.iter().any(|r| r.method == "DELETE"));
+            } else {
+                let error = result.unwrap_err();
+                if scenario == "draft" {
+                    assert_eq!(error.code, "google_draft_exists");
+                }
+                assert_eq!(error.outcome_unknown, scenario == "lost_commit");
+                assert_eq!(
+                    (uploads, commits),
+                    if ["draft", "approved", "bad_zip", "bad_hash"].contains(&scenario) {
+                        (0, 0)
+                    } else if scenario == "unsafe_session" {
+                        (1, 0)
+                    } else {
+                        (2, 1)
+                    }
+                );
+            }
+            assert_eq!(assets.pending_count(), 0);
+        }
+    }
+}
+
 fn google_batch_payload(url: &str) -> Value {
     json!({"operation":"update_app_metadata","localizations":[
         {"locale":"en-US","syncScopes":["title","store_images"],"metadata":{"title":"English","description":"not selected","storeImages":{"phone_screenshots":{"urls":[format!("{url}/batch-image")]}}}},

@@ -131,6 +131,8 @@ fn catalog() -> Value {
         Some("CreateStoreRelease"),
     ));
     endpoints.push(json!({"id":"read-store-image-sync-job","group":"store","method":"GET","path":format!("{APP}/sync-jobs/{{jobId}}"),"summary":"查询本人图片异步任务的实际执行状态和结果","authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[{"name":"jobId","in":"path","required":true,"type":"string"}]}));
+    endpoints.push(json!({"id":"upload-android-binary","group":"binary","method":"POST","path":format!("{APP}/binary-uploads"),"platforms":["android"],"summary":"受理AAB/APK上传任务，仅保存草稿，不送审","authentication":["integrationToken","businessToken"],"requestSchema":"#/components/schemas/BinaryUploadInput"}));
+    endpoints.push(json!({"id":"read-android-binary-job","group":"binary","method":"GET","path":format!("{APP}/binary-upload-jobs/{{jobId}}"),"summary":"查询本人安装包任务最终结果","authentication":["integrationToken","businessToken"]}));
     endpoints.push(json!({"id":"list-connectors","group":"node","method":"GET",
         "path":"/v1/store-management/connectors","summary":"查询全部启用的商店节点",
         "authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[]}));
@@ -179,7 +181,7 @@ fn catalog() -> Value {
         "appleImages":"上传 Asset Library 并提交uploaded=true后替换placements和排序，不等待processing；多步写入非事务，不自动重放"
     });
     json!({
-        "schemaVersion":1,"contractVersion":"2026-11-27","title":"中心统一接口文档：商店、账号、节点与截图任务",
+        "schemaVersion":1,"contractVersion":"2026-12-02","title":"中心统一接口文档：商店、账号、节点与截图任务",
         "scope":"center-api-contract","requiresConnectorUpgrade":true,
         "description":"中心公开接口契约；不是对节点在线状态、本地平台配置或商店账号权限的实时探测",
         "authentication":{"integrationToken":{"transport":["https"],"header":"Authorization: Bearer INTEGRATION_TOKEN"},
@@ -187,7 +189,8 @@ fn catalog() -> Value {
             "adminToken":{"transport":["http","https"],"canReadApiDocs":false,"canBind":true}},
         "applicationIdentity":{"platform":["ios","android"],"identifier":"iOS Bundle ID / Android 包名，大小写精确匹配"},
         "endpoints":endpoints,
-        "endpointCounts":{"store":11,"node":2,"screenshot":6,"account":4,"uploads":2},
+        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"uploads":4},
+        "androidBinaryUploads":{"minimumStoreConnectorVersion":"0.2.12","sources":["downloadUrl","assetId"],"formats":["aab","apk"],"maxBytes":1073741824,"trackFixed":"internal","callerTrackAllowed":false,"releaseStatus":"draft","autoSubmitForReview":false,"autoDistributeToTesters":false,"replaceDraft":{"default":false,"requiresExplicitTrue":true,"preservesReleaseNotes":true},"pendingReviewOrApprovedUnpublished":"reject; handle in Google Play Console","versionCode":"read from package; each new build must use an unused versionCode","initialSuccessMeaning":"validated and accepted, not Google upload completion","states":["queued","running","succeeded","failed","unknown"],"unknownOutcome":"reconcile in Console; never automatically replay","queryPath":format!("{APP}/binary-upload-jobs/{{jobId}}"),"retentionDays":7},
         "screenshots":screenshot_contract,
         "androidDirectoryManagement":{
             "platforms":["android"],"authentication":["adminToken","setupSession"],
@@ -207,7 +210,9 @@ fn catalog() -> Value {
         "iosVersions":{"creation":{"method":"POST","path":format!("{APP}/store-releases"),"platform":"ios","required":["versionString"],"releaseType":"MANUAL","submitsForReview":false},"listFields":["id","versionString","platform","state","appStoreState","appVersionState","editable","isLatest","createdDate"],"validationOwner":"connector","selection":"latest version only for writes; locked versions stop writes, read-only queries remain available"},
         "uploadEndpoints":[
             {"method":"POST","path":format!("{APP}/uploads"),"summary":"申请图片上传凭据","requestSchema":"#/components/schemas/UploadInput","authentication":["integrationToken","businessToken"]},
-            {"method":"PUT","path":format!("{APP}/uploads/{{assetId}}"),"summary":"按返回的 uploadUrl 上传原始文件字节","authentication":["uploadToken"],"contentTypes":["image/png","image/jpeg"],"maxBytes":67108864}
+            {"method":"PUT","path":format!("{APP}/uploads/{{assetId}}"),"summary":"按返回的 uploadUrl 上传原始文件字节","authentication":["uploadToken"],"contentTypes":["image/png","image/jpeg"],"maxBytes":67108864},
+            {"method":"POST","path":format!("{APP}/binary-uploads/prepare"),"summary":"申请安装包上传票据，仅Android","authentication":["integrationToken","businessToken"],"requestSchema":"#/components/schemas/BinaryFileInput"},
+            {"method":"PUT","path":format!("{APP}/binary-uploads/{{assetId}}"),"summary":"流式上传原始AAB/APK，中心不保存包体","authentication":["uploadToken"],"contentTypes":["application/octet-stream","application/vnd.android.package-archive"],"maxBytes":1073741824}
         ],
         "imageQuery":{"resource":"store-images","parameters":[locale,device],
             "localeSource":"supported-locales 返回当前应用已有语言，不是平台全量语言字典",
@@ -217,7 +222,7 @@ fn catalog() -> Value {
         },
         "storeImageJobs":store_image_jobs,
         "sync":sync_contract,
-        "limitations":["Android 不支持创建新版本、独立折叠屏图片、CPP 或创建 PPO","无独立通用送审、发布、评论回复、CPP 列表或删除、PPO 启停接口"],
+        "limitations":["Android 不支持通过store-releases创建新版本；binary-uploads单独保存草稿。Android不支持独立折叠屏图片、CPP 或创建 PPO","无独立通用送审、发布、评论回复、CPP 列表或删除、PPO 启停接口"],
         "documentation":{"formats":["json","markdown","openapi"],"markdownUrl":format!("{PATH}?format=markdown"),"openapiUrl":format!("{PATH}?format=openapi"),"markdown":MARKDOWN}
     })
 }

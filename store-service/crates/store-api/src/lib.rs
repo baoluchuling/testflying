@@ -1,5 +1,6 @@
 mod accounts;
 mod api_docs;
+mod binary;
 mod firebase;
 pub mod forwarding;
 mod installer_assets;
@@ -226,6 +227,18 @@ pub fn router_with_screenshots(
             )),
         );
     let public = Router::new()
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/binary-uploads",
+            post(binary::start),
+        )
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/binary-uploads/prepare",
+            post(uploads::prepare_binary),
+        )
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/binary-upload-jobs/{jobId}",
+            get(store_jobs::read),
+        )
         .route("/v1/store-management/accounts", get(accounts::public_list))
         .route(
             "/v1/store-management/accounts/{id}/apps",
@@ -282,6 +295,10 @@ pub fn router_with_screenshots(
             )),
         )
         .route("/v1/connectors/{id}/ws", get(connect_ws))
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/binary-uploads/{asset}",
+            put(uploads::receive_binary).layer(DefaultBodyLimit::disable()),
+        )
         .route(
             "/v1/store-management/apps/{platform}/{identifier}/uploads/{asset}",
             axum::routing::put(uploads::receive).layer(DefaultBodyLimit::disable()),
@@ -616,6 +633,14 @@ async fn write_store(
         "store-releases" => Operation::CreateStoreRelease,
         _ => return Err(StoreError::new(404, "not_found", "Unknown store resource").into()),
     };
+    if payload["operation"] == store_provider::binary::OPERATION {
+        return Err(StoreError::new(
+            422,
+            "invalid_store_payload",
+            "Use the dedicated binary-uploads endpoint for Android packages",
+        )
+        .into());
+    }
     if let Some(object) = payload.as_object_mut() {
         object.remove("version");
     }

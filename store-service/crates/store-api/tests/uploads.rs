@@ -19,6 +19,160 @@ const CLIENT: &str = "upload-client-test-0123456789";
 const SIGNING: &str = "upload-signing-test-01234567890123456789";
 const APP: &str = "com.example.upload";
 
+#[tokio::test]
+async fn android_binary_files_stream_and_pin_until_background_completion() {
+    for websocket in [true, false] {
+        let f = Fixture::start(websocket).await;
+        support::catalog(&f.state.registry, &f.id, Platform::Android, &[APP]);
+        let node = f.state.registry.get(&f.id).unwrap();
+        f.state
+            .registry
+            .register_connection(
+                &f.id,
+                &f.state.registry.token(&node),
+                node.base_url.as_deref(),
+                Some("0.2.12"),
+            )
+            .unwrap();
+        let base = format!("{}/v1/store-management/apps/android/{APP}", f.base);
+        let bytes = b"PK\x03\x04binary-fixture";
+        let metadata = json!({"fileName":"app.aab","contentType":"application/octet-stream","sizeBytes":bytes.len(),"sha256":hex::encode(Sha256::digest(bytes))});
+        f.state
+            .registry
+            .register_connection(
+                &f.id,
+                &f.state.registry.token(&node),
+                node.base_url.as_deref(),
+                Some("0.2.11"),
+            )
+            .unwrap();
+        assert_eq!(
+            f.client
+                .post(format!("{base}/binary-uploads/prepare"))
+                .bearer_auth(CLIENT)
+                .json(&metadata)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            409
+        );
+        f.state
+            .registry
+            .register_connection(
+                &f.id,
+                &f.state.registry.token(&node),
+                node.base_url.as_deref(),
+                Some("0.2.12"),
+            )
+            .unwrap();
+        let r = f
+            .client
+            .post(format!("{base}/binary-uploads/prepare"))
+            .bearer_auth(CLIENT)
+            .json(&metadata)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 201);
+        let ticket: Value = r.json().await.unwrap();
+        let image_url = ticket["uploadUrl"]
+            .as_str()
+            .unwrap()
+            .replace("binary-uploads/", "uploads/");
+        assert_eq!(
+            f.client
+                .put(image_url)
+                .bearer_auth(ticket["uploadToken"].as_str().unwrap())
+                .body(bytes.to_vec())
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            401
+        );
+        let uploaded = f.upload(&ticket, bytes.to_vec()).await;
+        assert_eq!(uploaded.status(), 201);
+        assert_eq!(f.executor.binary_assets.pending_count(), 1);
+        assert_eq!(f.executor.assets.pending_count(), 0);
+        let payload = json!({"format":"aab","assetId":ticket["assetId"]});
+        let r = f
+            .client
+            .post(format!("{base}/binary-uploads"))
+            .bearer_auth(CLIENT)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let accepted: Value = r.json().await.unwrap();
+        assert_eq!(accepted["executionStatus"], "queued");
+        let job = accepted["jobId"].as_str().unwrap();
+        let status = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let r = f
+                    .client
+                    .get(format!("{base}/binary-upload-jobs/{job}"))
+                    .bearer_auth(CLIENT)
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(r.status(), 200);
+                let value: Value = r.json().await.unwrap();
+                if value["status"] == "succeeded" {
+                    break value;
+                }
+                assert!(value["status"] == "queued" || value["status"] == "running");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(status["result"]["storeState"]["releaseStatus"], "draft");
+        assert_eq!(f.executor.binary_assets.pending_count(), 0);
+        let r = f
+            .client
+            .post(format!("{base}/binary-uploads"))
+            .bearer_auth(CLIENT)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404);
+        let account = f
+            .state
+            .registry
+            .resolve_account(Platform::Android, APP)
+            .unwrap();
+        f.state
+            .registry
+            .set_app_enabled(&account.id, Platform::Android, APP, false)
+            .unwrap();
+        let r = f
+            .client
+            .post(format!("{base}/binary-uploads/prepare"))
+            .bearer_auth(CLIENT)
+            .json(&metadata)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 503);
+        let value: Value = r.json().await.unwrap();
+        assert_eq!(value["error"]["code"], "app_forwarding_disabled");
+        // Previously admitted jobs remain queryable after disabling forwarding.
+        assert_eq!(
+            f.client
+                .get(format!("{base}/binary-upload-jobs/{job}"))
+                .bearer_auth(CLIENT)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            200
+        );
+    }
+}
+
 struct Fixture {
     state: Arc<ApiState>,
     executor: Arc<Executor>,

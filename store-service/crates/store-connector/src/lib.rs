@@ -86,6 +86,7 @@ pub struct Executor {
     image_jobs: image_jobs::ImageJobs,
     catalog: tokio::sync::Mutex<catalog::CatalogCache>,
     pub assets: Arc<AssetStore>,
+    pub binary_assets: Arc<AssetStore>,
 }
 
 impl Executor {
@@ -160,7 +161,10 @@ impl Executor {
             }
         }
         let assets = AssetStore::new(config.connector_id.clone(), config.upload_key.clone());
-        let gateway = Gateway::with_log(provider, Some(assets.clone()), log.clone())?;
+        let binary_assets =
+            AssetStore::new_binary(config.connector_id.clone(), config.upload_key.clone());
+        let gateway = Gateway::with_log(provider, Some(assets.clone()), log.clone())?
+            .with_binary_assets(binary_assets.clone());
         Ok(Arc::new(Self {
             upgrade: upgrade::State::default(),
             catalog: tokio::sync::Mutex::new(catalog::CatalogCache::default()),
@@ -171,6 +175,7 @@ impl Executor {
             firebase_capacity: tokio::sync::Mutex::new(()),
             image_jobs: image_jobs::ImageJobs::default(),
             assets,
+            binary_assets,
         }))
     }
 
@@ -333,7 +338,11 @@ pub fn http_router(executor: Arc<Executor>) -> Router {
 impl Executor {
     async fn upload_command(self: &Arc<Self>, request: StoreRequest) -> StoreReply {
         let id = request.request_id.clone();
-        let store = self.assets.clone();
+        let store = if request.payload["assetKind"] == "android_binary" {
+            self.binary_assets.clone()
+        } else {
+            self.assets.clone()
+        };
         let result = tokio::task::spawn_blocking(move || {
             let asset = request.payload["assetId"]
                 .as_str()
@@ -429,6 +438,7 @@ pub async fn run(
     let mut http_stop = stopped.clone();
     let mut gc_stop = stopped.clone();
     let assets = executor.assets.clone();
+    let binary_assets = executor.binary_assets.clone();
     tokio::try_join!(
         axum::serve(listener, http_router(executor.clone())).with_graceful_shutdown(async move {
             let _ = http_stop.changed().await;
@@ -440,7 +450,7 @@ pub async fn run(
         async move {
             let mut tick = tokio::time::interval(Duration::from_secs(30));
             loop {
-                tokio::select! { _=gc_stop.changed()=>return Ok::<_,std::io::Error>(()),_=tick.tick()=>assets.purge() }
+                tokio::select! { _=gc_stop.changed()=>return Ok::<_,std::io::Error>(()),_=tick.tick()=>{ assets.purge(); binary_assets.purge(); } }
             }
         }
     )?;

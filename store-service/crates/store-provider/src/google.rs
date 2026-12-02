@@ -10,6 +10,9 @@ const IMAGE_TYPES: &[(&str, &str)] = &[
 ];
 impl Gateway {
     pub(super) async fn google_execute(&self, r: &StoreRequest) -> Result<Value> {
+        if binary::is_request(r) {
+            return self.google_binary(r).await;
+        }
         if r.operation == Operation::CreateStoreRelease {
             return Err(invalid("Creating a store version requires iOS"));
         }
@@ -68,7 +71,7 @@ impl Gateway {
         }
         outcome
     }
-    async fn google_discard_edit(&self, path: &str) -> Result<()> {
+    pub(super) async fn google_discard_edit(&self, path: &str) -> Result<()> {
         // Cleanup must remain possible when ordinary calls exhaust the local quota.
         // Count it, but never block disposal solely on that local safety limit.
         self.inner
