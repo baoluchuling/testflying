@@ -280,5 +280,127 @@
     "getRetryOnly": true,
     "mutationsRetried": false,
     "scriptSyntaxChecked": true
+  },
+  "deploymentProgress": {
+    "runId": "761d78297e294a128e15a2d9d3e7ad6a",
+    "current": "/opt/testflying-store-api/versions/f2c4c38060dfad9c9517ac6061e5f89b7cd6c27c",
+    "service": "active"
+  },
+  "releaseEvidence": {
+    "buildRunId": "b9a117f16be84a978149d250309ae832",
+    "deploymentRunId": "0bc6fb7faa8d49d3a5da3feca544bf53",
+    "sourceCommit": "f2c4c38060dfad9c9517ac6061e5f89b7cd6c27c",
+    "componentVersions": {
+      "center": "0.1.7",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "serverDataPreserved": {
+      "databaseCountsAfter": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "integrations": 1,
+        "screenshot_jobs": 36
+      },
+      "databaseInodePreserved": true,
+      "environmentPreserved": true,
+      "proxyPreservedAfterUpgrade": true,
+      "fixedInternalTrackRejectedOverride": true,
+      "invalidPackageFormatRejected": true,
+      "actualStoreAccountsUsed": false
+    },
+    "proxyUpgradeRunId": "e5345a3aadff42b6bffc36b534ee1068",
+    "actualGoogleWrites": 0
+  },
+  "releaseLifecycle": {
+    "finalAuditRunId": "4b7fad747c524cfd810ce702ca74bd34",
+    "runs": [
+      {
+        "runId": "6eb2f5114f4d4c8aa1dfd349fe15028c",
+        "outcome": "Python 3.6 compatibility preflight failed before server mutation; corrected",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/6eb2f5114f4d4c8aa1dfd349fe15028c",
+        "expiresAt": "2026-12-09T12:41:17.142093+08:00"
+      },
+      {
+        "runId": "5f67a25deb6842aaab3cf253cc0e8c28",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      },
+      {
+        "runId": "b9a117f16be84a978149d250309ae832",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      },
+      {
+        "runId": "e5345a3aadff42b6bffc36b534ee1068",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      },
+      {
+        "runId": "e5710bc72ab5466ca8c710d15bd0a859",
+        "outcome": "Installer GET timed out; center automatically rolled back, later deployment succeeded",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/e5710bc72ab5466ca8c710d15bd0a859",
+        "expiresAt": "2026-12-09T13:14:22.897749+08:00"
+      },
+      {
+        "runId": "e7b1ebf38390484a9281d9e7c6aef141",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      },
+      {
+        "runId": "761d78297e294a128e15a2d9d3e7ad6a",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      },
+      {
+        "runId": "0bc6fb7faa8d49d3a5da3feca544bf53",
+        "outcome": "passed",
+        "cleanup": "completed",
+        "remainingProcesses": 0,
+        "externalResources": [],
+        "releasedBytes": null,
+        "retainedEvidence": null
+      }
+    ],
+    "formalDeliverables": [
+      "docs/deployment-build.json",
+      "docs/windows-release-build.json",
+      "docs/setup-deployment-verification.json",
+      "docs/upload-deployment-verification.json"
+    ],
+    "serverRollbackBackup": "/opt/testflying-store-api/backups/e5345a3aadff42b6bffc36b534ee1068",
+    "serverBackupRetention": "formal rollback backup; not temporary cleanup owned",
+    "auditFindings": "Five preexisting entries remain: four retaining_evidence and one cleaning; no new quarantine for this release",
+    "finalAuditCleanup": "See supervisor report for finalAuditRunId; successful run cleanup is immediate"
   }
 }
