@@ -1,6 +1,18 @@
 # Testflying 管理后台设计核验
 
-日期：2026-12-01。范围：中心后台前端；生产服务未部署，未使用真实商店账号。
+设计核验始于2026-12-01，中心0.1.6已于2026-12-02发布。范围为中心后台；部署只读核对已有中心数据，没有调用真实商店的修改或审核接口。以下历史评审保留各轮当时的状态，以本节最终发布记录为准。
+
+## 最终发布及旧数据保留（2026-12-02）
+
+源码提交e5ccd9edaf99ff38a02e01bf0f47545235949488已推送main，包含此前8e0f9f6后台改版和随后节点限高／导航闪动修复。构建与检查run16886296519e4e8cb75f7abe71ae5bb4通过147项store-api测试、Clippy、格式、Node安装包回归和JS语法；复核交互回归run4f9d2419f1cc41279c8680a5ad9433f4的生产模块与测试源码哈希一致后复用其证据。仅构建Linux中心0.1.6（11,134,024字节，SHA256 3cbf55211d5270f0cebc72adf1fa169edf312f3f2017e6b1925879ef273b676d）；两类节点0.2.11的程序字节及来源保持。全量隔离Chrome回归此前启动失败，本次没有声称补跑通过，原生预览和JSDOM验证范围见下文。
+
+部署run e2676718724546ca8925e18ceb3b25db于12月2日09:24:37完成160项检查：HTTP／验证证书的HTTPS健康、精确静态源码、版本目录、原在线节点恢复、接口鉴权、现有Token连续可用，以及所有既有应用和节点／截图路由。补充检查确认数据库文件inode未变、quick_check=ok、service.env未变，新增Inter字体、许可证及Apple／Android／桌面图标HTTPS响应与源码精确一致。发布目录为/opt/testflying-store-api/versions/e5ccd9edaf99ff38a02e01bf0f47545235949488，旧发布保留；仅切换程序，不覆盖数据库。后台：https://47.90.163.122/store-api/connector-setup/。
+
+12月2日新只读基准run9eaa9f74d0a749eab2ac9e0d1f8cbd76与部署后逐项一致：节点12、平台账号12、应用20、应用绑定7、接入集成1、按平台截图绑定12、截图任务38。脚本还核对账号ID／名称／启用状态、应用名称／包名／商店ID／来源、旧绑定、转发开关、截图设置加密值、Skill及当前版本、接入集成和授权关系的保留；测试没有新建生产节点、任务、绑定或升级批次。完整证据在docs/setup-deployment-verification.json和docs/setup-ui-verification.json。昨晚run c68aba05fbdd4b9984701eb3bd5638ca仅作历史基准，没有拿旧快照覆盖当前数据。
+
+生命周期：构建16886296519e4e8cb75f7abe71ae5bb4、两次只读预检c68aba05fbdd4b9984701eb3bd5638ca／9eaa9f74d0a749eab2ac9e0d1f8cbd76、本地进度诊断49356e653c8d4bde8fde2369c74d4478／26167b8c0e7740eb87ce820f95be4eef、最终部署e2676718724546ca8925e18ceb3b25db的manifest均completed，精确临时根删除、PID／PGID为空、external_resources=[]。并行只读进度探针095df4fa4e344fdcb1efa2107c173e90退出1、没有产出状态，不作为完成证据，其根和进程同样已清理；完整部署及补充数据／资源读取校验成功。释放字节未记录，无临时证据保留。预览9bb38fcd22764cfa99dfcf6f898091af已按12月1日23:24:01期限停止并清理，本轮无剩余本地进程／资源。正式二进制、构建／验证／部署JSON及QA长期保留，服务器新旧正式版本目录保留用于回退。audit只余四项历史retaining_evidence和一项历史cleaning，未触及其他记录，无本轮新增隔离。仓库server及根docs的独立改动未纳入本次发布。
+
+final result: passed
 
 ## 对照证据
 

@@ -1894,5 +1894,89 @@
     "runId": "4f9d2419f1cc41279c8680a5ad9433f4",
     "beforeExitCode": 1,
     "beforeOutput": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: refresh must keep previously rendered apps while provider cache reads are pending\n\n0 !== 2\n\n    at file:///Users/admin/ai_project/apps/testflying/store-service/scripts/verify_setup_navigation.mjs:58:8 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: 0,\n  expected: 2,\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.14.0\n"
-  }
+  },
+  "productionPreflight": {
+    "runId": "9eaa9f74d0a749eab2ac9e0d1f8cbd76",
+    "finishedAt": "2026-12-02T01:20:19.904540+00:00",
+    "quickCheck": "ok",
+    "databasePath": "/var/lib/testflying-store-api/registry.sqlite3",
+    "databaseIdentity": [
+      66307,
+      3435078
+    ],
+    "counts": {
+      "connectors": 12,
+      "accounts": 12,
+      "account_apps": 20,
+      "account_bindings": 7,
+      "integrations": 1,
+      "platform_screenshot_bindings": 12,
+      "screenshot_jobs": 38
+    },
+    "current": "/opt/testflying-store-api/versions/68e0561dd03aa6ddb976b7761a5c37cf148d1209",
+    "publicUrl": "https://47.90.163.122/store-api",
+    "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+    "apiSha256": "a0215da5bccb9946ea0d3d0cfbc84f2bea88d626a495967227a215a28165ab8d",
+    "readOnly": true
+  },
+  "buildProgressDiagnostic": {
+    "runId": "49356e653c8d4bde8fde2369c74d4478",
+    "buildRunId": "16886296519e4e8cb75f7abe71ae5bb4",
+    "processes": [
+      {
+        "pid": "21263",
+        "parent": "21197",
+        "elapsed": "04:19",
+        "cpu": "0.0",
+        "program": "python3.11"
+      },
+      {
+        "pid": "21266",
+        "parent": "21263",
+        "elapsed": "04:19",
+        "cpu": "0.0",
+        "program": "Python"
+      },
+      {
+        "pid": "25130",
+        "parent": "21266",
+        "elapsed": "03:08",
+        "cpu": "0.1",
+        "program": "cargo"
+      }
+    ]
+  },
+  "releaseToolingDiagnostic": {
+    "runId": "26167b8c0e7740eb87ce820f95be4eef",
+    "zigExecutable": null,
+    "zigbuildExecutable": null,
+    "pipIndexHost": "pypi.org",
+    "ziglangInstalled": null
+  },
+  "productionPreflightHistory": [
+    {
+      "runId": "c68aba05fbdd4b9984701eb3bd5638ca",
+      "finishedAt": "2026-12-01T14:38:31.436980+00:00",
+      "quickCheck": "ok",
+      "databasePath": "/var/lib/testflying-store-api/registry.sqlite3",
+      "databaseIdentity": [
+        66307,
+        3435078
+      ],
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 7,
+        "integrations": 1,
+        "platform_screenshot_bindings": 12,
+        "screenshot_jobs": 38
+      },
+      "current": "/opt/testflying-store-api/versions/68e0561dd03aa6ddb976b7761a5c37cf148d1209",
+      "publicUrl": "https://47.90.163.122/store-api",
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "apiSha256": "a0215da5bccb9946ea0d3d0cfbc84f2bea88d626a495967227a215a28165ab8d",
+      "readOnly": true
+    }
+  ]
 }

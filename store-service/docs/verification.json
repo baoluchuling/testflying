@@ -1,11 +1,110 @@
 {
-  "runId": "a9fd0bc7368d49c4a4cbc10dd94218e6",
-  "finishedAt": "2026-11-27T12:20:57.647154+00:00",
-  "sourceCommit": "06b01ff5fe73c6b451d43bf6a59632ac30d0e561",
-  "scope": "Store upgrades including durable, retryable old-program cleanup under file locks, directory locks and interrupted marker removal",
+  "runId": "16886296519e4e8cb75f7abe71ae5bb4",
+  "finishedAt": "2026-12-01T14:46:58.871948+00:00",
+  "sourceCommit": "e5ccd9edaf99ff38a02e01bf0f47545235949488",
+  "scope": "Center admin UI release; store-api tests and Clippy, package regressions, JS syntax",
+  "checks": [
+    {
+      "command": [
+        "rustup",
+        "toolchain",
+        "install",
+        "1.94.0",
+        "--profile",
+        "minimal",
+        "--no-self-update"
+      ],
+      "exitCode": 0,
+      "testSummaries": []
+    },
+    {
+      "command": [
+        "rustup",
+        "component",
+        "add",
+        "rustfmt",
+        "clippy",
+        "--toolchain",
+        "1.94.0"
+      ],
+      "exitCode": 0,
+      "testSummaries": []
+    },
+    {
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exitCode": 0,
+      "testSummaries": []
+    },
+    {
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "store-api"
+      ],
+      "exitCode": 0,
+      "testSummaries": [
+        "test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s",
+        "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.74s",
+        "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s",
+        "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
+        "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.32s",
+        "test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s",
+        "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s",
+        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s",
+        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
+        "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.92s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ]
+    },
+    {
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "-p",
+        "store-api",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exitCode": 0,
+      "testSummaries": []
+    },
+    {
+      "command": [
+        "node",
+        "--test",
+        "crates/store-api/tests/setup-package.test.mjs"
+      ],
+      "exitCode": 0,
+      "testSummaries": []
+    }
+  ],
+  "testsPassed": 147,
+  "navigationRegression": {
+    "reusedRunId": "4f9d2419f1cc41279c8680a5ad9433f4",
+    "sourceVerified": true,
+    "testScriptSha256": "9b0e2b1c395beae76eddfede472159d556dbdc6fe96eca842eb131a10c4d0ca2"
+  },
   "sourceHashes": {
     "AGENTS.md": "14fef86e522a3621beaee3c9b1d33bf31a9b8329d681c6a891ea5cfe9e0adfae",
-    "Cargo.lock": "0e01db9807f4fafd1f2d094e694fb6e528167b96fcfd31c4c0276703196d9336",
+    "Cargo.lock": "b58d72498fe70e5df586504cdea6b4ec48e927845370d4c945fe683572979010",
     "Cargo.toml": "097fd8d3be0d21cf4f287a0d4aa426a0c734abddf2f4e23e8bc83b3616ad81d7",
     "crates/screenshot-connector/Cargo.toml": "7f2ac7e39147c86211706e0888bcdf9b9fc7883f6dd172118f2cb83751f9bc66",
     "crates/screenshot-connector/src/codex_runtime.rs": "ae7a5abb8826e1c6fb9cd5ec41afa4b947b69a68fc6837735ae31eeb72e0d3e1",
@@ -15,7 +114,7 @@
     "crates/screenshot-connector/src/main.rs": "6b64ddf137a2aa4bc06da323b039fd3687b98fe7d93693d5f36792403f39e77d",
     "crates/screenshot-connector/src/skill.rs": "43d80099a23fd2dc7f5169df319df60153c1bab98f8fe4ed5a63071ccd81afff",
     "crates/screenshot-connector/src/worker.rs": "08e6e2192e4f12791232d25e6f971f678a77e56d476757015e7c88f9e2a20de8",
-    "crates/store-api/Cargo.toml": "76053783df43d79c67a95603366ac0dcd6e70c43a92cce123f9e0902ea795988",
+    "crates/store-api/Cargo.toml": "c698a10fc8d9651612c0f0f7adc46785ac26f29e03350718780841cbcd83aecc",
     "crates/store-api/src/accounts.rs": "d0abb1577979330e3e3e7605bbdb216bf81a48d3e1b21dcffcc74063a171376a",
     "crates/store-api/src/api_docs.rs": "f09834600d9aa87721a8479b1d2f316ee6db4e928f3cea356c2a2a066eb38f51",
     "crates/store-api/src/firebase.rs": "96881080779df3cdb3cd4459ddfe26499aa8bbb51e9ad0d0c4bcef6eb12ed05a",
@@ -44,21 +143,43 @@
     "crates/store-api/src/screenshots/oss.rs": "b0db09b4b04b9a3e634b6d6ba9cd912fa8a72611f6c24d3d988d07d312ddc60e",
     "crates/store-api/src/screenshots/review.rs": "1838146be616d2709d9d1e620c68ae98f6e65f245f8ec5fa06956427a5eb8391",
     "crates/store-api/src/screenshots.rs": "8d8dfaee5e12c3cb6b4f8503b8272a49aeb00a133cd7804bfff749fef2336b25",
-    "crates/store-api/src/setup/accounts.mjs": "cd64873b19e5136cabb6803b945d4ff651ba558b3cd2b79d3b3fefe5707c60f6",
-    "crates/store-api/src/setup/app.mjs": "e79878804b9747d6548774688a2fa817c846c328071c1430eda8b9ed843e92e5",
+    "crates/store-api/src/setup/accounts.mjs": "182bdae44ec9e5d7bb5e9fd280776a215930121a13f33874ad9f13b86283f4bb",
+    "crates/store-api/src/setup/app.mjs": "705f765d32827ba75456d9542ba05a1229670217ba31d1d7cc8c02c0d43d6149",
+    "crates/store-api/src/setup/fonts/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
+    "crates/store-api/src/setup/fonts/OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
+    "crates/store-api/src/setup/fonts/manifest.json": "6472e0f1e19660a54f09e1216daa84ba2eceb334c9c262221de5e7b47bfcf91e",
     "crates/store-api/src/setup/forwarding.mjs": "04a01dacf546f66786f9cc440fae66ee77fd031d752ac5d07ce7c4efa9a6cc7b",
-    "crates/store-api/src/setup/index.html": "1381263ed0e5d35acf14a87ae090963c7a3cb5882002540b91c038c5289467d7",
+    "crates/store-api/src/setup/icons/LICENSE": "5a3b65e1ad6a081759fde376fe14e2cd88552a9ebea89a8168f34eab1e96109f",
+    "crates/store-api/src/setup/icons/brand-android.svg": "e9ea25c1034d8ba1f3357c4c07d355d1bd9d8d1fed1add9f2edf0c9b34549c39",
+    "crates/store-api/src/setup/icons/brand-apple.svg": "282d7a9d6bc9f46117cb3edf6aabd6785f43643c4a4934ddef8687fc5cc86908",
+    "crates/store-api/src/setup/icons/chevron-down.svg": "a095650d385a333f147922ac05374bc17a5014bc1249f06d98f7114330b28a21",
+    "crates/store-api/src/setup/icons/device-desktop.svg": "be05c34d7226f65aaf896f5e5b02a3e6ee60b3d2bef5cd375ee15b4be1e6779e",
+    "crates/store-api/src/setup/icons/download.svg": "34936df0195c2610b2468acd3e78d4be38443e7c076bfb5131827d3ad2827a21",
+    "crates/store-api/src/setup/icons/file-text.svg": "5a507e45f809734928f827d960a310e7eb5ac64a62d3aba6400a1467abfa2763",
+    "crates/store-api/src/setup/icons/key.svg": "d90d2ef0f1a2fc753bf828eb39d66c26272a1c6d12c37908a0e402d11043d8e6",
+    "crates/store-api/src/setup/icons/lock.svg": "6e784f5b3c19a76909c2627fd4192bbf98c3eb3b277d2d685af14570a682fd7e",
+    "crates/store-api/src/setup/icons/manifest.json": "f09ca49cb01490a3b64e2a85a4158a92c30f4bf7cf0b97974474cbe1555a16ba",
+    "crates/store-api/src/setup/icons/plus.svg": "5c22bc4601782a1aba6f67a6a97fbb864c6cf75a4aa1f012ae3f8478d1b128d2",
+    "crates/store-api/src/setup/icons/refresh.svg": "409389d29efeb6350ddf32d800964b179a2595702060e963ce449188f831a53b",
+    "crates/store-api/src/setup/icons/search.svg": "383fab23bc3ce760f47be13a055f28256a68469fb4cf9d8ca33fcb09bcd53f51",
+    "crates/store-api/src/setup/icons/send.svg": "830de9fbce49c37e0bc61c4f659a232d2fa2d7ea7d96e47a432ec9d0f0954c43",
+    "crates/store-api/src/setup/icons/settings.svg": "98f10cef0571a9bbaf954c8a5d368107c247215fad68bc62a6b2c7dfc0e29642",
+    "crates/store-api/src/setup/icons/stack-2.svg": "e0b93c34c3bd13fbdd0cbef9c113b2cbbe242a848b935f6ffba3efc1c9c83743",
+    "crates/store-api/src/setup/icons/x.svg": "f443b1f763bd3dc0f867c0a6d721b6e1f5ef79a6886e67d937ec05c60b170e16",
+    "crates/store-api/src/setup/index.html": "96005003417ca965997d05665b878880b6bed15aa8406ca8c4b7108cf42f50b6",
     "crates/store-api/src/setup/integrations.mjs": "1e12510de9980e761afeb0b67e19d27d221d2ca19f416804f7b1fc1e66edd172",
-    "crates/store-api/src/setup/logs.mjs": "f2e0f8ff2929fbd6fae9dddef2ad60d009324fb1aade4253285bf2dd8f6d5670",
+    "crates/store-api/src/setup/logs.mjs": "31eae8e0dd23055a91b1266b0b9d8ab4a6426837cfeff920e0f451e819be4de6",
+    "crates/store-api/src/setup/nodes.mjs": "619f765a7656144f1b00823e6ea3b2f744f666f8b8a3912010f2b9f903fb48e7",
     "crates/store-api/src/setup/packager.mjs": "161d277407532d2c31b661c0b7a9ccb7cbbc3a25b3ae075c71d552aa6388bac3",
-    "crates/store-api/src/setup/screenshot-settings.mjs": "47c7f6a6e68d25022c667af935cfabe239f17ddca2ea239cfb93abadf59e7fc7",
+    "crates/store-api/src/setup/screenshot-settings.mjs": "2f740c44ced5c13f867bdc7754abfda218fb9dd27cf0493bc3f7f4d6ccc8ddd1",
     "crates/store-api/src/setup/skills.mjs": "dfc23dbc4a492e0ffccc75c204ef7238b144f1ab5dfb183f58d6501669dd64b4",
-    "crates/store-api/src/setup/store-upgrades.mjs": "c57fb75f881850501a515dfd1ed8bba30f69cb6ca5d485f13fd603319a29857a",
-    "crates/store-api/src/setup/style.css": "4ab2540fadb191642e27146df06e5115c057d76ba0fb6d86d7d266e230351314",
+    "crates/store-api/src/setup/store-upgrades.mjs": "daa784b895b40b3330db43fb0ee850d8a0de125741e126f0f702a37724efe541",
+    "crates/store-api/src/setup/style.css": "9ecd673baf0bf908f7987e174fa682323dc4e69a4b7c3b55fdf3742815236fda",
     "crates/store-api/src/setup/vendor/JSZIP-LICENSE.markdown": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4",
     "crates/store-api/src/setup/vendor/jszip.min.js": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e",
-    "crates/store-api/src/setup/versions.mjs": "d94b6c44955debe3aa0cbf37acf1719083b3198c0e638e481ac747b40e0c0585",
-    "crates/store-api/src/setup.rs": "81108d2d76866d64d872e4f84e1cbcf599582669f177aba99d75641d8a6f9c77",
+    "crates/store-api/src/setup/versions.mjs": "2b5700482a36d91d6e673ac69b3d216d08203bb6606e166da5c9ebd99dfa3dff",
+    "crates/store-api/src/setup/workspace.mjs": "0d9dd2c6e035ccace31c3624d2a6781a5b729aff2c9ec089b5672dc30faab5bc",
+    "crates/store-api/src/setup.rs": "e34577d8e496268f46972c806088d2f67027bfb0375e39da66a97b0ef44b7149",
     "crates/store-api/src/store_jobs.rs": "b8abc7f373a3b3a94cbfd12e2450b49f07c39a22797b8ec7250a9ef80c00d7dc",
     "crates/store-api/src/store_upgrades.rs": "7e2836d9193e7bc23a878ce9ebd7c5247e26bb821299f32fb6254711d7b7dbbb",
     "crates/store-api/src/transport.rs": "17b90246dbb3b90e33f751fd10f5e1fa58fe80a3041765edbabeafbf08925b0b",
@@ -75,7 +196,7 @@
     "crates/store-api/tests/screenshots.rs": "f8f6d15f54ba4618ebba24f23edf22aed6997f2b471cc63ef9fb5ad9c5c23ace",
     "crates/store-api/tests/service.rs": "dfe1c279b39a6867365fac3312cad0c8e93a3e76ef026056b7237131014da329",
     "crates/store-api/tests/setup-package.test.mjs": "555e0312acf7663f6caca8a9517a9389680c5efe62845d4625270d4ef264b8be",
-    "crates/store-api/tests/setup.rs": "a298eafd828984acca0f0e4b93b4dfcad278f2c458a66e2c863553b78e1a292e",
+    "crates/store-api/tests/setup.rs": "bd1d7474878f8a446bb8a1148ae6dc390798adeb3ac03f0cba5d6606315fffa5",
     "crates/store-api/tests/store_jobs.rs": "e4100bba7a9474ba48a237f8e3e3248a1d6b7e9500be073fd9b3d3ff9aff279b",
     "crates/store-api/tests/store_upgrades.rs": "ec010da39e073770c4434d8ac95f32a4619e3a0f87e6a27468852e6a2ab38d63",
     "crates/store-api/tests/support/mod.rs": "4ffee413b253548e079e10e327515bfb8b52ad5adff36fac19a0b81fb553da55",
@@ -145,9 +266,10 @@
     "scripts/component_release.py": "56130daf6e88f871cf42acd96e14e6d2c181ea8aee1e8c90524b9e67631397a6",
     "scripts/connector_release.py": "16b712b4dbd6f4d4fee0487096ba175d86fbf81118998120515818b815b05040",
     "scripts/deploy_prod.py": "f80ed1fcd3a726495cf0902031135ed19ba7358726755116e66af74081af777a",
-    "scripts/deploy_setup.py": "f10adc85e68870fbf5763446b5664fee81d2207b80f703fb1d1db49a3e48971e",
+    "scripts/deploy_setup.py": "9bc6d3d7798ac1184dae95e695de79ac6e468662d3d172cabcfcfb32702dfe75",
     "scripts/enable_http.py": "76d3c0c72270be678ae3992da3332e8d9a3390489c775309cc0eec57c4d8b85d",
     "scripts/managed_workspace.py": "840a77c1c75de77372bacfcbd5049179340a5e910923f30b4a7ed0828a37e203",
+    "scripts/preview_admin_ui.py": "2035ee5bcc0753009c000a158d0ed365686fb32c6f45e34ad05e84cc8a2c6bc6",
     "scripts/publish_github_release.py": "a391d985639c35ce6a4e5b2ab8299aee94e2d3ac06db8e82bccfec2e5107d0a4",
     "scripts/publish_screenshot_skill.py": "cdfae4f23f4037e33d1d140bd5063cace4a7ec2d00e6f8897956082d06591dc1",
     "scripts/publish_windows.py": "7899b2f4ac872c9d6db14360f3646eeb2085a251b349f93b535dbe92c3b6057b",
@@ -156,460 +278,14 @@
     "scripts/test_connector_release.py": "eb806f67678691591053dbb3a7e9eea90d302caccc02e442d8ea885f9ad5aa01",
     "scripts/verify_connector_install.py": "0470cde5ce064c43c1841d7a64410b663fe47366087f1d0869078d8114bfdada",
     "scripts/verify_screenshot_install.py": "515ece58dc92bb8165a1ac1613e6a0bc270c400c4edc803ab0c32641936c47c9",
-    "scripts/verify_setup_ui.mjs": "7b7f2327d2cdff79628d4809a72b917c0413a21a69710348cbba305b04a61e93",
-    "scripts/verify_setup_ui.py": "fe7a011495656968f6f3a97bbef72473c8d3c1a3f3e48601534ae5fac359e118",
-    "scripts/verify_store_refactor.py": "ebaa25ef57d06b216907521f2e6d501145ac2fce12cbfac5a9aaa344bf4cc588"
+    "scripts/verify_setup_navigation.mjs": "9b0e2b1c395beae76eddfede472159d556dbdc6fe96eca842eb131a10c4d0ca2",
+    "scripts/verify_setup_ui.mjs": "59dc8255851557d0f4f84a4c84df898fac6e526a43fc2c53ddf70d4415338beb",
+    "scripts/verify_setup_ui.py": "a6a721c4acb9fb99fb29b87c6764b63cbcaec0f45ad0ce5380a26a32fe6c1419",
+    "scripts/verify_store_refactor.py": "153e2cbed619c38e55d93b197df50b92ce9b132b412ca7e442a13420227282e1"
   },
-  "checks": [
-    {
-      "command": [
-        "cargo",
-        "fmt",
-        "--all",
-        "--",
-        "--check"
-      ],
-      "exitCode": 0,
-      "testSummaries": []
-    },
-    {
-      "command": [
-        "cargo",
-        "test",
-        "--locked",
-        "-p",
-        "store-connector",
-        "-p",
-        "store-update"
-      ],
-      "exitCode": 0,
-      "testSummaries": [
-        "test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s",
-        "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
-        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
-        "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
-        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
-      ]
-    },
-    {
-      "command": [
-        "cargo",
-        "clippy",
-        "--locked",
-        "-p",
-        "store-api",
-        "-p",
-        "store-connector",
-        "-p",
-        "store-update",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings"
-      ],
-      "exitCode": 0,
-      "testSummaries": []
-    },
-    {
-      "command": [
-        "/opt/homebrew/opt/python@3.14/bin/python3.14",
-        "-B",
-        "scripts/test_connector_release.py"
-      ],
-      "exitCode": 0,
-      "testSummaries": [
-        "Ran 26 tests in 33.503s"
-      ]
-    },
-    {
-      "command": [
-        "cargo",
-        "build",
-        "--locked",
-        "-p",
-        "store-connector"
-      ],
-      "exitCode": 0,
-      "testSummaries": []
-    },
-    {
-      "command": [
-        "/opt/homebrew/opt/python@3.14/bin/python3.14",
-        "-B",
-        "scripts/verify_connector_install.py"
-      ],
-      "exitCode": 0,
-      "testSummaries": []
-    }
-  ],
-  "validationRounds": [
-    {
-      "attempt": 1,
-      "checks": [
-        {
-          "command": [
-            "cargo",
-            "fmt",
-            "--all",
-            "--",
-            "--check"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        },
-        {
-          "command": [
-            "cargo",
-            "test",
-            "--locked",
-            "-p",
-            "store-connector",
-            "-p",
-            "store-update"
-          ],
-          "exitCode": 101,
-          "testSummaries": []
-        }
-      ],
-      "sourceChanged": false
-    },
-    {
-      "attempt": 2,
-      "checks": [
-        {
-          "command": [
-            "cargo",
-            "fmt",
-            "--all",
-            "--",
-            "--check"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        },
-        {
-          "command": [
-            "cargo",
-            "test",
-            "--locked",
-            "-p",
-            "store-connector",
-            "-p",
-            "store-update"
-          ],
-          "exitCode": 101,
-          "testSummaries": []
-        }
-      ],
-      "sourceChanged": false
-    },
-    {
-      "attempt": 3,
-      "checks": [
-        {
-          "command": [
-            "cargo",
-            "fmt",
-            "--all",
-            "--",
-            "--check"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        },
-        {
-          "command": [
-            "cargo",
-            "test",
-            "--locked",
-            "-p",
-            "store-connector",
-            "-p",
-            "store-update"
-          ],
-          "exitCode": 0,
-          "testSummaries": [
-            "test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s",
-            "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
-            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
-            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
-            "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-            "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
-          ]
-        },
-        {
-          "command": [
-            "cargo",
-            "clippy",
-            "--locked",
-            "-p",
-            "store-api",
-            "-p",
-            "store-connector",
-            "-p",
-            "store-update",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        },
-        {
-          "command": [
-            "/opt/homebrew/opt/python@3.14/bin/python3.14",
-            "-B",
-            "scripts/test_connector_release.py"
-          ],
-          "exitCode": 0,
-          "testSummaries": [
-            "Ran 26 tests in 33.503s"
-          ]
-        },
-        {
-          "command": [
-            "cargo",
-            "build",
-            "--locked",
-            "-p",
-            "store-connector"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        },
-        {
-          "command": [
-            "/opt/homebrew/opt/python@3.14/bin/python3.14",
-            "-B",
-            "scripts/verify_connector_install.py"
-          ],
-          "exitCode": 0,
-          "testSummaries": []
-        }
-      ],
-      "sourceChanged": false
-    }
-  ],
-  "testsPassed": 41,
-  "reusedVerification": {
-    "runId": "d1ed00dec3bb48e0a7fd0551b3f6018b",
-    "sourceCommit": "1bbc3071c50f0b4d9be88fb62e21b5ec19c1e90f",
-    "reportSha256": "4bed3864a9836a306924f39790a4d7ef014752e936347fe14fcec9b0ed07ac9e",
-    "rustTestsPassed": 272,
-    "releaseGuardTestsPassed": 26,
-    "checks": [
-      {
-        "command": [
-          "cargo",
-          "fmt",
-          "--all",
-          "--",
-          "--check"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "cargo",
-          "test",
-          "--locked",
-          "-p",
-          "store-update",
-          "-p",
-          "store-api",
-          "-p",
-          "store-provider",
-          "-p",
-          "store-connector"
-        ],
-        "exitCode": 0,
-        "testSummaries": [
-          "test result: ok. 72 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s",
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-          "test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s",
-          "test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s",
-          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.12s",
-          "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s",
-          "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s",
-          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
-          "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.32s",
-          "test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s",
-          "test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s",
-          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
-          "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.94s",
-          "test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s",
-          "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
-          "test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.79s",
-          "test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 242.68s",
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
-        ]
-      },
-      {
-        "command": [
-          "cargo",
-          "clippy",
-          "--locked",
-          "-p",
-          "store-update",
-          "-p",
-          "store-api",
-          "-p",
-          "store-provider",
-          "-p",
-          "store-connector",
-          "--all-targets",
-          "--",
-          "-D",
-          "warnings"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "/opt/homebrew/opt/python@3.14/bin/python3.14",
-          "-B",
-          "scripts/test_connector_release.py"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "node",
-          "--test",
-          "crates/store-api/tests/setup-package.test.mjs"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "cargo",
-          "build",
-          "--locked",
-          "-p",
-          "store-connector"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "/opt/homebrew/opt/python@3.14/bin/python3.14",
-          "-B",
-          "scripts/verify_connector_install.py"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "/bin/sh",
-          "-n",
-          "packaging/connector/install.sh"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "/bin/sh",
-          "-n",
-          "packaging/connector/start.sh"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      },
-      {
-        "command": [
-          "/opt/homebrew/opt/python@3.14/bin/python3.14",
-          "-B",
-          "scripts/verify_setup_ui.py"
-        ],
-        "exitCode": 0,
-        "testSummaries": []
-      }
-    ],
-    "changedSourceFiles": [
-      "crates/store-connector/src/upgrade/manager.rs"
-    ],
-    "reason": "Only private manager cleanup helper/tests changed; all other source hashes are identical. Full store-connector tests/static checks/install fixture rerun; center/provider and browser/package tests reused."
-  },
-  "browserVerification": {
-    "runId": "d1ed00dec3bb48e0a7fd0551b3f6018b",
-    "production": false,
-    "checks": 36,
-    "reportSha256": "48775a99401b2cbad2d596ad98526f4846ab9cfc7c4f588c5058eb154f98fa7a"
-  },
-  "componentVersions": {
-    "center": "0.1.5",
-    "store": "0.2.11",
-    "screenshot": "0.2.11"
-  },
-  "componentsToBuild": [
-    "center",
-    "store"
-  ],
-  "retainedScreenshotOutput": {
-    "component": "screenshot",
-    "version": "0.2.11",
-    "sourceFingerprint": "2904f49c9648336b1d1488ca9747a46627d2741f61bbb47e48a253c832ddce8f",
-    "sourceHashes": {
-      "Cargo.lock": "fe8a2327f1825cc5d3d474d129a9ff9fd270649e8112a2ba1f993fd1b217141b",
-      "Cargo.toml": "69c870def484fa1146ce65f447461f61a1a1ace065678199920ea9c92985d298",
-      "crates/screenshot-connector/Cargo.toml": "fc12a2510a6fc93dbd2b68e09c1c2dbc302e1b2ba03357945d11c69be4310faf",
-      "crates/screenshot-connector/src/codex_runtime.rs": "195e72e42c1b9cfca4c6d709d9582290d253abd726d997706407b59e695b058c",
-      "crates/screenshot-connector/src/connector.rs": "7a1a13c6b65caf5a4dbbec3a19ab65747e8f1ef33fdfdc69a043e90e5950b15a",
-      "crates/screenshot-connector/src/diagnostic.rs": "b3f7d687b7c842b5bf3a920ac01067449db78acd685ea82dd07b1a361332cd48",
-      "crates/screenshot-connector/src/goal.rs": "2dbd9ed27b822266b2ecee3936e20f65148d9006e5f9e9b3751018c0eb7c64a1",
-      "crates/screenshot-connector/src/main.rs": "041d70f19860442c22b89fa404ebe6757a19cf359cf2c5f771c320a9e165cc06",
-      "crates/screenshot-connector/src/skill.rs": "499818db87cb35e3372558fb383f288e0b0ff58f94f73cf43ec9e0a5f31e65e6",
-      "crates/screenshot-connector/src/worker.rs": "8269845b7a35927deff1296c5afcfa8e3742dac17c39d19f4ab512d99f09fc81",
-      "crates/store-api/src/lib.rs": "c3e091452a563d79a5f93d9740914d5549761b6dff7f3f8706eee02fbf75d663",
-      "crates/store-api/src/screenshots.rs": "645deb2dae5ab32a5d2bfe56eb2fc97a9c66bb03a888363f742e3d0f61face9c",
-      "crates/store-api/src/setup/app.mjs": "02a18c44e219daa1ea18202256ffe8290efeeec94814af8f43c9db1f927e5963",
-      "crates/store-api/src/setup/packager.mjs": "b848fe7f7a7a9ed34bef267d4a88a020da7bdd2d74d6b206c647c442e2098e00",
-      "crates/store-protocol/Cargo.toml": "58390bfb9c53bc230a11917b6479fbc05f3ca026b89ee8411291213031e6efe3",
-      "crates/store-protocol/src/catalog.rs": "9409c03744536909a0b932b63fc2545d9e7fba06d2a6452b16bf6d207ecda5c9",
-      "crates/store-protocol/src/crypto.rs": "70ddef2dea2cb8e132b57a8d167b2c06173d5390407bbc78c0607301b91c5131",
-      "crates/store-protocol/src/firebase.rs": "1a6cb9ae76d05d4da726297b014c9ad9adc89b0e11332e7c8f68b86241916809",
-      "crates/store-protocol/src/lib.rs": "af6285c540fc0041d5db7443e763662fb2037a1c8d8d45d474b0dfdaaa7e3846",
-      "crates/store-protocol/src/logs.rs": "a9557df55008d4f00a18f36b0c89d2fc5fbb6f30b6e0a4932523937aa9017414",
-      "crates/store-protocol/src/release.rs": "7b79cd68c327e89d897ccf75299077bbd8b045bab53505c251e5f0c0ddf9141f",
-      "crates/store-protocol/src/screenshot.rs": "857e64ab2b55837109cffba64d3a49fbf915c18e10adecb8be9d15d5c3cecb14",
-      "crates/store-protocol/src/screenshot_failure.rs": "6386b45e800b4acde847b9a9294dfc887532a8355672601f2215ed9c77dcd72c",
-      "crates/store-protocol/src/skill.rs": "535230531012bfe933bb8cc4e15b6b09cb948a128c4043926c7b272a2914bff7",
-      "crates/store-protocol/src/upload.rs": "e81672e7c35ad64dd160272bc92f7bfe45f394e35d50b6dd031d58f5056cd024",
-      "deploy/testflying-prod-ca.crt": "d6a6874992dd6197da68c43037ab176cd3d7f7ce7be2966706293dc499443296",
-      "packaging/screenshot-connector/README.md": "a4eaea6b1297a386765b5cae0345186232fdeca1a7e5e90d945953ae9a3e8f01",
-      "packaging/screenshot-connector/install.sh": "68f3864acff942b8a063c9fcd704cccbc74a8b66580fd78afdd5ad8e716421a7",
-      "packaging/screenshot-connector/run.sh": "9d0471287569e54e7593b37380e99f5b8ea1bd17c11ffd800b5c61e3f8f544c7"
-    },
-    "sourceCommit": "ff0acb5129805c9f90f6992c50206af5c7689f59",
-    "builtAt": "2026-11-26T04:12:48.047381+00:00",
-    "sha256": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
-    "bytes": 5859520,
-    "format": "Mach-O 64-bit executable arm64"
-  },
-  "realGoogleApiTestsPerformed": false,
-  "realAppleApiTestsPerformed": false,
   "notVerified": [
-    "Actual Windows/Mac service installation or restart on user devices",
-    "Actual production node upgrades; first bootstrap installation required",
-    "Deployment"
+    "Live store mutations",
+    "Latest full browser regression blocked by private Chrome startup"
   ],
-  "cleanup": "See supervisor cleanup report"
+  "cleanup": "See supervisor run manifest"
 }
