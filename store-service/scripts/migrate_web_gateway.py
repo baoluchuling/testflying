@@ -34,14 +34,17 @@ def main() -> None:
     payload['runId'] = root.name
     rename = sys.argv[1:] == ['--rename-path']
     retire = sys.argv[1:] == ['--retire-legacy']
-    if rename or retire:
+    upgrade = sys.argv[1:] == ['--https-redirect']
+    if rename or retire or upgrade:
         previous = json.loads((PROJECT / 'docs/verification.json').read_text())['webGateway']
-        payload['action'] = 'retire-legacy' if retire else 'rename-path'
+        payload['action'] = 'enable-https-redirect' if upgrade else 'retire-legacy' if retire else 'rename-path'
+        payload['legacyManagementRemoved'] = previous.get('legacyManagementRemoved', False)
+        payload['httpToHttpsRedirect'] = previous.get('httpToHttpsRedirect', False)
         payload['previousFragmentSha256'] = previous['sourceHashes']['deploy/testflying-web.conf']
         payload['previousProxySha256'] = previous['proxyAfterSha256']
     elif sys.argv[1:]:
         if len(sys.argv) != 3 or sys.argv[1] != '--resume-from':
-            raise RuntimeError('Usage: migrate_web_gateway.py [--rename-path | --retire-legacy | --resume-from priorRunId]')
+            raise RuntimeError('Usage: migrate_web_gateway.py [--rename-path | --retire-legacy | --https-redirect | --resume-from priorRunId]')
         payload['resumeFrom'] = sys.argv[2]
     remote_code = (PROJECT / 'deploy/install-web-gateway.py').read_text()
     ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o',
@@ -61,7 +64,7 @@ def main() -> None:
         external_routes = [('/', 302), ('/testflying/', 200),
                                ('/testflying/app.mjs', 200), ('/favicon.ico', 200),
                                ('/v1/connectors', 404)]
-        if retire:
+        if retire or payload.get('legacyManagementRemoved'):
             external_routes.extend((path, 404) for path in ['/connector-setup', '/connector-setup/', '/connector-setup/app.mjs', '/connector-setup/api/connectors'])
         for path, expected in external_routes:
             connection = http.client.HTTPSConnection('47.90.163.122', 8443,
@@ -74,6 +77,17 @@ def main() -> None:
                 checks.append('external public certificate verified ' + path)
             finally:
                 connection.close()
+        if upgrade:
+            for path in ['/', '/testflying/', '/testflying/?q=a%20b&device=phone']:
+                connection = http.client.HTTPConnection('47.90.163.122', 8443, timeout=20)
+                try:
+                    connection.request('GET', path)
+                    response = connection.getresponse()
+                    response.read(65536)
+                    assert response.status == 308 and response.getheader('Location') == 'https://47.90.163.122:8443' + path
+                    checks.append('external HTTP8443 URI-preserving HTTPS upgrade ' + path)
+                finally:
+                    connection.close()
     except BaseException as error:
         rollback = subprocess.run(ssh, input=json.dumps({'runId': root.name, 'action': 'rollback'}).encode(),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
@@ -96,14 +110,16 @@ def main() -> None:
         state['webGatewayBeforePathRename'] = state['webGateway']
     if retire:
         state['webGatewayBeforeLegacyRemoval'] = state['webGateway']
+    if upgrade:
+        state['webGatewayBeforeHttpRedirect'] = state['webGateway']
     state['webGateway'] = report
     record.write_text(json.dumps(state, indent=2) + '\n')
-    if retire:
+    if retire or upgrade:
         publication_path = PROJECT / 'docs/setup-deployment-verification.json'
         publication = json.loads(publication_path.read_text())
         publication['webGatewayPublication'] = {key: report[key] for key in [
             'runId', 'webUrl', 'proxyBeforeSha256', 'proxyAfterSha256', 'syncTimer',
-            'renewalOwner', 'sourceCommit', 'backupDirectory', 'legacyManagementRemoved']}
+            'renewalOwner', 'sourceCommit', 'backupDirectory', 'legacyManagementRemoved', 'httpToHttpsRedirect']}
         publication_path.write_text(json.dumps(publication, indent=2) + '\n')
     print(json.dumps({'runId': root.name, 'webUrl': report['webUrl'],
                       'checks': len(report['checks']) + len(checks),

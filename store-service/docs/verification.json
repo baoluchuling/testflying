@@ -195,7 +195,7 @@
     "scripts/deploy_setup.py": "856319b14bc70ebec0d3e567053376dedaf496f0f72a4a787fae85314da25269",
     "scripts/enable_http.py": "76d3c0c72270be678ae3992da3332e8d9a3390489c775309cc0eec57c4d8b85d",
     "scripts/managed_workspace.py": "840a77c1c75de77372bacfcbd5049179340a5e910923f30b4a7ed0828a37e203",
-    "scripts/migrate_web_gateway.py": "4dcd2e4c746bf0eaff433386cbb559029671d58e0a12144e897168c5c414543d",
+    "scripts/migrate_web_gateway.py": "eeba733fb607240d835d16e78fde041263db4f88c56fc97c6cf15ce99ed741bd",
     "scripts/preview_admin_ui.py": "2035ee5bcc0753009c000a158d0ed365686fb32c6f45e34ad05e84cc8a2c6bc6",
     "scripts/publish_github_release.py": "a391d985639c35ce6a4e5b2ab8299aee94e2d3ac06db8e82bccfec2e5107d0a4",
     "scripts/publish_screenshot_skill.py": "cdfae4f23f4037e33d1d140bd5063cace4a7ec2d00e6f8897956082d06591dc1",
@@ -205,7 +205,7 @@
     "scripts/test_connector_release.py": "eb806f67678691591053dbb3a7e9eea90d302caccc02e442d8ea885f9ad5aa01",
     "scripts/test_early_backend_retirement.py": "9bb9db2f8c3053cbf91f1461a0d53055e9b9a34d1309b2b358d2a88b159cb78d",
     "scripts/test_upload_proxy.py": "6f75b4725aab42ea034dc694e45f4d95feea5bdd5afc64c0dbfb5d64998a2672",
-    "scripts/test_web_gateway.py": "1a2c7479f770b4efd010969aa7899f8d5e3b000f5c0cbf6dff8ca1402c65f2cf",
+    "scripts/test_web_gateway.py": "2bf6474f81a9ccbfa30aca6d70e9c305377b8757205c48ffe155eb9b46458a0f",
     "scripts/upgrade_upload_proxy.py": "b9dd1cb222df0c7ff60b276e27421476ad685385a86defb148083c95b6327706",
     "scripts/verify_connector_install.py": "0470cde5ce064c43c1841d7a64410b663fe47366087f1d0869078d8114bfdada",
     "scripts/verify_screenshot_install.py": "515ece58dc92bb8165a1ac1613e6a0bc270c400c4edc803ab0c32641936c47c9",
@@ -2557,5 +2557,55 @@
     "rollbackExecuted": false,
     "earlyBackendIsSeparateStack": true,
     "noLocalServerSourcesDeleted": true
+  },
+  "http8443RedirectPreflight": {
+    "runId": "19297c4a752641bca6c8e2b73e9c32f4",
+    "readOnly": true,
+    "results": [
+      {
+        "scheme": "http",
+        "path": "/",
+        "status": 400,
+        "location": null,
+        "httpToHttpsError": true
+      },
+      {
+        "scheme": "http",
+        "path": "/testflying/?q=a%20b&device=phone",
+        "status": 400,
+        "location": null,
+        "httpToHttpsError": true
+      },
+      {
+        "scheme": "https",
+        "path": "/",
+        "status": 302,
+        "location": "/testflying/",
+        "httpToHttpsError": false
+      },
+      {
+        "scheme": "https",
+        "path": "/testflying/",
+        "status": 200,
+        "location": null,
+        "httpToHttpsError": false
+      }
+    ]
+  },
+  "http8443RedirectTests": {
+    "runId": "5354addb46b147bcb8f42347973ade9f",
+    "status": "Pass",
+    "testCount": 8,
+    "checks": [
+      "URI-preserving fixed-host redirect checks",
+      "reject 400/wrong port/host/missing path/query",
+      "existing gateway/deployment/certificate regressions"
+    ],
+    "sourceHashes": {
+      "deploy/install-web-gateway.py": "26a912752271ba0443d4ea677534c7784bd1467c85efab8d7d469657edb21b56",
+      "deploy/testflying-web.conf": "bbd6d4e58bddb9452cd842edcb0fc0c35eef227ea3fd4f85b364c0affce9b60d",
+      "scripts/migrate_web_gateway.py": "eeba733fb607240d835d16e78fde041263db4f88c56fc97c6cf15ce99ed741bd",
+      "scripts/test_web_gateway.py": "2bf6474f81a9ccbfa30aca6d70e9c305377b8757205c48ffe155eb9b46458a0f"
+    }
   }
 }

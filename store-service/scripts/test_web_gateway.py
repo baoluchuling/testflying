@@ -11,9 +11,35 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('certificate_sync', ROOT / 'deploy/sync-web-certificate.py')
 certificate_sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(certificate_sync)
+gateway_spec = importlib.util.spec_from_file_location('gateway_install', ROOT / 'deploy/install-web-gateway.py')
+gateway_install = importlib.util.module_from_spec(gateway_spec)
+gateway_spec.loader.exec_module(gateway_install)
 
 
 class WebGatewayTests(unittest.TestCase):
+    def test_plain_http_upgrade_checks_preserve_deep_paths_queries_and_fixed_host(self):
+        calls = []
+        def requester(port, path, **kwargs):
+            calls.append((port, path, kwargs))
+            return 308, {'location': 'https://47.90.163.122:8443' + path}, b''
+        checks = gateway_install.verify_http_redirect(requester)
+        self.assertEqual(len(checks), 6)
+        self.assertTrue(any('%20' in path and '&device=' in path for _, path, _ in calls))
+        self.assertEqual(calls[-1][2]['headers']['Host'], 'untrusted.invalid:8443')
+
+    def test_bad_status_lost_query_or_client_host_upgrade_is_rejected(self):
+        for status, location in [(400, ''), (308, 'https://47.90.163.122/'),
+                                 (308, 'https://untrusted.invalid:8443/'),
+                                 (308, 'https://47.90.163.122:8443/')]:
+            def requester(port, path, **kwargs):
+                return status, {'location': location}, b''
+            with self.subTest(status=status, location=location), self.assertRaises(AssertionError):
+                gateway_install.verify_http_redirect(requester)
+        def without_query(port, path, **kwargs):
+            return 308, {'location': 'https://47.90.163.122:8443' + path.split('?')[0]}, b''
+        with self.assertRaises(AssertionError):
+            gateway_install.verify_http_redirect(without_query)
+
     def test_retired_asset_404_is_valid_but_live_asset_must_match_source(self):
         verify_public_response('/connector-setup/app.mjs', 404, b'Not Found', 404)
         verify_public_response('/testflying/app.mjs', 200, (ROOT / 'crates/store-api/src/setup/app.mjs').read_bytes(), 200)

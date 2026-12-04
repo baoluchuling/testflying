@@ -2,6 +2,8 @@
 
 管理网页：`https://47.90.163.122:8443/testflying/`。根路径跳转到该地址；`/testflying/` 前缀映射到中心内部 `/connector-setup/`。旧网页入口已下线：8443 的 `/connector-setup`、`/connector-setup/` 及其管理API/资源均返回404；80/443 的 `/store-api/connector-setup` 和子路径同样返回404。已经打开旧页面的浏览器需要切换到新地址。标签页图标使用 Testflying 品牌 SVG。其他路径（包括 `/v1/`、`/store-api/`）返回 404。
 
+误用 `http://47.90.163.122:8443/` 时，以308自动跳转到同IP、同8443端口的HTTPS，保留路径、百分号编码和查询参数，不再显示“plain HTTP request was sent to HTTPS port”的400。跳转主机固定，不采用客户端Host。通过受管 `scripts/migrate_web_gateway.py --https-redirect` 部署，只更新8443网页块；80/443现有业务协议不改变。采用 [NGINX 497 错误处理](https://nginx.org/en/docs/http/ngx_http_ssl_module.html#errors)，正常HTTPS响应不受影响。
+
 现有 Nginx 容器继续管理端口80、443，并新增8443；不启动第二个公共代理、不迁移禅道。由于容器只挂载一个配置文件，`server.conf` 独立维护后由迁移脚本渲染追加到原配置，避免重建容器增加挂载。完整旧配置保留，原 `/store-api/` 转发、1GiB上传限制、WSS、HTTP行为和私有证书均不改。
 
 ## 证书与续期

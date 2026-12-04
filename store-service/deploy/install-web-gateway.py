@@ -179,6 +179,21 @@ def verify(retired=False):
     return checks
 
 
+def verify_http_redirect(requester=None):
+    requester = requester or request
+    checks = []
+    for path in ['/', '/testflying/', '/testflying/?q=a%20b&device=phone',
+                 '/testflying/api/connectors?limit=1', '/connector-setup/app.mjs']:
+        status, headers, _ = requester(8443, path)
+        assert status == 308 and headers.get('location') == 'https://' + IP + ':8443' + path
+        checks.append('HTTP8443 upgrades to canonical HTTPS preserving URI ' + path)
+    path = '/testflying/api/session?redirect=check'
+    status, headers, _ = requester(8443, path, method='POST', headers={'Host': 'untrusted.invalid:8443'})
+    assert status == 308 and headers.get('location') == 'https://' + IP + ':8443' + path
+    checks.append('HTTP POST upgrade uses fixed HTTPS host, not client Host')
+    return checks
+
+
 def nginx(*args):
     return command(['docker', 'exec', 'zentao-tls-proxy', 'nginx'] + list(args))
 
@@ -202,7 +217,7 @@ def write_fragment(content):
         os.fsync(stream.fileno())
 
 
-def rename_path(payload, backup, retire=False):
+def rename_path(payload, backup, retire=False, https_redirect=False):
     global PHASE
     PHASE = 'verify current website publication'
     fragment_path = WEB / 'server.conf'
@@ -238,7 +253,10 @@ def rename_path(payload, backup, retire=False):
             nginx('-s', 'reload')
             time.sleep(2)
             PHASE = 'verify renamed website and legacy routes'
-            checks = verify(retired=retire)
+            retired = retire or payload.get('legacyManagementRemoved', False)
+            checks = verify(retired=retired)
+            if https_redirect:
+                checks.extend(verify_http_redirect())
             after_data = data_snapshot()
             assert before_data == after_data
             assert command(['systemctl', 'is-active', TIMER]).decode().strip() == 'active'
@@ -249,7 +267,8 @@ def rename_path(payload, backup, retire=False):
                       'before': before_data, 'after': after_data, 'centerRestarted': False,
                       'databaseWritten': False, 'nodeConfigurationChanged': False,
                       'externalApiChanged': False, 'legacyListenersRewritten': retire,
-                      'legacyManagementRemoved': retire,
+                      'legacyManagementRemoved': retired,
+                      'httpToHttpsRedirect': https_redirect or payload.get('httpToHttpsRedirect', False),
                       'renewalOwner': 'infominer-cert-renew.timer', 'syncTimer': TIMER}
             private(backup / 'manifest.json', json.dumps(report, indent=2).encode())
             print(json.dumps(report))
@@ -282,8 +301,9 @@ def main():
             nginx('-s', 'reload')
         print(json.dumps({'rolledBack': True, 'backupDirectory': str(backup)}))
         return
-    if payload.get('action') in ['rename-path', 'retire-legacy']:
-        rename_path(payload, backup, retire=payload['action'] == 'retire-legacy')
+    if payload.get('action') in ['rename-path', 'retire-legacy', 'enable-https-redirect']:
+        rename_path(payload, backup, retire=payload['action'] == 'retire-legacy',
+                    https_redirect=payload['action'] == 'enable-https-redirect')
         return
     assert not CFG.is_symlink()
     resume = payload.get('resumeFrom')
