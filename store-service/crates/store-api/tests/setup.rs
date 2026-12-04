@@ -365,6 +365,43 @@ async fn setup_page_is_public_without_exposing_authentication_or_external_script
 }
 
 #[tokio::test]
+async fn cache_identity_is_only_exposed_to_authenticated_management_inventory() {
+    let app = app();
+    let mut scopes = Vec::new();
+    for path in [
+        "/connector-setup/api/connectors",
+        "/connector-setup/api/connectors",
+        "/v1/connectors",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header("x-forwarded-proto", "https")
+                    .header("authorization", "Bearer setup-admin-test-0123456789")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let value: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
+        if path.starts_with("/connector-setup/") {
+            let scope = value["cacheScope"].as_str().unwrap();
+            assert_eq!(scope.len(), 64);
+            assert_ne!(scope, "setup-admin-test-0123456789");
+            scopes.push(scope.to_owned());
+        } else {
+            assert!(value.get("cacheScope").is_none());
+        }
+    }
+    assert_eq!(scopes[0], scopes[1]);
+}
+
+#[tokio::test]
 async fn setup_api_requires_https_and_administrator_before_accessing_nodes() {
     let releases = tempfile::tempdir().unwrap();
     fs::create_dir(releases.path().join("windows-amd64")).unwrap();
@@ -467,6 +504,7 @@ async fn setup_assets_have_explicit_types_and_cannot_read_arbitrary_files() {
     for (file, kind) in [
         ("app.mjs", "text/javascript"),
         ("session-activity.mjs", "text/javascript"),
+        ("account-cache.mjs", "text/javascript"),
         ("workspace.mjs", "text/javascript"),
         ("nodes.mjs", "text/javascript"),
         ("font-inter.woff2", "font/woff2"),

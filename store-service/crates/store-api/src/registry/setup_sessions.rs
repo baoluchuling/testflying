@@ -25,6 +25,10 @@ fn now() -> Result<i64> {
 }
 
 impl Registry {
+    pub(crate) fn setup_cache_scope(&self, admin: &str) -> String {
+        self.setup_digest(b"setup-ui-cache\0", admin.as_bytes())
+    }
+
     fn setup_digest(&self, domain: &[u8], value: &[u8]) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.signing_key).expect("HMAC key");
         mac.update(domain);
@@ -127,6 +131,32 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_cache_scope_survives_reopening_and_changes_with_credentials() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("registry.sqlite3");
+        let signing = "test-signing-key-01234567890123456789";
+        let admin = "a".repeat(64);
+        let registry = Registry::open(&path, signing).unwrap();
+        let scope = registry.setup_cache_scope(&admin);
+        assert_eq!(scope.len(), 64);
+        assert_ne!(scope, admin);
+        assert_ne!(scope, registry.setup_cache_scope("changed-admin"));
+        drop(registry);
+        assert_eq!(
+            Registry::open(&path, signing)
+                .unwrap()
+                .setup_cache_scope(&admin),
+            scope
+        );
+        assert_ne!(
+            Registry::open(&path, "another-signing-key-01234567890123456789")
+                .unwrap()
+                .setup_cache_scope(&admin),
+            scope
+        );
+    }
 
     #[test]
     fn reads_do_not_renew_and_activity_only_extends_live_matching_sessions() {

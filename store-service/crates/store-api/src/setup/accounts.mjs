@@ -1,3 +1,5 @@
+import { createAccountCache, accountRenderKey } from "./account-cache.mjs";
+
 export function platformSummary(sections) {
   const configured = [], pending = [], details = [];
   const labels = { ios: "iOS", android: "Android" };
@@ -24,7 +26,24 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
   const $ = (id) => document.getElementById(id);
   let accounts = [], nodes = [], directories = new Map(), bindings = new Map(), selected = "", epoch = 0, busy = false;
   let filter = "all", query = "", renderedView = "";
+  let cacheScope = "", backgroundRead = false, fresh = false;
+  const cache = createAccountCache();
   const mixed = "__mixed__", drafts = new Map(), screenshotDrafts = new Map();
+  function snapshot() { return {accounts, nodes, directories: [...directories], bindings: [...bindings], selected}; }
+  function remember() { cache.save(cacheScope, snapshot()); }
+  function restore(seed) {
+    cacheScope = seed?.cacheScope || "";
+    const saved = cache.load(cacheScope);
+    if (!saved || !Array.isArray(seed.connectors)) return;
+    nodes = seed.connectors;
+    const stores = new Set(nodes.filter(node => node.kind === "store").map(node => node.connectorId));
+    accounts = saved.accounts.filter(account => stores.has(account.storeConnectorId));
+    const ids = new Set(accounts.map(account => account.id));
+    directories = new Map(saved.directories.filter(([id]) => ids.has(id)));
+    bindings = new Map(saved.bindings);
+    selected = groups().has(saved.selected) ? saved.selected : groups().keys().next().value || "";
+    onInventory(accounts); render();
+  }
   function groups(accountValues = accounts, nodeValues = nodes) {
     const result = new Map(nodeValues.filter((node) => node.kind === "store").map((node) => [node.connectorId, []]));
     for (const account of accountValues) {
@@ -54,15 +73,21 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     $("accountsWorkspace").setAttribute("aria-busy", String(busy));
     $("accountsReload").setAttribute("aria-busy", String(busy));
     for (const host of [$("accountsWorkspace"), $("accountAndroidFormHost"), $("accountScreenshotSettings")]) {
-      for (const control of host.querySelectorAll("button,input,select")) control.disabled = busy;
+      for (const control of host.querySelectorAll("button,input,select")) control.disabled = busy || !fresh;
+    }
+    $("accountsReload").disabled = busy;
+    if (!busy || backgroundRead) {
+      $("accountSelector").disabled = false;
+      const search = $("accountAppSearch"); if (search) search.disabled = false;
+      for (const tab of document.querySelectorAll("[data-app-platform]")) tab.disabled = false;
     }
     for (const platform of ["ios", "android"]) {
       const picker = $(`accountScreenshotNode-${platform}`), save = $(`accountScreenshotSave-${platform}`);
-      if (save && picker) save.disabled = busy || picker.value === mixed || (picker.value !== "" && !nodes.some((node) => node.connectorId === picker.value && node.kind === "screenshot" && node.enabled));
+      if (save && picker) save.disabled = busy || !fresh || picker.value === mixed || (picker.value !== "" && !nodes.some((node) => node.connectorId === picker.value && node.kind === "screenshot" && node.enabled));
     }
-    $("accountAddAndroid").disabled = busy || !(groups().get(selected) || []).some((account) => account.platform === "android");
-    $("accountAddAndroid").title = $("accountAddAndroid").disabled && !busy ? "当前账号尚无 Android 目录" : "";
-    $("accountScreenshotOpen").disabled = busy || !groups().has(selected);
+    $("accountAddAndroid").disabled = busy || !fresh || !(groups().get(selected) || []).some((account) => account.platform === "android");
+    $("accountAddAndroid").title = !fresh ? "请先刷新应用列表" : $("accountAddAndroid").disabled && !busy ? "当前账号尚无 Android 目录" : "";
+    $("accountScreenshotOpen").disabled = busy || !fresh || !groups().has(selected);
   }
   function binding(platform, sections) {
     const nodeId = selected, key = `${nodeId}/${platform}`, platformLabel = platform === "ios" ? "iOS" : "Android";
@@ -187,7 +212,7 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     }
     controls();
   }
-  function viewKey() { return JSON.stringify([selected, nodes, accounts, [...directories], [...bindings], [...drafts], [...screenshotDrafts]]); }
+  function viewKey() { return JSON.stringify([accountRenderKey(snapshot()), [...drafts], [...screenshotDrafts]]); }
   function render() {
     const key = viewKey();
     if (key === renderedView) { controls(); return; }
@@ -275,8 +300,9 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     group.append(element("p", "account-note", "iOS 应用由商店目录同步 · Android 支持手动管理"));
     $("accountGroups").append(group); renderRows(); renderedView = viewKey();
   }
-  async function load(active, current, requested = selected) {
-    const [inventory, result] = await Promise.all([request(active, "connectors"), request(active, "accounts")]);
+  async function load(active, current, requested = selected, seed) {
+    fresh = false;
+    const [inventory, result] = await Promise.all([seed || request(active, "connectors"), request(active, "accounts")]);
     if (current !== epoch || active.signal.aborted) return;
     const grouped = groups(result.accounts, inventory.connectors);
     const nextSelected = grouped.has(requested) ? requested : grouped.keys().next().value || "";
@@ -290,6 +316,9 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
       if (current !== epoch || active.signal.aborted) return;
     }
     if (current !== epoch || active.signal.aborted) return;
+    if (inventory.cacheScope && inventory.cacheScope !== cacheScope) {
+      cacheScope = inventory.cacheScope; directories = new Map(); cache.clear();
+    }
     nodes = inventory.connectors; accounts = result.accounts; selected = nextSelected;
     bindings = new Map((result.screenshotBindings || []).map((binding) => [binding.storeConnectorId, binding.connectorId]));
     for (const binding of result.platformScreenshotBindings || []) bindings.set(`${binding.storeConnectorId}/${binding.platform}`, binding.connectorId);
@@ -299,7 +328,9 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     onInventory(accounts);
     const identifiers = new Set([...next.values()].flat().map((app) => `${app.platform}/${app.bundleIdentifier}`));
     $("accountMigrationIssues").textContent = (result.migrationIssues || []).filter((issue) => identifiers.has(`${issue.platform}/${issue.bundleIdentifier}`)).map((issue) => `${issue.platform} / ${issue.bundleIdentifier}：${issue.code}`).join("\n");
+    remember();
     if (next.size !== selectedAccounts.length) throw new Error("部分目录读取失败，请重新读取。");
+    fresh = true;
   }
   function feedback(message = "", kind = "") {
     const target = $("accountAndroidDialog").open ? "accountAndroidStatus" : $("accountScreenshotDialog").open ? "accountScreenshotStatus" : "accountsStatus";
@@ -309,28 +340,29 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     }
     $("accountsStatus").classList.toggle("sr-only", target !== "accountsStatus" || !message || message === "正在读取目录…" || message === "账号目录已读取。");
   }
-  async function perform(action) {
-    const active = getSession(); if (!active || busy) return;
-    const current = ++epoch; busy = true; controls();
-    feedback("正在读取目录…");
+  async function perform(action, { background = false } = {}) {
+    const active = getSession(); if (!active || (busy && (!backgroundRead || !background))) return;
+    const current = ++epoch; busy = true; backgroundRead = background; controls();
+    if (!background) feedback("正在读取目录…");
     try {
       const message = await action(active, current);
-      if (current === epoch && !active.signal.aborted) feedback(message || "账号目录已读取。", "success");
+      if (current === epoch && !active.signal.aborted && !background) feedback(message || "账号目录已读取。", "success");
     } catch (error) {
-      if (current === epoch && !active.signal.aborted) feedback(error.message || "目录操作失败，请重试。", "error");
-    } finally { if (current === epoch) { busy = false; render(); } }
+      if (current === epoch && !active.signal.aborted) {
+        if (background && directories.size && workspace.showToast) workspace.showToast(error.message || "应用列表暂时无法更新，已保留上次数据。");
+        else feedback(error.message || "目录操作失败，请重试。", "error");
+      }
+    } finally { if (current === epoch) { busy = false; backgroundRead = false; render(); } }
   }
 
-  $("accountsReload").addEventListener("click", () => perform(load));
+  $("accountsReload").addEventListener("click", () => perform(load, { background: true }));
   $("accountSelector").addEventListener("change", () => {
     workspace.closeAccountPanels();
     const requested = $("accountSelector").value;
     filter = "all"; query = "";
-    const sections = groups().get(requested) || [];
-    if (sections.every(account => directories.has(account.id))) {
-      selected = requested; $("accountMigrationIssues").textContent = ""; render();
-    } else $("accountSelector").value = selected;
-    perform((active, current) => load(active, current, requested));
+    if (!groups().has(requested) || (busy && !backgroundRead)) return;
+    selected = requested; fresh = false; $("accountMigrationIssues").textContent = ""; remember(); render();
+    perform((active, current) => load(active, current, requested), { background: true });
   });
   $("accountAddAndroid").addEventListener("click", () => {
     if (busy || $("accountAddAndroid").disabled) return;
@@ -342,9 +374,15 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
     if ($("accountScreenshotDialog").open) feedback();
   });
   return {
-    show() { $("accountsWorkspace").hidden = false; $("accountsWorkspace").open = true; perform(load); },
-    reset() {
-      epoch++; busy = false; accounts = []; nodes = []; directories = new Map(); bindings = new Map(); selected = ""; filter = "all"; query = "";
+    show(seed) {
+      $("accountsWorkspace").hidden = false; $("accountsWorkspace").open = true;
+      if (seed?.cacheScope) restore(seed);
+      const requested = selected;
+      perform((active, current) => load(active, current, requested, seed), { background: directories.size > 0 });
+    },
+    reset({ forgetCache = true } = {}) {
+      if (forgetCache) cache.clear();
+      epoch++; busy = false; backgroundRead = false; fresh = false; cacheScope = ""; accounts = []; nodes = []; directories = new Map(); bindings = new Map(); selected = ""; filter = "all"; query = "";
       drafts.clear(); screenshotDrafts.clear(); renderedView = "";
       $("accountsWorkspace").hidden = true; $("accountsWorkspace").open = false;
       $("accountMigrationIssues").textContent = ""; feedback(); render();

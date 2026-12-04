@@ -308,7 +308,7 @@ async function fileBytes(id, label) {
   return new Uint8Array(await file.arrayBuffer());
 }
 
-function resetSession() {
+function resetSession({ forgetAccounts = true } = {}) {
   sessionActivity.stop();
   creatingNode = false; screenshotDownloading = false; selectedInstallId = "";
   workspace.reset();
@@ -335,7 +335,7 @@ function resetSession() {
   logs.reset();
   forwarding.reset();
   screenshotSettings.reset();
-  accounts.reset();
+  accounts.reset({ forgetCache: forgetAccounts });
   screenshotSkill.reset();
   storeUpgrades.reset();
   $("screenshotWorkspace").open = false;
@@ -385,7 +385,7 @@ async function restoreSession(token = "") {
     $("setupForm").hidden = false;
     forwarding.show();
     screenshotSettings.show();
-    accounts.show();
+    accounts.show(result);
     screenshotSkill.show();
     storeUpgrades.show();
     nodeOverview.show(nodes);
@@ -395,7 +395,7 @@ async function restoreSession(token = "") {
     sessionActivity.start(active, { renewed: signingIn });
   } catch (error) {
     if (!active.signal.aborted) {
-      resetSession();
+      resetSession({ forgetAccounts: signingIn || error instanceof Unauthorized });
       if (signingIn || !(error instanceof Unauthorized)) status(error.message || "无法连接中心", "error");
     }
   }
@@ -430,7 +430,7 @@ if (securePage) {
     else status("请输入管理员 Token", "error");
   });
   $("adminLock").addEventListener("click", lock);
-  window.addEventListener("pagehide", resetSession);
+  window.addEventListener("pagehide", () => resetSession({ forgetAccounts: false }));
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) restoreSession();
   });

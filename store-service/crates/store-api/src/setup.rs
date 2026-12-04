@@ -4,7 +4,7 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
-    Router,
+    Json, Router,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -43,6 +43,12 @@ fn renewed_cookie(id: Uuid) -> Response {
             super::registry::setup_sessions::LIFETIME_SECONDS
         ),
     )
+}
+
+async fn cached_inventory(State(state): State<Arc<ApiState>>) -> Result<Json<serde_json::Value>> {
+    let Json(mut value) = super::list_connectors(State(state.clone())).await?;
+    value["cacheScope"] = serde_json::json!(state.registry.setup_cache_scope(&state.admin_token));
+    Ok(Json(value))
 }
 
 async fn login(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
@@ -159,7 +165,7 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
         )
         .route(
             "/connector-setup/api/connectors",
-            get(super::list_connectors).post(super::create_connector),
+            get(cached_inventory).post(super::create_connector),
         )
         .route(
             "/connector-setup/api/connectors/{id}/installer/{target}",
@@ -257,6 +263,10 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
         "session-activity.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("setup/session-activity.mjs"),
+        ),
+        "account-cache.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("setup/account-cache.mjs"),
         ),
         "workspace.mjs" => (
             "text/javascript; charset=utf-8",

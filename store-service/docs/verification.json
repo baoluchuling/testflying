@@ -18,7 +18,7 @@
   },
   "sourceHashes": {
     "AGENTS.md": "14fef86e522a3621beaee3c9b1d33bf31a9b8329d681c6a891ea5cfe9e0adfae",
-    "Cargo.lock": "4a117ffc91b489da56c99b3619dcc058b6b2ade76695db7ff1073e793add2c3c",
+    "Cargo.lock": "5a9997eea55591ef160fe6006d1f7e881b5a17dbb53b2efd72f3ba957372c0fd",
     "Cargo.toml": "097fd8d3be0d21cf4f287a0d4aa426a0c734abddf2f4e23e8bc83b3616ad81d7",
     "crates/screenshot-connector/Cargo.toml": "7f2ac7e39147c86211706e0888bcdf9b9fc7883f6dd172118f2cb83751f9bc66",
     "crates/screenshot-connector/src/codex_runtime.rs": "ae7a5abb8826e1c6fb9cd5ec41afa4b947b69a68fc6837735ae31eeb72e0d3e1",
@@ -28,7 +28,7 @@
     "crates/screenshot-connector/src/main.rs": "6b64ddf137a2aa4bc06da323b039fd3687b98fe7d93693d5f36792403f39e77d",
     "crates/screenshot-connector/src/skill.rs": "43d80099a23fd2dc7f5169df319df60153c1bab98f8fe4ed5a63071ccd81afff",
     "crates/screenshot-connector/src/worker.rs": "08e6e2192e4f12791232d25e6f971f678a77e56d476757015e7c88f9e2a20de8",
-    "crates/store-api/Cargo.toml": "9ae7d21f379adff8e2e676142ace04ebee13928e676737a2169234d8d23bf8ec",
+    "crates/store-api/Cargo.toml": "9d2e9278ad18eaef67d31e5a4e42a7bdb8cb6750ec489696021bf2d58b887f71",
     "crates/store-api/src/accounts.rs": "d0abb1577979330e3e3e7605bbdb216bf81a48d3e1b21dcffcc74063a171376a",
     "crates/store-api/src/api_docs.rs": "339abfc275241228038ca71e4bf2ed21d4f0bc10835b61e075f8881e52a81dd1",
     "crates/store-api/src/binary.rs": "5c5028fb63674276bd1f2ad46ee6f9a0393842573bacf333819b1f0ceb26e9ea",
@@ -47,7 +47,7 @@
     "crates/store-api/src/registry/screenshot_settings.rs": "23ba9851405992cd9050a1f7adedefceacf49737a28428610b8f8eb6e3f12837",
     "crates/store-api/src/registry/screenshot_skill.rs": "bc832a3cfed000ee3dfc0f6040b8290439c887ef222a868ab6cbb52efedf55fd",
     "crates/store-api/src/registry/screenshots.rs": "e4580384a1a1a33d1cec937d14fc601d5112ca0d059362d7930caa27a379a0da",
-    "crates/store-api/src/registry/setup_sessions.rs": "3e2d3245b30f7e84342f16c5f2aa6e2bf94deaea370a3d938d23778dce5ac0e3",
+    "crates/store-api/src/registry/setup_sessions.rs": "dad86e0cf860eb127d7cb8303330ef038dc21d3d29b0dd055b5087a91287e69e",
     "crates/store-api/src/registry/store_jobs.rs": "c29399725a32817769cbd2640807974840b77f4edae0f550d6960c72e491a8d5",
     "crates/store-api/src/registry/store_upgrades.rs": "13398ac5628cecb7b5a4779433f21726794e5ed52c6d6587f2937eb13e2992db",
     "crates/store-api/src/registry.rs": "f6b7f597340ba0eabaa04e127e451b7975e04f3c2782c6d287d3dda2098ad78e",
@@ -59,8 +59,9 @@
     "crates/store-api/src/screenshots/oss.rs": "b0db09b4b04b9a3e634b6d6ba9cd912fa8a72611f6c24d3d988d07d312ddc60e",
     "crates/store-api/src/screenshots/review.rs": "1838146be616d2709d9d1e620c68ae98f6e65f245f8ec5fa06956427a5eb8391",
     "crates/store-api/src/screenshots.rs": "8d8dfaee5e12c3cb6b4f8503b8272a49aeb00a133cd7804bfff749fef2336b25",
-    "crates/store-api/src/setup/accounts.mjs": "182bdae44ec9e5d7bb5e9fd280776a215930121a13f33874ad9f13b86283f4bb",
-    "crates/store-api/src/setup/app.mjs": "b6520d996a46a88d7a08cdab622937019e38cd71d47c7318307d2bbdec9470bb",
+    "crates/store-api/src/setup/account-cache.mjs": "893d72fddaecfabb3e7adfe90a69b2c722d9872397c7ed244bedac15582bd94f",
+    "crates/store-api/src/setup/accounts.mjs": "447e1d28da546da4142842125d3a7fe4c21432182c396bb5ad16c7c9ea620d23",
+    "crates/store-api/src/setup/app.mjs": "47f4075c5a81a40981cad8d540f1ef260dcea0ccab592371d45cb9b8d8a1956d",
     "crates/store-api/src/setup/fonts/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
     "crates/store-api/src/setup/fonts/OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
     "crates/store-api/src/setup/fonts/manifest.json": "6472e0f1e19660a54f09e1216daa84ba2eceb334c9c262221de5e7b47bfcf91e",
@@ -98,11 +99,12 @@
     "crates/store-api/src/setup/vendor/jszip.min.js": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e",
     "crates/store-api/src/setup/versions.mjs": "2b5700482a36d91d6e673ac69b3d216d08203bb6606e166da5c9ebd99dfa3dff",
     "crates/store-api/src/setup/workspace.mjs": "0d9dd2c6e035ccace31c3624d2a6781a5b729aff2c9ec089b5672dc30faab5bc",
-    "crates/store-api/src/setup.rs": "edaa5ef0d40be52ad855aa265ba1d9d57f75f975c7c06298a93321865bb205ad",
+    "crates/store-api/src/setup.rs": "2e0a39d96cd47058257fa9eb87760ecef2b55c8fa58db02146dd436b1376374a",
     "crates/store-api/src/store_jobs.rs": "b8abc7f373a3b3a94cbfd12e2450b49f07c39a22797b8ec7250a9ef80c00d7dc",
     "crates/store-api/src/store_upgrades.rs": "7e2836d9193e7bc23a878ce9ebd7c5247e26bb821299f32fb6254711d7b7dbbb",
     "crates/store-api/src/transport.rs": "17b90246dbb3b90e33f751fd10f5e1fa58fe80a3041765edbabeafbf08925b0b",
     "crates/store-api/src/uploads.rs": "691221818b0adcff1bbecbafe661fc0bf8c006bdc435bd409991a729a68c9263",
+    "crates/store-api/tests/account-cache.test.mjs": "c56575bb82bee8bd811cb21922cfe5fd8886922d0b279adaf89bb96874002143",
     "crates/store-api/tests/account_screenshot_bindings.rs": "cdf2b60ca8ebf93854757584e279c1974911926f40b353b21213cb20ecfab216",
     "crates/store-api/tests/accounts.rs": "08cc7506e4068dabba7a910891d42ce6df5629bb4eb81cef621ae2472c9dd9ac",
     "crates/store-api/tests/api_docs.rs": "7a5d3928cdd610323620826eabf51536be52ba6894f65f836543da51a8ef5b77",
@@ -116,7 +118,7 @@
     "crates/store-api/tests/service.rs": "dfe1c279b39a6867365fac3312cad0c8e93a3e76ef026056b7237131014da329",
     "crates/store-api/tests/session-activity.test.mjs": "ea0a57fb653ebd2c69802ce410629ace8bfe3d4ed9878a336d6c735ec3016dc0",
     "crates/store-api/tests/setup-package.test.mjs": "555e0312acf7663f6caca8a9517a9389680c5efe62845d4625270d4ef264b8be",
-    "crates/store-api/tests/setup.rs": "0a1fff34ae87e84fde40678efb87b280f89d7de6621e2a50664151d1a0d8484e",
+    "crates/store-api/tests/setup.rs": "510d95dc87176b3631ac7e1b0217396cd995503319436d02304735dd6a06fc56",
     "crates/store-api/tests/store_jobs.rs": "e4100bba7a9474ba48a237f8e3e3248a1d6b7e9500be073fd9b3d3ff9aff279b",
     "crates/store-api/tests/store_upgrades.rs": "ec010da39e073770c4434d8ac95f32a4619e3a0f87e6a27468852e6a2ab38d63",
     "crates/store-api/tests/support/mod.rs": "4ffee413b253548e079e10e327515bfb8b52ad5adff36fac19a0b81fb553da55",
@@ -1274,5 +1276,91 @@
       "externalApiNotExposedOnWebsite": true
     },
     "testSessionRevoked": true
+  },
+  "accountCacheTests": {
+    "runId": "edd742170af34a6f841d94b494ef0f0b",
+    "checks": [
+      {
+        "command": [
+          "node",
+          "--check",
+          "crates/store-api/src/setup/app.mjs"
+        ],
+        "status": "Pass"
+      },
+      {
+        "command": [
+          "node",
+          "--test",
+          "crates/store-api/tests/account-cache.test.mjs",
+          "crates/store-api/tests/session-activity.test.mjs"
+        ],
+        "status": "Pass"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/verify_account_cache.mjs"
+        ],
+        "status": "Pass"
+      },
+      {
+        "command": [
+          "node",
+          "scripts/verify_setup_navigation.mjs"
+        ],
+        "status": "Pass"
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-api",
+          "--test",
+          "setup"
+        ],
+        "status": "Pass"
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-api",
+          "--lib",
+          "setup_sessions"
+        ],
+        "status": "Pass"
+      }
+    ],
+    "finishedAt": "2026-12-04T07:13:13.583106+00:00",
+    "scope": "Persistent authenticated metadata cache, remembered account, initial rendering, unchanged DOM, read failures, stale responses, scope isolation and logout; session regression; Rust scope and asset protection",
+    "cleanup": "Supervisor completion report"
+  },
+  "accountCacheReadonlyRevalidation": {
+    "runId": "e711260b94e645b79ad7ea9cbe724c88",
+    "checks": [
+      [
+        "node",
+        "--test",
+        "crates/store-api/tests/account-cache.test.mjs",
+        "crates/store-api/tests/session-activity.test.mjs"
+      ],
+      [
+        "node",
+        "scripts/verify_account_cache.mjs"
+      ],
+      [
+        "node",
+        "scripts/verify_setup_navigation.mjs"
+      ]
+    ],
+    "status": "Pass",
+    "inheritedRustRunId": "edd742170af34a6f841d94b494ef0f0b",
+    "inheritanceReason": "Rust and endpoint/asset routing source unchanged; frontend read-only failure guard retested with JSDOM",
+    "verifierSha256": "f60973a01e11b5d17088a8d8faf93d65086419e11a3619afc44060fa65f301fe"
   }
 }
