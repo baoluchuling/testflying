@@ -1,16 +1,12 @@
 {
-  "runId": "9c9faeaf6082452e9e500e9365ebc680",
-  "finishedAt": "2026-12-04T02:39:03.437329+00:00",
-  "scope": "Node icon distinction; center 0.1.8 built and deployed, existing production data and connector programs preserved",
+  "runId": "7d274d7bed4f472396a83835b096cb9c",
+  "finishedAt": "2026-12-04T04:38:04.215159+00:00",
+  "scope": "Website-only public HTTPS migration and restart-persistent administrator sessions; existing node and external API addresses and business data preserved",
   "checks": [
-    "Node JS syntax passed",
-    "JSDOM node type icons and filtering passed",
-    "JSDOM existing navigation regression passed",
-    "SVG XML and embedded route references verified",
-    "Only center component production inputs changed",
-    "Center Linux release compilation passed",
-    "160 deployment checks passed",
-    "8 live HTTP and HTTPS asset byte checks passed"
+    "Targeted Rust setup/session tests and Python gateway regressions passed",
+    "Center 0.1.9 Linux release built; store 0.2.12 and screenshot 0.2.11 retained",
+    "160 center deployment checks passed",
+    "25 website and compatibility checks passed, including external public TLS verification"
   ],
   "componentVersions": {
     "center": "0.1.8",
@@ -210,40 +206,107 @@
     "scripts/web_gateway_config.py": "54691ec462cb58904e17a853b84ad534070ef1a6f972487cf11ba25c1e1bba86"
   },
   "notVerified": [
-    "Real browser visual rendering"
+    "Real browser visual rendering; HTML and JS are unchanged and live bytes were verified",
+    "A further production restart solely to repeat the session test"
   ],
   "cleanup": {
-    "completedRuns": [
-      "9c9faeaf6082452e9e500e9365ebc680",
-      "20b2c03fa1094ada8f0da5b659a779f2",
-      "7cd94b92c5454ea28b303e7ccae811b5",
-      "ad5e7afdd02f48208d5bc150ecfd5cb3"
+    "runs": [
+      {
+        "runId": "a35f4fe4872d446f945648fbbedd33bc",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "1d3bdf39d07f40df9fda8a9f2568cdfc",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "da22a641a09a4cdb9e00a7d28ad54ab6",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "c8be09ebe238469dbe3222dbafea16de",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "7fae06d34bcf471c9c8ef141e3b5d2ee",
+        "outcome": "Failed before changing Nginx; fixed and recovered",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null,
+        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/7fae06d34bcf471c9c8ef141e3b5d2ee",
+        "expiresAt": "2026-12-11T04:31:18.246893+00:00"
+      },
+      {
+        "runId": "0f5eb4c4aaaf4dafa5ab360651b9d094",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "123a89099d8e47c2a0839c3ccbb20d07",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      },
+      {
+        "runId": "3dcb21395cc24791bbb497cb3efed132",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "releasedBytes": null
+      }
     ],
-    "temporaryRootsDeleted": true,
     "releasedBytes": null,
-    "releasedBytesNote": "Supervisor cleanup reports confirm deletion but do not measure released bytes",
-    "remainingOwnedProcesses": 0,
-    "remainingOwnedExternalResources": 0,
-    "retainedEvidence": "Versioned build/deployment reports and production rollback backup; formal outputs have no automatic expiry",
-    "audit": "No new quarantine entries; audit still lists five pre-existing historical runs"
+    "releasedBytesNote": "Supervisor confirms deletion but does not measure released bytes",
+    "formalEvidence": "Versioned deployment/build reports and protected server backups; no automatic expiry",
+    "productionResourcesRetained": [
+      "Existing Nginx container with added website listener",
+      "Website certificate copies and synchronization service/timer"
+    ],
+    "quarantine": "No new quarantine; artifact-audit still lists five pre-existing historical runs",
+    "reportRunId": "7d274d7bed4f472396a83835b096cb9c",
+    "reportRunCleanup": "See supervisor report after completion"
   },
   "changeClosureReview": {
-    "baseline": "df6178c",
-    "candidate": "295948e313ddbee004384648c9f59357105826c1",
-    "scope": "Complete candidate diff including icon assets, type-based rendering, HTML consumers, CSS, asset allowlist, test cases, version files and verification metadata",
+    "baseline": "db786a6",
+    "centerCandidate": "33f394410f9e6790ce9e92044cf31f5065777f69",
+    "gatewayCandidate": "7dc80c659b564192bf2543890d0c73007a069ea2",
+    "scope": "Complete own diff: durable session schema/authentication/cookies and callers, reopening and security tests, gateway allowlist, certificate synchronization and renewal ownership, deployment rollback/resume and compatibility, version/provenance records",
     "passes": [
       "correctness",
       "regression",
-      "adversarial input and asset boundaries",
+      "adversarial boundaries",
       "test effectiveness"
     ],
-    "verdict": "\u5efa\u8bae\u901a\u8fc7",
     "blockingFindings": [],
-    "remainingRisk": "Real browser visual rendering was not checked; DOM behavior and live asset identity were checked",
+    "verdict": "\u5efa\u8bae\u901a\u8fc7",
     "function_complete": true,
     "real_integration_followups": [],
     "execution_followups": [],
-    "delivery_ready": true
+    "delivery_ready": true,
+    "remainingRisk": "Shared IP certificate renewal continues to belong to the existing infominer-cert-renew timer; do not remove it before migrating certificate ownership"
   },
   "productionBackup": {
     "runId": "1d3bdf39d07f40df9fda8a9f2568cdfc",
@@ -266,37 +329,62 @@
     "actualStoreAccountsUsed": false
   },
   "deployment": {
-    "runId": "ad5e7afdd02f48208d5bc150ecfd5cb3",
-    "buildRunId": "20b2c03fa1094ada8f0da5b659a779f2",
-    "sourceCommit": "295948e313ddbee004384648c9f59357105826c1",
+    "runId": "c8be09ebe238469dbe3222dbafea16de",
+    "sourceCommit": "33f394410f9e6790ce9e92044cf31f5065777f69",
     "componentVersions": {
-      "center": "0.1.8",
+      "center": "0.1.9",
       "store": "0.2.12",
       "screenshot": "0.2.11"
     },
-    "liveAssetsChecked": [
-      "http:icon-building-store.svg",
-      "http:icon-camera.svg",
-      "http:nodes.mjs",
-      "http:",
-      "https:icon-building-store.svg",
-      "https:icon-camera.svg",
-      "https:nodes.mjs",
-      "https:"
-    ],
-    "dataContinuity": {
-      "databaseInodePreserved": true,
-      "environmentPreserved": true,
-      "proxyPreserved": true,
-      "databaseCountsAfter": {
+    "checks": 160,
+    "sessionTablePresent": true,
+    "protectedSnapshot": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
         "connectors": 12,
         "accounts": 12,
         "account_apps": 20,
         "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
         "integrations": 1,
-        "screenshot_jobs": 5
-      }
-    }
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "cleanup": "Supervisor report"
   },
   "sessionPersistenceTests": {
     "runId": "a35f4fe4872d446f945648fbbedd33bc",
@@ -528,9 +616,265 @@
     },
     "finishedAt": "2026-12-04T04:15:15.435549+00:00",
     "notVerified": [
-      "Production restart continuity",
-      "New website deployment"
+      "Additional live center restart after issuing a new production session was not repeated; database reopening and ApiState reconstruction covered in isolated tests"
     ],
     "cleanup": "Supervisor report"
+  },
+  "centerSessionDeployment": {
+    "runId": "c8be09ebe238469dbe3222dbafea16de",
+    "sourceCommit": "33f394410f9e6790ce9e92044cf31f5065777f69",
+    "componentVersions": {
+      "center": "0.1.9",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "checks": 160,
+    "sessionTablePresent": true,
+    "protectedSnapshot": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "integrations": 1,
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "cleanup": "Supervisor report"
+  },
+  "webGatewayRecovery": {
+    "runId": "0f5eb4c4aaaf4dafa5ab360651b9d094",
+    "failedRunId": "7fae06d34bcf471c9c8ef141e3b5d2ee",
+    "facts": {
+      "configEnding": "\"pi/';\\n        }\\n\\n        location / {\\n            return 404;\\n        }\\n    }\\n}\\n\"",
+      "webPrepared": true,
+      "certFiles": [],
+      "nginxBackupEqualsCurrent": true
+    },
+    "fix": {
+      "runId": "123a89099d8e47c2a0839c3ccbb20d07",
+      "cause": "Renderer counted the production comment containing http {} as a second HTTP block",
+      "regression": "Preserve comments and all old blocks; match HTTP directive at line start",
+      "tests": "Pass",
+      "resume": "Only exact prepared files, original config and empty certificate directory may be resumed"
+    }
+  },
+  "webGateway": {
+    "runId": "3dcb21395cc24791bbb497cb3efed132",
+    "webUrl": "https://47.90.163.122:8443/connector-setup/",
+    "backupDirectory": "/opt/testflying-store-api/backups/3dcb21395cc24791bbb497cb3efed132",
+    "proxyBeforeSha256": "1fac4e3c6e8d53740a2c723129913f2bdd8c642a3607857f515d8d730c43ff52",
+    "proxyAfterSha256": "bfc551deee3c1becf4ca1bfcefb4a123b5dfe9e1ba079e861accd2d07da3c740",
+    "checks": [
+      "public TLS website route /",
+      "public TLS website route /connector-setup",
+      "public TLS website route /connector-setup/",
+      "public TLS website route /favicon.ico",
+      "public TLS website route /v1/connectors",
+      "public TLS website route /store-api/health",
+      "public TLS website route /health",
+      "new and legacy asset equality app.mjs",
+      "new and legacy asset equality style.css",
+      "new and legacy asset equality nodes.mjs",
+      "new and legacy asset equality icon-camera.svg",
+      "new and legacy asset equality icon-building-store.svg",
+      "legacy HTTP/HTTPS center preserved 80",
+      "legacy HTTP/HTTPS center preserved 443",
+      "legacy private TLS and Zentao root preserved",
+      "anonymous management request rejected",
+      "authenticated management read and refresh connectors",
+      "authenticated management read and refresh accounts",
+      "authenticated management read and refresh forwarding",
+      "session logout invalidates access"
+    ],
+    "before": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "integrations": 1,
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "after": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "integrations": 1,
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "centerRestarted": false,
+    "databaseWritten": false,
+    "nodeConfigurationChanged": false,
+    "externalApiChanged": false,
+    "legacyListenersRewritten": false,
+    "certificateSource": "/etc/infominer-acme/live/infominer-ip",
+    "renewalOwner": "infominer-cert-renew.timer",
+    "syncTimer": "testflying-web-certificate.timer",
+    "syncIntervalSeconds": 900,
+    "rollbackResourcesRetained": true,
+    "externalChecks": [
+      "external public certificate verified /",
+      "external public certificate verified /connector-setup/",
+      "external public certificate verified /connector-setup/app.mjs",
+      "external public certificate verified /favicon.ico",
+      "external public certificate verified /v1/connectors"
+    ],
+    "finishedAt": "2026-12-04T04:36:10.651509+00:00",
+    "sourceCommit": "7dc80c659b564192bf2543890d0c73007a069ea2",
+    "sourceHashes": {
+      "deploy/testflying-web.conf": "22cce2970bd9ab8545de0a990f4492bf7102c1e2345e4d08c6b6a7002c8bf6d0",
+      "deploy/sync-web-certificate.py": "7b27c26197db3923ab82dd59b73e8a3943640a44375f68b9aaee988a306d3848",
+      "deploy/testflying-web-certificate.service": "189d52525654f17ef6fa3dd64a775d96411e373b64f386a75406127fb4d8bcba",
+      "deploy/testflying-web-certificate.timer": "1fa30bbf395a4428a68ddf895815cde08296227e32fdb7d7d24add9e8a2dcaae",
+      "scripts/web_gateway_config.py": "1600e45613c1f13295dbc9ca1bc903b2fea3185496c75e7dd1109a991f0b9332",
+      "deploy/install-web-gateway.py": "5ee740a73ddf9031f3e7d0f0d262ec3338d9e8ec6bf43e225f36363fb215717c",
+      "scripts/migrate_web_gateway.py": "44c2cffbb01c457d78a4eb57b8f67c143248d454616053b13b042af1ea5b89c5"
+    }
+  },
+  "previousIconDeployment": {
+    "runId": "ad5e7afdd02f48208d5bc150ecfd5cb3",
+    "buildRunId": "20b2c03fa1094ada8f0da5b659a779f2",
+    "sourceCommit": "295948e313ddbee004384648c9f59357105826c1",
+    "componentVersions": {
+      "center": "0.1.8",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "liveAssetsChecked": [
+      "http:icon-building-store.svg",
+      "http:icon-camera.svg",
+      "http:nodes.mjs",
+      "http:",
+      "https:icon-building-store.svg",
+      "https:icon-camera.svg",
+      "https:nodes.mjs",
+      "https:"
+    ],
+    "dataContinuity": {
+      "databaseInodePreserved": true,
+      "environmentPreserved": true,
+      "proxyPreserved": true,
+      "databaseCountsAfter": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "integrations": 1,
+        "screenshot_jobs": 5
+      }
+    }
   }
 }
