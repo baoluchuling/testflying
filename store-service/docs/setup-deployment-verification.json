@@ -1165,13 +1165,13 @@
     "actualStoreWrites": 0
   },
   "webGatewayPublication": {
-    "runId": "3dcb21395cc24791bbb497cb3efed132",
-    "webUrl": "https://47.90.163.122:8443/connector-setup/",
-    "proxyBeforeSha256": "1fac4e3c6e8d53740a2c723129913f2bdd8c642a3607857f515d8d730c43ff52",
-    "proxyAfterSha256": "bfc551deee3c1becf4ca1bfcefb4a123b5dfe9e1ba079e861accd2d07da3c740",
+    "runId": "c059a90b7479478b87b384a898061b40",
+    "webUrl": "https://47.90.163.122:8443/testflying/",
+    "proxyBeforeSha256": "bfc551deee3c1becf4ca1bfcefb4a123b5dfe9e1ba079e861accd2d07da3c740",
+    "proxyAfterSha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
     "syncTimer": "testflying-web-certificate.timer",
     "renewalOwner": "infominer-cert-renew.timer",
-    "sourceCommit": "7dc80c659b564192bf2543890d0c73007a069ea2",
-    "backupDirectory": "/opt/testflying-store-api/backups/3dcb21395cc24791bbb497cb3efed132"
+    "sourceCommit": "6c850e9e81dfdac2a70e77a045c14fbb06c242b4",
+    "backupDirectory": "/opt/testflying-store-api/backups/c059a90b7479478b87b384a898061b40"
   }
 }
