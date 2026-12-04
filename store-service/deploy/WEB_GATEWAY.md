@@ -1,0 +1,25 @@
+# 管理网页公网 HTTPS 入口
+
+管理网页：`https://47.90.163.122:8443/connector-setup/`。根路径跳转到该地址；标签页图标使用 Testflying 品牌 SVG。仅代理 `/connector-setup/` 页面、资源和管理接口，其他路径（包括 `/v1/`、`/store-api/`）返回 404。
+
+现有 Nginx 容器继续管理端口80、443，并新增8443；不启动第二个公共代理、不迁移禅道。由于容器只挂载一个配置文件，`server.conf` 独立维护后由迁移脚本渲染追加到原配置，避免重建容器增加挂载。完整旧配置保留，原 `/store-api/` 转发、1GiB上传限制、WSS、HTTP行为和私有证书均不改。
+
+## 证书与续期
+
+同一IP已有的公网证书由 `infominer-cert-renew.timer` 每日两次检查续期，来源 `/etc/infominer-acme/live/infominer-ip`。该来源仅被读取，不改变 InfoMiner 的配置或续期任务，也不新建重复的 ACME 账号或订单。
+
+`testflying-web-certificate.timer` 每15分钟运行专用同步器，校验IP、有效期、权限、密钥配对和来源稳定性，再同步到现有容器证书挂载内的 `testflying-web/` 子目录。只有证书更新或上次加载未完成时才 `nginx -t` 和平滑reload，避免反复reload影响长连接。失败恢复原证书；私有节点证书文件不改。
+
+可用 `systemctl status testflying-web-certificate.timer`、`journalctl -u testflying-web-certificate.service` 查看状态和安全错误类型。该公网入口依赖上述现有续期任务，不能在移除 InfoMiner 时直接删除公共证书来源；届时先迁移证书所有权。
+
+## 兼容与业务数据
+
+`STORE_API_PUBLIC_URL` 仍为原443 `/store-api` 地址。外部 API、节点 WSS、任务、上传、升级下载地址、新安装包配置及节点私有CA均保持原样。新网页使用相对地址请求同源管理接口，无需更改业务接口或节点版本。
+
+中心0.1.9将管理员会话持久化到独立 `setup_sessions` 表，只存会话ID和管理员凭据的HMAC摘要及到期时间。有效期仍为8小时；重启后继续有效，退出、超时或管理员Token改变后失效。原业务表不删除或重建。新地址的Cookie路径与旧地址不同，因此第一次访问新地址需要解锁一次；之后有效期内重新部署无需重复解锁。
+
+## 部署、验证与回滚
+
+通过受管入口运行 `scripts/migrate_web_gateway.py`。先保存 `/opt/testflying-store-api/backups/{runId}/nginx.conf` 和脱敏身份/数据摘要。上线核对公网证书、重定向、静态资源、匿名拒绝、登录/刷新/登出、新入口业务路径拒绝以及旧HTTP/HTTPS和禅道。配置失败自动恢复原文件并reload；外部验证失败同样回退并停用新增定时器。
+
+服务器现有业务数据库仅以只读连接做业务记录摘要核对；验证只创建和撤销管理会话，不调用真实商店写接口、不触发截图任务。部署与清理结果追加到 `docs/verification.json`，回滚文件属于正式运维证据，不自动过期。

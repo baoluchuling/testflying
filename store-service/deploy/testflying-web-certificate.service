@@ -1,0 +1,9 @@
+[Unit]
+Description=Synchronize the Testflying website public IP certificate
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /etc/testflying-web-gateway/sync-certificate.py
+UMask=0077
+TimeoutStartSec=90

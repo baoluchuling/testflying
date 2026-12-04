@@ -18,6 +18,7 @@ mod screenshot_review;
 mod screenshot_settings;
 pub(crate) mod screenshot_skill;
 pub(crate) mod screenshots;
+pub(crate) mod setup_sessions;
 pub(crate) mod store_jobs;
 pub(crate) mod store_upgrades;
 pub(crate) use integrations::{Integration, IntegrationInput, TOKEN_PREFIX};
@@ -118,6 +119,7 @@ impl Registry {
         screenshot_skill::create_schema(&db)?;
         screenshot_notifications::create_schema(&db)?;
         accounts::create_schema(&mut db)?;
+        setup_sessions::create_schema(&db)?;
         let db = Arc::new(Mutex::new(db));
         let logs = crate::logs::LogStore::new(db.clone())?;
         Ok(Self {

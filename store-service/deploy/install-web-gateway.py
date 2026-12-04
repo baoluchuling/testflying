@@ -1,0 +1,272 @@
+"""Bounded, reversible production gateway transaction; invoked over SSH.
+
+Python 3.6 compatible. Receives reviewed configuration sources via stdin.
+Never prints credentials or changes center data/configuration.
+"""
+import fcntl
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+import ssl
+import subprocess
+import sys
+import time
+import urllib.parse
+
+CFG = Path('/etc/bugsmith/zentao-tls/nginx.conf')
+WEB = Path('/etc/testflying-web-gateway')
+CERT = Path('/etc/bugsmith/zentao-tls/certs/testflying-web')
+UNITS = Path('/etc/systemd/system')
+TIMER = 'testflying-web-certificate.timer'
+IP = '47.90.163.122'
+PHASE = 'preflight'
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def command(args):
+    return subprocess.run(args, check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, timeout=40).stdout
+
+
+def private(path, content, mode=0o600):
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def environment():
+    raw = Path('/etc/testflying-store-api/service.env').read_bytes()
+    return raw, dict(line.strip().split('=', 1) for line in raw.decode().splitlines()
+                     if '=' in line and not line.startswith('#'))
+
+
+def data_snapshot():
+    raw, env = environment()
+    configured = urllib.parse.urlsplit(env['STORE_API_PUBLIC_URL'])
+    assert configured.path.rstrip('/') == '/store-api' and configured.port in [None, 443]
+    path = Path(env.get('STORE_API_DATABASE', '/var/lib/testflying-store-api/registry.sqlite3'))
+    info = path.stat()
+    connection = sqlite3.connect('file:' + urllib.parse.quote(str(path), safe='/') + '?mode=ro', uri=True)
+    connection.execute('PRAGMA query_only=ON')
+    connection.execute('BEGIN')
+    tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    columns = {
+        'connectors': 'id,name,mode,enabled,nonce',
+        'accounts': 'id,name,platform,store_connector_id,screenshot_connector_id,enabled,migration_error',
+        'account_apps': 'account_id,bundle_identifier,name,store_app_id',
+        'account_bindings': 'platform,bundle_identifier,account_id,suppressed',
+        'app_bindings': 'platform,bundle_identifier,connector_id',
+        'screenshot_app_bindings': 'platform,bundle_identifier,connector_id',
+        'integrations': '*', 'integration_connectors': '*',
+        'screenshot_settings': '*', 'platform_forwarding': '*',
+        'store_account_screenshot_bindings': '*', 'platform_screenshot_bindings': '*',
+        'account_app_removals': '*',
+    }
+    hashes = {}
+    counts = {}
+    for table, fields in columns.items():
+        if table in tables:
+            rows = list(connection.execute('SELECT ' + fields + ' FROM ' + table + ' ORDER BY 1,2'))
+            encoded = json.dumps(rows, sort_keys=True, default=lambda value: {'blob': value.hex()}, separators=(',', ':')).encode()
+            hashes[table] = sha(encoded)
+            counts[table] = len(rows)
+    connection.rollback()
+    connection.close()
+    current = Path('/opt/testflying-store-api/current').resolve()
+    files = [current / 'bin/store-api',
+             current / 'releases/linux-amd64/store-connector',
+             current / 'releases/darwin-arm64/store-connector',
+             current / 'releases/windows-amd64/store-connector.exe',
+             current / 'releases/darwin-arm64/screenshot-connector',
+             Path('/etc/bugsmith/zentao-tls/certs/server.crt'),
+             Path('/etc/bugsmith/zentao-tls/certs/server.key')]
+    return {'databaseDevice': info.st_dev, 'databaseInode': info.st_ino,
+            'environmentSha256': sha(raw), 'dataSha256': hashes, 'counts': counts,
+            'filesSha256': {str(p): sha(p.read_bytes()) for p in files},
+            'centerPid': command(['systemctl', 'show', 'testflying-store-api', '--property=MainPID', '--value']).decode().strip(),
+            'current': str(current)}
+
+
+def request(port, path, context=None, method='GET', headers=None):
+    sock = socket.create_connection(('127.0.0.1', port), 15)
+    if context:
+        sock = context.wrap_socket(sock, server_hostname=IP)
+    connection = http.client.HTTPConnection(IP, port, timeout=20)
+    connection.sock = sock
+    try:
+        connection.request(method, path, headers=dict({'Host': IP + ':' + str(port)}, **(headers or {})))
+        response = connection.getresponse()
+        body = response.read(1024 * 1024)
+        return response.status, dict(response.getheaders()), body
+    finally:
+        connection.close()
+
+
+def verify():
+    checks = []
+    public = ssl.create_default_context()
+    private_ca = ssl.create_default_context(cafile='/etc/bugsmith/zentao-tls/certs/ca.crt')
+    for path, expected in [('/', 302), ('/connector-setup', 308),
+                           ('/connector-setup/', 200), ('/favicon.ico', 200),
+                           ('/v1/connectors', 404), ('/store-api/health', 404), ('/health', 404)]:
+        status, headers, body = request(8443, path, public)
+        assert status == expected, 'Unexpected website route status'
+        if path in ['/', '/connector-setup']:
+            assert headers.get('Location') == '/connector-setup/'
+        if path == '/favicon.ico':
+            assert headers.get('Content-Type', '').startswith('image/svg+xml')
+        checks.append('public TLS website route ' + path)
+    for asset in ['app.mjs', 'style.css', 'nodes.mjs', 'icon-camera.svg', 'icon-building-store.svg']:
+        status, headers, body = request(8443, '/connector-setup/' + asset, public)
+        old_status, old_headers, old_body = request(443, '/store-api/connector-setup/' + asset, private_ca)
+        assert status == old_status == 200 and body == old_body
+        checks.append('new and legacy asset equality ' + asset)
+    for port, context in [(80, None), (443, private_ca)]:
+        assert request(port, '/store-api/health', context)[0] == 200
+        assert request(port, '/store-api/connector-setup/', context)[0] == 200
+        checks.append('legacy HTTP/HTTPS center preserved ' + str(port))
+    assert request(443, '/', private_ca)[0] in [200, 301, 302, 303]
+    checks.append('legacy private TLS and Zentao root preserved')
+    # Admin sessions are memory-only. Do not mutate business records.
+    raw, env = environment()
+    status, headers, body = request(8443, '/connector-setup/api/connectors', public, headers={'X-Testflying-Setup': '1'})
+    assert status == 401
+    checks.append('anonymous management request rejected')
+    status, headers, body = request(8443, '/connector-setup/api/session', public, method='POST',
+                                  headers={'Authorization': 'Bearer ' + env['STORE_API_ADMIN_TOKEN'], 'X-Testflying-Setup': '1'})
+    assert status == 204
+    cookie = headers['Set-Cookie'].split(';', 1)[0]
+    assert 'Secure' in headers['Set-Cookie'] and 'HttpOnly' in headers['Set-Cookie']
+    auth = {'Cookie': cookie, 'X-Testflying-Setup': '1'}
+    try:
+        for path in ['connectors', 'accounts', 'forwarding']:
+            for repeat in range(2):
+                status, headers, body = request(8443, '/connector-setup/api/' + path, public, headers=auth)
+                assert status == 200
+                value = json.loads(body.decode())
+            checks.append('authenticated management read and refresh ' + path)
+    finally:
+        assert request(8443, '/connector-setup/api/session', public, method='DELETE', headers=auth)[0] == 204
+    assert request(8443, '/connector-setup/api/connectors', public, headers=auth)[0] == 401
+    checks.append('session logout invalidates access')
+    return checks
+
+
+def nginx(*args):
+    return command(['docker', 'exec', 'zentao-tls-proxy', 'nginx'] + list(args))
+
+
+def replace_config(stream, content):
+    assert (CFG.stat().st_dev, CFG.stat().st_ino) == (os.fstat(stream.fileno()).st_dev, os.fstat(stream.fileno()).st_ino)
+    stream.seek(0)
+    stream.write(content)
+    stream.truncate()
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+def main():
+    global PHASE
+    payload = json.load(sys.stdin)
+    run_id = payload['runId']
+    assert len(run_id) == 32 and all(c in '0123456789abcdef' for c in run_id)
+    backup = Path('/opt/testflying-store-api/backups') / run_id
+    if payload.get('action') == 'rollback':
+        manifest = json.loads((backup / 'manifest.json').read_text())
+        assert sha(CFG.read_bytes()) == manifest['proxyAfterSha256']
+        command(['systemctl', 'disable', '--now', TIMER])
+        with CFG.open('r+b') as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            replace_config(stream, (backup / 'nginx.conf').read_bytes())
+            nginx('-t')
+            nginx('-s', 'reload')
+        print(json.dumps({'rolledBack': True, 'backupDirectory': str(backup)}))
+        return
+    assert not CFG.is_symlink() and not WEB.exists() and not CERT.exists()
+    assert not (UNITS / TIMER).exists() and not (UNITS / 'testflying-web-certificate.service').exists()
+    try:
+        probe = socket.socket()
+        probe.bind(('0.0.0.0', 8443))
+    finally:
+        probe.close()
+    PHASE = 'read-only protection snapshot'
+    before_data = data_snapshot()
+    free = os.statvfs('/opt')
+    assert free.f_bavail * free.f_frsize >= 21474836480
+    backup.mkdir(mode=0o700)
+    private(backup / 'before-data.json', json.dumps(before_data, indent=2).encode())
+    PHASE = 'prepare persistent gateway configuration'
+    WEB.mkdir(mode=0o700)
+    CERT.mkdir(mode=0o700)
+    for key, path, mode in [
+        ('fragment', WEB / 'server.conf', 0o600),
+        ('sync', WEB / 'sync-certificate.py', 0o700),
+        ('service', UNITS / 'testflying-web-certificate.service', 0o644),
+        ('timer', UNITS / TIMER, 0o644),
+    ]:
+        private(path, payload[key].encode(), mode)
+    namespace = {}
+    exec(payload['renderer'], namespace)
+    timer_enabled = False
+    with CFG.open('r+b') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original = stream.read()
+        private(backup / 'nginx.conf', original)
+        updated = namespace['add_listener'](original.decode(), payload['fragment']).encode()
+        assert len(updated) > len(original)
+        nginx('-t')
+        try:
+            PHASE = 'public certificate synchronization'
+            command(['/usr/bin/python3', str(WEB / 'sync-certificate.py')])
+            PHASE = 'validate and load website listener'
+            replace_config(stream, updated)
+            nginx('-t')
+            nginx('-s', 'reload')
+            time.sleep(2)
+            PHASE = 'verify website and legacy routes'
+            checks = verify()
+            after_data = data_snapshot()
+            assert after_data == before_data, 'Protected runtime/data snapshot changed'
+            PHASE = 'enable certificate synchronization timer'
+            command(['systemctl', 'daemon-reload'])
+            command(['systemctl', 'enable', '--now', TIMER])
+            timer_enabled = True
+            # Exercise the installed service. An unchanged certificate must not reload.
+            command(['systemctl', 'start', 'testflying-web-certificate.service'])
+            assert command(['systemctl', 'is-active', TIMER]).decode().strip() == 'active'
+            assert command(['systemctl', 'is-enabled', 'infominer-cert-renew.timer']).decode().strip() == 'enabled'
+            report = {'runId': run_id, 'webUrl': 'https://' + IP + ':8443/connector-setup/',
+                      'backupDirectory': str(backup), 'proxyBeforeSha256': sha(original),
+                      'proxyAfterSha256': sha(updated), 'checks': checks,
+                      'before': before_data, 'after': after_data, 'centerRestarted': False,
+                      'databaseWritten': False, 'nodeConfigurationChanged': False,
+                      'externalApiChanged': False, 'legacyListenersRewritten': False,
+                      'certificateSource': '/etc/infominer-acme/live/infominer-ip',
+                      'renewalOwner': 'infominer-cert-renew.timer', 'syncTimer': TIMER,
+                      'syncIntervalSeconds': 900, 'rollbackResourcesRetained': True}
+            private(backup / 'manifest.json', json.dumps(report, indent=2).encode())
+            print(json.dumps(report))
+        except BaseException:
+            if timer_enabled:
+                subprocess.run(['systemctl', 'disable', '--now', TIMER], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            replace_config(stream, original)
+            nginx('-t')
+            nginx('-s', 'reload')
+            raise
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        print('Website gateway transaction failed: ' + type(error).__name__ + ' during ' + PHASE, file=sys.stderr)
+        sys.exit(1)

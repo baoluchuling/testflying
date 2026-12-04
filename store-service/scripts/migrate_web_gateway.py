@@ -1,0 +1,80 @@
+"""Install and verify the website-only public TLS entrance under artifact-run."""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import http.client
+import json
+import shlex
+import ssl
+import subprocess
+
+from managed_workspace import PROJECT, managed_root
+
+
+def main() -> None:
+    root = managed_root()
+    sources = {
+        'fragment': 'deploy/testflying-web.conf',
+        'sync': 'deploy/sync-web-certificate.py',
+        'service': 'deploy/testflying-web-certificate.service',
+        'timer': 'deploy/testflying-web-certificate.timer',
+        'renderer': 'scripts/web_gateway_config.py',
+    }
+    payload = {key: (PROJECT / relative).read_text() for key, relative in sources.items()}
+    payload['runId'] = root.name
+    remote_code = (PROJECT / 'deploy/install-web-gateway.py').read_text()
+    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o',
+           'StrictHostKeyChecking=yes', '-o', 'LogLevel=ERROR', 'testflying-prod',
+           'python3 -c ' + shlex.quote(remote_code)]
+    result = subprocess.run(ssh, input=json.dumps(payload).encode(),
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+    if result.returncode:
+        # Only controlled error types, not private payloads/tracebacks.
+        message = result.stderr.decode().strip()
+        if message.startswith('Website gateway transaction failed:') and len(message) < 160:
+            raise RuntimeError(message)
+        raise RuntimeError('Website migration SSH failed; consult protected server backup')
+    report = json.loads(result.stdout)
+    checks = []
+    try:
+        for path, expected in [('/', 302), ('/connector-setup/', 200),
+                               ('/connector-setup/app.mjs', 200), ('/favicon.ico', 200),
+                               ('/v1/connectors', 404)]:
+            connection = http.client.HTTPSConnection('47.90.163.122', 8443,
+                                                     context=ssl.create_default_context(), timeout=20)
+            try:
+                connection.request('GET', path)
+                response = connection.getresponse()
+                body = response.read(1024 * 1024)
+                assert response.status == expected, 'Unexpected public route status'
+                if path == '/connector-setup/':
+                    assert body == (PROJECT / 'crates/store-api/src/setup/index.html').read_bytes()
+                if path.endswith('app.mjs'):
+                    assert body == (PROJECT / 'crates/store-api/src/setup/app.mjs').read_bytes()
+                checks.append('external public certificate verified ' + path)
+            finally:
+                connection.close()
+    except BaseException:
+        rollback = subprocess.run(ssh, input=json.dumps({'runId': root.name, 'action': 'rollback'}).encode(),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+        if rollback.returncode:
+            raise RuntimeError('External verification failed; automatic rollback needs inspection') from None
+        raise RuntimeError('External verification failed; original Nginx configuration restored') from None
+    report['externalChecks'] = checks
+    report['finishedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    report['sourceCommit'] = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=PROJECT, text=True).strip()
+    source_paths = list(sources.values()) + ['deploy/install-web-gateway.py', 'scripts/migrate_web_gateway.py']
+    report['sourceHashes'] = {relative: hashlib.sha256((PROJECT / relative).read_bytes()).hexdigest() for relative in source_paths}
+    record = PROJECT / 'docs/verification.json'
+    state = json.loads(record.read_text())
+    state['webGateway'] = report
+    record.write_text(json.dumps(state, indent=2) + '\n')
+    print(json.dumps({'runId': root.name, 'webUrl': report['webUrl'],
+                      'checks': len(report['checks']) + len(checks),
+                      'protectedDataPreserved': report['before'] == report['after'],
+                      'backupDirectory': report['backupDirectory']}), flush=True)
+
+
+if __name__ == '__main__':
+    main()

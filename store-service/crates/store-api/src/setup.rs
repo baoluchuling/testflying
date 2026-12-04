@@ -6,12 +6,7 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
-use tokio::time::Instant;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use super::{bearer, registry::secret_eq, ApiState, Result, StoreError};
@@ -19,10 +14,6 @@ use super::{bearer, registry::secret_eq, ApiState, Result, StoreError};
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
 const SESSION_COOKIE: &str = "__Secure-tf-setup";
 const SESSION_HEADER: &str = "x-testflying-setup";
-const SESSION_LIFETIME: Duration = Duration::from_secs(8 * 60 * 60);
-
-#[derive(Default)]
-pub(super) struct Sessions(Mutex<HashMap<Uuid, Instant>>);
 
 fn session_id(headers: &HeaderMap) -> Option<Uuid> {
     headers
@@ -45,23 +36,10 @@ fn session_response(value: &str, expires: &str) -> Response {
 }
 
 async fn login(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
-    let now = Instant::now();
-    let mut sessions = state.setup_sessions.0.lock().unwrap();
-    sessions.retain(|_, expires| *expires > now);
-    if let Some(id) = session_id(&headers) {
-        sessions.remove(&id);
-    }
-    if sessions.len() >= 128 {
-        return Err(StoreError::new(
-            503,
-            "setup_sessions_full",
-            "Administrator session limit reached",
-        )
-        .into());
-    }
-    let id = Uuid::new_v4();
-    sessions.insert(id, now + SESSION_LIFETIME);
-    Ok(session_response(&id.to_string(), ""))
+    let id = state
+        .registry
+        .create_setup_session(&state.admin_token, session_id(&headers))?;
+    Ok(session_response(&id.to_string(), "; Max-Age=28800"))
 }
 
 async fn logout(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
@@ -74,7 +52,7 @@ async fn logout(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Resul
         .into());
     }
     if let Some(id) = session_id(&headers) {
-        state.setup_sessions.0.lock().unwrap().remove(&id);
+        state.registry.revoke_setup_session(id)?;
     }
     Ok(session_response("", "; Max-Age=0"))
 }
@@ -91,16 +69,14 @@ async fn authorize_setup(
     next: Next,
 ) -> Result<Response> {
     let headers = request.headers();
-    let session_valid = session_request(headers)
-        && session_id(headers).is_some_and(|id| {
-            state
-                .setup_sessions
-                .0
-                .lock()
-                .unwrap()
-                .get(&id)
-                .is_some_and(|expires| *expires > Instant::now())
-        });
+    let session_valid = if session_request(headers) {
+        match session_id(headers) {
+            Some(id) => state.registry.valid_setup_session(id, &state.admin_token)?,
+            None => false,
+        }
+    } else {
+        false
+    };
     if !session_valid && !secret_eq(&state.admin_token, bearer(headers)) {
         return Err(StoreError::new(
             401,

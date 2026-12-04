@@ -20,9 +20,14 @@ fn app_with_release_root(release_root: PathBuf) -> axum::Router {
 
 const SIGNING_KEY: &str = "setup-signing-test-01234567890123456789";
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
-    let app = app();
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("registry.sqlite3");
+    let app = app_with_registry(
+        Registry::open(&database, SIGNING_KEY).unwrap(),
+        PathBuf::from("unused-releases"),
+    );
     let session = "/connector-setup/api/session";
     let list = "/connector-setup/api/connectors";
     let admin = "setup-admin-test-0123456789";
@@ -59,7 +64,8 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
     assert_eq!(login.status(), 204);
     assert_eq!(login.headers()["cache-control"], "no-store");
     let set_cookie = login.headers()["set-cookie"].to_str().unwrap();
-    assert!(set_cookie.ends_with("; Secure; HttpOnly; SameSite=Strict"));
+    assert!(set_cookie.contains("; Secure; HttpOnly; SameSite=Strict"));
+    assert!(set_cookie.ends_with("; Max-Age=28800"));
     assert!(!set_cookie.contains(admin));
     let cookie = set_cookie.split(';').next().unwrap();
     for (route, scheme, marker, expected) in [
@@ -110,7 +116,10 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
         .split(';')
         .next()
         .unwrap();
-    tokio::time::advance(Duration::from_secs(8 * 60 * 60)).await;
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute("UPDATE setup_sessions SET expires_at=0", [])
+        .unwrap();
     assert_eq!(
         send("GET", list, "https", "", cookie, true)
             .await
@@ -132,6 +141,105 @@ fn app_with_registry(registry: Registry, release_root: PathBuf) -> axum::Router 
         )
         .unwrap(),
     )
+}
+
+#[tokio::test]
+async fn setup_session_survives_reopening_center_and_revocation_survives_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("registry.sqlite3");
+    let open = |admin: &str| {
+        store_api::router(
+            ApiState::new(
+                Registry::open(&database, SIGNING_KEY).unwrap(),
+                admin.into(),
+                "tf_int_legacy-client-test-0123456789".into(),
+                "https://store.example.invalid/store-api".into(),
+                PathBuf::from("unused-releases"),
+                Duration::from_secs(1),
+            )
+            .unwrap(),
+        )
+    };
+    let admin = "setup-admin-test-0123456789";
+    let app = open(admin);
+    let login = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/connector-setup/api/session")
+                .header("x-forwarded-proto", "https")
+                .header("x-testflying-setup", "1")
+                .header("authorization", format!("Bearer {admin}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(login.status(), 204);
+    let cookie = login.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let request = |method: &str, path: &str, credential: &str| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("x-forwarded-proto", "https")
+            .header("x-testflying-setup", "1")
+            .header("cookie", credential)
+            .body(Body::empty())
+            .unwrap()
+    };
+    drop(app);
+    let app = open(admin);
+    let list = "/connector-setup/api/connectors";
+    assert_eq!(
+        app.clone()
+            .oneshot(request("GET", list, &cookie))
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let tampered = format!("__Secure-tf-setup={}", uuid::Uuid::new_v4());
+    assert_eq!(
+        app.clone()
+            .oneshot(request("GET", list, &tampered))
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    drop(app);
+    let changed = open("changed-administrator-0123456789");
+    assert_eq!(
+        changed
+            .oneshot(request("GET", list, &cookie))
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let app = open(admin);
+    assert_eq!(
+        app.oneshot(request("DELETE", "/connector-setup/api/session", &cookie))
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let app = open(admin);
+    assert_eq!(
+        app.oneshot(request("GET", list, &cookie))
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
 }
 
 #[tokio::test]

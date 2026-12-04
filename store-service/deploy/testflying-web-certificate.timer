@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Testflying website certificate every fifteen minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=testflying-web-certificate.service
+
+[Install]
+WantedBy=timers.target
