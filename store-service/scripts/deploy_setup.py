@@ -20,6 +20,17 @@ from verify_store_refactor import PROJECT, managed_root, source_hashes
 from release_catalog import deployment_outputs,git_source,installer_asset_names
 
 
+def deployment_url(public_url: str, path: str, scheme: str = "https", web_url: str | None = None) -> str:
+    public = urllib.parse.urlsplit(public_url)
+    if web_url and path.startswith("/connector-setup/"):
+        web = urllib.parse.urlsplit(web_url)
+        if (web.scheme != "https" or web.hostname != public.hostname or web.port != 8443
+                or web.username or web.password or web.path != "/testflying/" or web.query or web.fragment):
+            raise RuntimeError("Unexpected management website publication")
+        return web_url + path[len("/connector-setup/"):]
+    return scheme + "://" + public.netloc + public.path.rstrip("/") + path
+
+
 def expected_platform_screenshots(snapshot: dict) -> list[list]:
     if ["platform_screenshots_v1"] in snapshot["migrationMarkers"]:
         return snapshot["platformScreenshotBindings"]
@@ -254,8 +265,13 @@ for target,entry in replacements.items():
 """, payload)
     checks = []
     connections = {}
-    public = urllib.parse.urlsplit(snapshot["url"])
     ca = ssl.create_default_context(cafile=str(PROJECT / "deploy/testflying-prod-ca.crt"))
+    gateway = previous_publication.get("webGatewayPublication", {})
+    web_url = gateway.get("webUrl") if gateway.get("legacyManagementRemoved") else None
+
+    def endpoint(path, scheme):
+        target = urllib.parse.urlsplit(deployment_url(snapshot["url"], path, scheme, web_url))
+        return target, (target.scheme, target.hostname, target.port)
 
     def request(path: str, token: str | None = None, method: str = "GET", data: dict | None = None,
                 scheme: str = "https", *, setup_session: str | None = None,
@@ -263,7 +279,7 @@ for target,entry in replacements.items():
         try:
             return request_once(path, token, method, data, scheme, setup_session, cookies)
         except (http.client.RemoteDisconnected, TimeoutError):
-            connection = connections.pop(scheme, None)
+            connection = connections.pop(endpoint(path, scheme)[1], None)
             if connection is not None:
                 connection.close()
             if method != "GET":
@@ -274,10 +290,12 @@ for target,entry in replacements.items():
                      scheme: str, setup_session: str | None,
                      cookies: list[str] | None) -> tuple[int, bytes]:
         timeout = 180 if method == "GET" and "/installer/" in path else 45
-        if scheme not in connections:
-            connections[scheme] = (http.client.HTTPSConnection(public.hostname, context=ca, timeout=timeout)
-                                   if scheme == "https" else http.client.HTTPConnection(public.hostname, timeout=timeout))
-        connection = connections[scheme]
+        target, key = endpoint(path, scheme)
+        if key not in connections:
+            context = ssl.create_default_context() if target.port == 8443 else ca
+            connections[key] = (http.client.HTTPSConnection(target.hostname, target.port, context=context, timeout=timeout)
+                                if target.scheme == "https" else http.client.HTTPConnection(target.hostname, target.port, timeout=timeout))
+        connection = connections[key]
         connection.timeout = timeout
         if connection.sock is not None:
             connection.sock.settimeout(timeout)
@@ -288,7 +306,7 @@ for target,entry in replacements.items():
             headers["X-Testflying-Setup"] = "1"
             if setup_session:
                 headers["Cookie"] = setup_session
-        connection.request(method, public.path.rstrip("/") + path, headers=headers,
+        connection.request(method, target.path + ("?" + target.query if target.query else ""), headers=headers,
                            body=None if data is None else json.dumps(data).encode())
         response = connection.getresponse()
         if cookies is not None:
@@ -298,7 +316,7 @@ for target,entry in replacements.items():
             raise RuntimeError("Deployment response budget exceeded")
         if response.will_close:
             connection.close()
-            connections.pop(scheme)
+            connections.pop(key)
         return response.status, body
 
     def check(condition: bool, label: str) -> None:
@@ -685,7 +703,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                 report["accountMigration"] = account_migration
             if "storeConnectorPublication" in previous_report:
                 report["storeConnectorPublication"] = previous_report["storeConnectorPublication"]
-            for key in ("screenshotSkillPublication", "screenshotSkillLiveTest", "accountScreenshotBinding"):
+            for key in ("screenshotSkillPublication", "screenshotSkillLiveTest", "accountScreenshotBinding", "webGatewayPublication"):
                 if key in previous_report:
                     report[key] = previous_report[key]
             if replacements:

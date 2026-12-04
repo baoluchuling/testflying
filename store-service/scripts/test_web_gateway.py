@@ -3,7 +3,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from web_gateway_config import add_listener
+from web_gateway_config import add_listener, retire_management_routes
+from deploy_setup import deployment_url
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('certificate_sync', ROOT / 'deploy/sync-web-certificate.py')
@@ -12,6 +13,37 @@ spec.loader.exec_module(certificate_sync)
 
 
 class WebGatewayTests(unittest.TestCase):
+    def test_retirement_keeps_existing_business_servers_and_removes_old_web_aliases(self):
+        business = 'events {}\nhttp {\nserver {\n listen 443 ssl;\n location /store-api/ { proxy_pass http://127.0.0.1:8200/; }\n location / { proxy_pass http://127.0.0.1:8081; }\n}\nserver {\n listen 80;\n location /store-api/ { proxy_pass http://127.0.0.1:8200/; }\n}\n}\n'
+        fragment = (ROOT / 'deploy/testflying-web.conf').read_text()
+        old = fragment.replace('    location = /favicon.ico', '    location ^~ /connector-setup/ { proxy_pass http://127.0.0.1:8200; }\n    location = /favicon.ico')
+        original = add_listener(business, old)
+        updated = retire_management_routes(original, old, fragment)
+        self.assertEqual(updated.count('location = /store-api/connector-setup { return 404; }'), 2)
+        self.assertEqual(updated.count('location ^~ /store-api/connector-setup/ { return 404; }'), 2)
+        self.assertIn('proxy_pass http://127.0.0.1:8200/connector-setup/;', updated)
+        self.assertNotIn('location ^~ /connector-setup/', updated)
+        self.assertNotIn('location = /connector-setup', updated)
+        # Removing only inserted deny directives restores every byte outside the website block.
+        import re
+        restored = re.sub(r'(?m)^([ \t]*)# Management is served only on the public website listener\.\n\1location = /store-api/connector-setup \{ return 404; \}\n\1location \^~ /store-api/connector-setup/ \{ return 404; \}\n\n', '', updated)
+        self.assertEqual(restored, original.replace(old.rstrip(), fragment.rstrip()))
+        for bad in [original.replace('listen 80;', 'listen 80; location = /store-api/connector-setup {}'), original.replace('location /store-api/', 'location /unexpected/', 1)]:
+            with self.assertRaises(RuntimeError):
+                retire_management_routes(bad, old, fragment)
+
+    def test_deployment_checks_use_new_website_but_leave_api_and_node_urls_unchanged(self):
+        base = 'https://47.90.163.122/store-api'
+        web = 'https://47.90.163.122:8443/testflying/'
+        self.assertEqual(deployment_url(base, '/connector-setup/api/accounts', web_url=web), web + 'api/accounts')
+        self.assertEqual(deployment_url(base, '/connector-setup/app.mjs', web_url=web), web + 'app.mjs')
+        self.assertEqual(deployment_url(base, '/v1/connectors', web_url=web), base + '/v1/connectors')
+        self.assertEqual(deployment_url(base, '/health', 'http', web), 'http://47.90.163.122/store-api/health')
+        self.assertEqual(deployment_url(base, '/connector-setup/', web_url=None), base + '/connector-setup/')
+        for bad in ['https://example.com:8443/testflying/', 'http://47.90.163.122:8443/testflying/', 'https://47.90.163.122:8443/testflying/?x=1']:
+            with self.assertRaises(RuntimeError):
+                deployment_url(base, '/connector-setup/api/accounts', web_url=bad)
+
     def test_old_routes_stay_byte_identical_and_repeated_render_is_noop(self):
         original = 'events {}\nhttp {\n# Include this block inside nginx http {}\nserver { listen 443 ssl; location /store-api/ {} location / {} }\nserver { listen 80; location /store-api/ {} }\n}\n'
         fragment = (ROOT / 'deploy/testflying-web.conf').read_text()

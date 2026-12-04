@@ -25,14 +25,15 @@ def main() -> None:
     payload = {key: (PROJECT / relative).read_text() for key, relative in sources.items()}
     payload['runId'] = root.name
     rename = sys.argv[1:] == ['--rename-path']
-    if rename:
+    retire = sys.argv[1:] == ['--retire-legacy']
+    if rename or retire:
         previous = json.loads((PROJECT / 'docs/verification.json').read_text())['webGateway']
-        payload['action'] = 'rename-path'
+        payload['action'] = 'retire-legacy' if retire else 'rename-path'
         payload['previousFragmentSha256'] = previous['sourceHashes']['deploy/testflying-web.conf']
         payload['previousProxySha256'] = previous['proxyAfterSha256']
     elif sys.argv[1:]:
         if len(sys.argv) != 3 or sys.argv[1] != '--resume-from':
-            raise RuntimeError('Usage: migrate_web_gateway.py [--resume-from priorRunId]')
+            raise RuntimeError('Usage: migrate_web_gateway.py [--rename-path | --retire-legacy | --resume-from priorRunId]')
         payload['resumeFrom'] = sys.argv[2]
     remote_code = (PROJECT / 'deploy/install-web-gateway.py').read_text()
     ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o',
@@ -49,9 +50,12 @@ def main() -> None:
     report = json.loads(result.stdout)
     checks = []
     try:
-        for path, expected in [('/', 302), ('/testflying/', 200),
+        external_routes = [('/', 302), ('/testflying/', 200),
                                ('/testflying/app.mjs', 200), ('/favicon.ico', 200),
-                               ('/v1/connectors', 404)]:
+                               ('/v1/connectors', 404)]
+        if retire:
+            external_routes.extend((path, 404) for path in ['/connector-setup', '/connector-setup/', '/connector-setup/app.mjs', '/connector-setup/api/connectors'])
+        for path, expected in external_routes:
             connection = http.client.HTTPSConnection('47.90.163.122', 8443,
                                                      context=ssl.create_default_context(), timeout=20)
             try:
@@ -81,8 +85,17 @@ def main() -> None:
     state = json.loads(record.read_text())
     if rename:
         state['webGatewayBeforePathRename'] = state['webGateway']
+    if retire:
+        state['webGatewayBeforeLegacyRemoval'] = state['webGateway']
     state['webGateway'] = report
     record.write_text(json.dumps(state, indent=2) + '\n')
+    if retire:
+        publication_path = PROJECT / 'docs/setup-deployment-verification.json'
+        publication = json.loads(publication_path.read_text())
+        publication['webGatewayPublication'] = {key: report[key] for key in [
+            'runId', 'webUrl', 'proxyBeforeSha256', 'proxyAfterSha256', 'syncTimer',
+            'renewalOwner', 'sourceCommit', 'backupDirectory', 'legacyManagementRemoved']}
+        publication_path.write_text(json.dumps(publication, indent=2) + '\n')
     print(json.dumps({'runId': root.name, 'webUrl': report['webUrl'],
                       'checks': len(report['checks']) + len(checks),
                       'protectedDataPreserved': report['before'] == report['after'],

@@ -111,16 +111,17 @@ def request(port, path, context=None, method='GET', headers=None):
         connection.close()
 
 
-def verify():
+def verify(retired=False):
     checks = []
     public = ssl.create_default_context()
     private_ca = ssl.create_default_context(cafile='/etc/bugsmith/zentao-tls/certs/ca.crt')
     for path, expected in [('/', 302), ('/testflying', 308), ('/testflying/', 200),
-                           ('/connector-setup', 308), ('/connector-setup/', 302), ('/favicon.ico', 200),
+                           ('/connector-setup', 404 if retired else 308),
+                           ('/connector-setup/', 404 if retired else 302), ('/favicon.ico', 200),
                            ('/v1/connectors', 404), ('/store-api/health', 404), ('/health', 404)]:
         status, headers, body = request(8443, path, public)
         assert status == expected, 'Unexpected website route status'
-        if path in ['/', '/testflying', '/connector-setup', '/connector-setup/']:
+        if path in ['/', '/testflying'] or (not retired and path in ['/connector-setup', '/connector-setup/']):
             assert headers.get('location') == '/testflying/'
         if path == '/favicon.ico':
             assert headers.get('content-type', '').startswith('image/svg+xml')
@@ -128,15 +129,18 @@ def verify():
     for asset in ['app.mjs', 'style.css', 'nodes.mjs', 'icon-camera.svg', 'icon-building-store.svg']:
         status, headers, body = request(8443, '/testflying/' + asset, public)
         old_status, old_headers, old_body = request(443, '/store-api/connector-setup/' + asset, private_ca)
-        assert status == old_status == 200 and body == old_body
-        checks.append('new and legacy asset equality ' + asset)
+        assert status == 200
+        assert old_status == (404 if retired else 200)
+        if not retired:
+            assert body == old_body
+        checks.append(('new asset available and legacy closed ' if retired else 'new and legacy asset equality ') + asset)
     for port, context in [(80, None), (443, private_ca)]:
         assert request(port, '/store-api/health', context)[0] == 200
-        assert request(port, '/store-api/connector-setup/', context)[0] == 200
-        checks.append('legacy HTTP/HTTPS center preserved ' + str(port))
+        assert request(port, '/store-api/connector-setup/', context)[0] == (404 if retired else 200)
+        checks.append('HTTP/HTTPS business health preserved ' + str(port))
     assert request(443, '/', private_ca)[0] in [200, 301, 302, 303]
     checks.append('legacy private TLS and Zentao root preserved')
-    # Admin sessions are memory-only. Do not mutate business records.
+    # Only create/revoke synthetic administrator sessions; never mutate business records.
     raw, env = environment()
     status, headers, body = request(8443, '/testflying/api/connectors', public, headers={'X-Testflying-Setup': '1'})
     assert status == 401
@@ -148,6 +152,20 @@ def verify():
     assert 'Secure' in headers['set-cookie'] and 'HttpOnly' in headers['set-cookie']
     auth = {'Cookie': cookie, 'X-Testflying-Setup': '1'}
     try:
+        if retired:
+            for port, context, prefix in [(80, None, '/store-api/connector-setup'),
+                                          (443, private_ca, '/store-api/connector-setup'),
+                                          (8443, public, '/connector-setup')]:
+                for path in ['', '/', '/app.mjs', '/api/connectors', '/api/session']:
+                    assert request(port, prefix + path, context, headers={
+                        'Authorization': 'Bearer ' + env['STORE_API_ADMIN_TOKEN'],
+                        'X-Testflying-Setup': '1'})[0] == 404
+                assert request(port, prefix + '/api/session', context, method='POST')[0] == 404
+                checks.append('legacy management page/assets/API closed ' + str(port))
+            status, _, body = request(443, '/store-api/v1/connectors', private_ca,
+                                      headers={'Authorization': 'Bearer ' + env['STORE_API_ADMIN_TOKEN']})
+            assert status == 200 and 'connectors' in json.loads(body.decode())
+            checks.append('external node inventory remains available')
         for path in ['connectors', 'accounts', 'forwarding']:
             for repeat in range(2):
                 status, headers, body = request(8443, '/testflying/api/' + path, public, headers=auth)
@@ -184,7 +202,7 @@ def write_fragment(content):
         os.fsync(stream.fileno())
 
 
-def rename_path(payload, backup):
+def rename_path(payload, backup, retire=False):
     global PHASE
     PHASE = 'verify current website publication'
     fragment_path = WEB / 'server.conf'
@@ -206,7 +224,12 @@ def rename_path(payload, backup):
         old_block = begin + old_fragment.rstrip() + b'\n' + end
         new_block = begin + new_fragment.rstrip() + b'\n' + end
         assert original.count(old_block) == 1
-        updated = original.replace(old_block, new_block, 1)
+        if retire:
+            namespace = {}
+            exec(payload['renderer'], namespace)
+            updated = namespace['retire_management_routes'](original.decode(), old_fragment.decode(), new_fragment.decode()).encode()
+        else:
+            updated = original.replace(old_block, new_block, 1)
         PHASE = 'rename website path and reload'
         try:
             replace_config(stream, updated)
@@ -215,7 +238,7 @@ def rename_path(payload, backup):
             nginx('-s', 'reload')
             time.sleep(2)
             PHASE = 'verify renamed website and legacy routes'
-            checks = verify()
+            checks = verify(retired=retire)
             after_data = data_snapshot()
             assert before_data == after_data
             assert command(['systemctl', 'is-active', TIMER]).decode().strip() == 'active'
@@ -225,7 +248,8 @@ def rename_path(payload, backup):
                       'fragmentAfterSha256': sha(new_fragment), 'checks': checks,
                       'before': before_data, 'after': after_data, 'centerRestarted': False,
                       'databaseWritten': False, 'nodeConfigurationChanged': False,
-                      'externalApiChanged': False, 'legacyListenersRewritten': False,
+                      'externalApiChanged': False, 'legacyListenersRewritten': retire,
+                      'legacyManagementRemoved': retire,
                       'renewalOwner': 'infominer-cert-renew.timer', 'syncTimer': TIMER}
             private(backup / 'manifest.json', json.dumps(report, indent=2).encode())
             print(json.dumps(report))
@@ -258,8 +282,8 @@ def main():
             nginx('-s', 'reload')
         print(json.dumps({'rolledBack': True, 'backupDirectory': str(backup)}))
         return
-    if payload.get('action') == 'rename-path':
-        rename_path(payload, backup)
+    if payload.get('action') in ['rename-path', 'retire-legacy']:
+        rename_path(payload, backup, retire=payload['action'] == 'retire-legacy')
         return
     assert not CFG.is_symlink()
     resume = payload.get('resumeFrom')
