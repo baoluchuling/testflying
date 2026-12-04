@@ -1,13 +1,16 @@
 {
   "runId": "9c9faeaf6082452e9e500e9365ebc680",
-  "finishedAt": "2026-12-04T02:27:12.155528+00:00",
-  "scope": "Node icon distinction; source only, no deployment",
+  "finishedAt": "2026-12-04T02:39:03.437329+00:00",
+  "scope": "Node icon distinction; center 0.1.8 built and deployed, existing production data and connector programs preserved",
   "checks": [
     "Node JS syntax passed",
     "JSDOM node type icons and filtering passed",
     "JSDOM existing navigation regression passed",
     "SVG XML and embedded route references verified",
-    "Only center component production inputs changed"
+    "Only center component production inputs changed",
+    "Center Linux release compilation passed",
+    "160 deployment checks passed",
+    "8 live HTTP and HTTPS asset byte checks passed"
   ],
   "componentVersions": {
     "center": "0.1.8",
@@ -203,9 +206,82 @@
     "scripts/verify_store_refactor.py": "153e2cbed619c38e55d93b197df50b92ce9b132b412ca7e442a13420227282e1"
   },
   "notVerified": [
-    "Rust compilation",
-    "Real browser visual rendering",
-    "Deployment"
+    "Real browser visual rendering"
   ],
-  "cleanup": "See supervisor report"
+  "cleanup": {
+    "completedRuns": ["9c9faeaf6082452e9e500e9365ebc680", "20b2c03fa1094ada8f0da5b659a779f2", "7cd94b92c5454ea28b303e7ccae811b5", "ad5e7afdd02f48208d5bc150ecfd5cb3"],
+    "temporaryRootsDeleted": true,
+    "releasedBytes": null,
+    "releasedBytesNote": "Supervisor cleanup reports confirm deletion but do not measure released bytes",
+    "remainingOwnedProcesses": 0,
+    "remainingOwnedExternalResources": 0,
+    "retainedEvidence": "Versioned build/deployment reports and production rollback backup; formal outputs have no automatic expiry",
+    "audit": "No new quarantine entries; audit still lists five pre-existing historical runs"
+  },
+  "changeClosureReview": {
+    "baseline": "df6178c",
+    "candidate": "295948e313ddbee004384648c9f59357105826c1",
+    "scope": "Complete candidate diff including icon assets, type-based rendering, HTML consumers, CSS, asset allowlist, test cases, version files and verification metadata",
+    "passes": ["correctness", "regression", "adversarial input and asset boundaries", "test effectiveness"],
+    "verdict": "建议通过",
+    "blockingFindings": [],
+    "remainingRisk": "Real browser visual rendering was not checked; DOM behavior and live asset identity were checked",
+    "function_complete": true,
+    "real_integration_followups": [],
+    "execution_followups": [],
+    "delivery_ready": true
+  },
+  "productionBackup": {
+    "runId": "7cd94b92c5454ea28b303e7ccae811b5",
+    "backupDirectory": "/opt/testflying-store-api/backups/7cd94b92c5454ea28b303e7ccae811b5",
+    "databasePath": "/var/lib/testflying-store-api/registry.sqlite3",
+    "databaseDevice": 66307,
+    "databaseInode": 3435078,
+    "databaseBackupIntegrity": "ok",
+    "databaseCounts": {
+      "connectors": 12,
+      "accounts": 12,
+      "account_apps": 20,
+      "account_bindings": 11,
+      "integrations": 1,
+      "screenshot_jobs": 5
+    },
+    "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+    "proxySha256": "1fac4e3c6e8d53740a2c723129913f2bdd8c642a3607857f515d8d730c43ff52",
+    "currentBefore": "/opt/testflying-store-api/versions/f2c4c38060dfad9c9517ac6061e5f89b7cd6c27c",
+    "actualStoreAccountsUsed": false
+  },
+  "deployment": {
+    "runId": "ad5e7afdd02f48208d5bc150ecfd5cb3",
+    "buildRunId": "20b2c03fa1094ada8f0da5b659a779f2",
+    "sourceCommit": "295948e313ddbee004384648c9f59357105826c1",
+    "componentVersions": {
+      "center": "0.1.8",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "liveAssetsChecked": [
+      "http:icon-building-store.svg",
+      "http:icon-camera.svg",
+      "http:nodes.mjs",
+      "http:",
+      "https:icon-building-store.svg",
+      "https:icon-camera.svg",
+      "https:nodes.mjs",
+      "https:"
+    ],
+    "dataContinuity": {
+      "databaseInodePreserved": true,
+      "environmentPreserved": true,
+      "proxyPreserved": true,
+      "databaseCountsAfter": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "integrations": 1,
+        "screenshot_jobs": 5
+      }
+    }
+  }
 }
