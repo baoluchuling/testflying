@@ -13,6 +13,14 @@ import sys
 from managed_workspace import PROJECT, managed_root
 
 
+def verify_public_response(path: str, status: int, body: bytes, expected: int) -> None:
+    if status != expected:
+        raise RuntimeError('Unexpected public route status: ' + path + ' ' + str(status))
+    sources = {'/testflying/': 'index.html', '/testflying/app.mjs': 'app.mjs'}
+    if path in sources and body != (PROJECT / 'crates/store-api/src/setup' / sources[path]).read_bytes():
+        raise RuntimeError('Public asset differs from source: ' + path)
+
+
 def main() -> None:
     root = managed_root()
     sources = {
@@ -62,19 +70,20 @@ def main() -> None:
                 connection.request('GET', path)
                 response = connection.getresponse()
                 body = response.read(1024 * 1024)
-                assert response.status == expected, 'Unexpected public route status'
-                if path == '/testflying/':
-                    assert body == (PROJECT / 'crates/store-api/src/setup/index.html').read_bytes()
-                if path.endswith('app.mjs'):
-                    assert body == (PROJECT / 'crates/store-api/src/setup/app.mjs').read_bytes()
+                verify_public_response(path, response.status, body, expected)
                 checks.append('external public certificate verified ' + path)
             finally:
                 connection.close()
-    except BaseException:
+    except BaseException as error:
         rollback = subprocess.run(ssh, input=json.dumps({'runId': root.name, 'action': 'rollback'}).encode(),
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
         if rollback.returncode:
             raise RuntimeError('External verification failed; automatic rollback needs inspection') from None
+        record = PROJECT / 'docs/verification.json'
+        state = json.loads(record.read_text())
+        state['webGatewayLastFailedVerification'] = {'runId': root.name, 'path': path,
+            'errorType': type(error).__name__, 'completedChecks': checks, 'rolledBack': True}
+        record.write_text(json.dumps(state, indent=2) + '\n')
         raise RuntimeError('External verification failed; original Nginx configuration restored') from None
     report['externalChecks'] = checks
     report['finishedAt'] = datetime.datetime.now(datetime.timezone.utc).isoformat()

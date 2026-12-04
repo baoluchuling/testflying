@@ -195,7 +195,7 @@
     "scripts/deploy_setup.py": "856319b14bc70ebec0d3e567053376dedaf496f0f72a4a787fae85314da25269",
     "scripts/enable_http.py": "76d3c0c72270be678ae3992da3332e8d9a3390489c775309cc0eec57c4d8b85d",
     "scripts/managed_workspace.py": "840a77c1c75de77372bacfcbd5049179340a5e910923f30b4a7ed0828a37e203",
-    "scripts/migrate_web_gateway.py": "f3778377751a380795fe1e096237b97d4eb8652affc9fc8ddb29d0755c57a6ee",
+    "scripts/migrate_web_gateway.py": "4dcd2e4c746bf0eaff433386cbb559029671d58e0a12144e897168c5c414543d",
     "scripts/preview_admin_ui.py": "2035ee5bcc0753009c000a158d0ed365686fb32c6f45e34ad05e84cc8a2c6bc6",
     "scripts/publish_github_release.py": "a391d985639c35ce6a4e5b2ab8299aee94e2d3ac06db8e82bccfec2e5107d0a4",
     "scripts/publish_screenshot_skill.py": "cdfae4f23f4037e33d1d140bd5063cace4a7ec2d00e6f8897956082d06591dc1",
@@ -204,7 +204,7 @@
     "scripts/rollout_uploads.py": "b6d6fe43686235a3673a39843a26dfdf1d91694f9b6b76e99c13223c920cf4b1",
     "scripts/test_connector_release.py": "eb806f67678691591053dbb3a7e9eea90d302caccc02e442d8ea885f9ad5aa01",
     "scripts/test_upload_proxy.py": "6f75b4725aab42ea034dc694e45f4d95feea5bdd5afc64c0dbfb5d64998a2672",
-    "scripts/test_web_gateway.py": "4ce4d39bc63a48f9dd700b943c9ce22b52e0a364ad1dd963468f65a6e46427bf",
+    "scripts/test_web_gateway.py": "1a2c7479f770b4efd010969aa7899f8d5e3b000f5c0cbf6dff8ca1402c65f2cf",
     "scripts/upgrade_upload_proxy.py": "b9dd1cb222df0c7ff60b276e27421476ad685385a86defb148083c95b6327706",
     "scripts/verify_connector_install.py": "0470cde5ce064c43c1841d7a64410b663fe47366087f1d0869078d8114bfdada",
     "scripts/verify_screenshot_install.py": "515ece58dc92bb8165a1ac1613e6a0bc270c400c4edc803ab0c32641936c47c9",
@@ -1455,18 +1455,97 @@
       "-B",
       "scripts/test_web_gateway.py"
     ],
-    "testCount": 5,
+    "testCount": 6,
     "productionConfigRenderChecked": true,
     "productionWssAndUploadSettingsRetained": true,
     "productionProgramsRebuilt": false,
-    "finalRunId": "eee05f8df164479b96e7058b27894cab",
+    "finalRunId": "724bf1bb10f64c92812425717d7e2471",
     "finalSourceHashes": {
       "deploy/install-web-gateway.py": "9b72a54bb0298d0177721264bc895d06f77a7c98b5fd976bea56e3bbfc3d702b",
       "deploy/testflying-web.conf": "19262e9aa426f5c19320ec054abd28a6084d6250db10561b21a5a28decf07bf3",
       "scripts/web_gateway_config.py": "06776916530983aedc5d3a53dc7d7c2d251c269704a3ef625a6da07474eed107",
-      "scripts/migrate_web_gateway.py": "f3778377751a380795fe1e096237b97d4eb8652affc9fc8ddb29d0755c57a6ee",
+      "scripts/migrate_web_gateway.py": "4dcd2e4c746bf0eaff433386cbb559029671d58e0a12144e897168c5c414543d",
       "scripts/deploy_setup.py": "856319b14bc70ebec0d3e567053376dedaf496f0f72a4a787fae85314da25269",
-      "scripts/test_web_gateway.py": "4ce4d39bc63a48f9dd700b943c9ce22b52e0a364ad1dd963468f65a6e46427bf"
-    }
+      "scripts/test_web_gateway.py": "1a2c7479f770b4efd010969aa7899f8d5e3b000f5c0cbf6dff8ca1402c65f2cf"
+    },
+    "previousFinalRunIds": [
+      "eee05f8df164479b96e7058b27894cab"
+    ]
+  },
+  "retireOldAdminRecovery": {
+    "runId": "a643246a16524607ba2acac0c2561a6e",
+    "publicChecks": [
+      {
+        "path": "/",
+        "status": 302,
+        "expected": 302,
+        "bytes": 138
+      },
+      {
+        "path": "/testflying/",
+        "status": 200,
+        "expected": 200,
+        "bytes": 28933,
+        "matchesLocalSource": true,
+        "responseSha256": "2f761e9e6dbfe0db796cd6ac9901e93c15d9e9e67690cfcce885698b7757c51d",
+        "localSha256": "2f761e9e6dbfe0db796cd6ac9901e93c15d9e9e67690cfcce885698b7757c51d"
+      },
+      {
+        "path": "/testflying/app.mjs",
+        "status": 200,
+        "expected": 200,
+        "bytes": 25254,
+        "matchesLocalSource": true,
+        "responseSha256": "47f4075c5a81a40981cad8d540f1ef260dcea0ccab592371d45cb9b8d8a1956d",
+        "localSha256": "47f4075c5a81a40981cad8d540f1ef260dcea0ccab592371d45cb9b8d8a1956d"
+      },
+      {
+        "path": "/favicon.ico",
+        "status": 200,
+        "expected": 200,
+        "bytes": 456
+      },
+      {
+        "path": "/v1/connectors",
+        "status": 404,
+        "expected": 404,
+        "bytes": 146
+      }
+    ],
+    "server": {
+      "rollbackConfigMatches": true,
+      "protectedDataPreserved": true,
+      "serverChecks": [
+        "public TLS website route /",
+        "public TLS website route /testflying",
+        "public TLS website route /testflying/",
+        "public TLS website route /connector-setup",
+        "public TLS website route /connector-setup/",
+        "public TLS website route /favicon.ico",
+        "public TLS website route /v1/connectors",
+        "public TLS website route /store-api/health",
+        "public TLS website route /health",
+        "new asset available and legacy closed app.mjs",
+        "new asset available and legacy closed style.css",
+        "new asset available and legacy closed nodes.mjs",
+        "new asset available and legacy closed icon-camera.svg",
+        "new asset available and legacy closed icon-building-store.svg",
+        "HTTP/HTTPS business health preserved 80",
+        "HTTP/HTTPS business health preserved 443",
+        "legacy private TLS and Zentao root preserved",
+        "anonymous management request rejected",
+        "legacy management page/assets/API closed 80",
+        "legacy management page/assets/API closed 443",
+        "legacy management page/assets/API closed 8443",
+        "external node inventory remains available",
+        "authenticated management read and refresh connectors",
+        "authenticated management read and refresh accounts",
+        "authenticated management read and refresh forwarding",
+        "session logout invalidates access"
+      ]
+    },
+    "failedDeploymentRunId": "a3bb032b0b9146d4919f7fc2392f39eb",
+    "rootCause": "External verifier incorrectly applied live app.mjs byte comparison to the retired app.mjs 404 response; corrected exact live path matching and regression-tested",
+    "failedConfigurationWasAutomaticallyRolledBack": true
   }
 }

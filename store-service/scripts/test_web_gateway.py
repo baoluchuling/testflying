@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from web_gateway_config import add_listener, retire_management_routes
 from deploy_setup import deployment_url
+from migrate_web_gateway import verify_public_response
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('certificate_sync', ROOT / 'deploy/sync-web-certificate.py')
@@ -13,6 +14,14 @@ spec.loader.exec_module(certificate_sync)
 
 
 class WebGatewayTests(unittest.TestCase):
+    def test_retired_asset_404_is_valid_but_live_asset_must_match_source(self):
+        verify_public_response('/connector-setup/app.mjs', 404, b'Not Found', 404)
+        verify_public_response('/testflying/app.mjs', 200, (ROOT / 'crates/store-api/src/setup/app.mjs').read_bytes(), 200)
+        with self.assertRaises(RuntimeError):
+            verify_public_response('/connector-setup/app.mjs', 200, b'old asset', 404)
+        with self.assertRaises(RuntimeError):
+            verify_public_response('/testflying/app.mjs', 200, b'outdated asset', 200)
+
     def test_retirement_keeps_existing_business_servers_and_removes_old_web_aliases(self):
         business = 'events {}\nhttp {\nserver {\n listen 443 ssl;\n location /store-api/ { proxy_pass http://127.0.0.1:8200/; }\n location / { proxy_pass http://127.0.0.1:8081; }\n}\nserver {\n listen 80;\n location /store-api/ { proxy_pass http://127.0.0.1:8200/; }\n}\n}\n'
         fragment = (ROOT / 'deploy/testflying-web.conf').read_text()
