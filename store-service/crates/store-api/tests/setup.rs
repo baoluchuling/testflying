@@ -283,6 +283,8 @@ async fn setup_assets_have_explicit_types_and_cannot_read_arbitrary_files() {
         ("icon-send.svg", "image/svg+xml"),
         ("icon-stack-2.svg", "image/svg+xml"),
         ("icon-device-desktop.svg", "image/svg+xml"),
+        ("icon-building-store.svg", "image/svg+xml"),
+        ("icon-camera.svg", "image/svg+xml"),
         ("icon-key.svg", "image/svg+xml"),
         ("icon-file-text.svg", "image/svg+xml"),
         ("icon-settings.svg", "image/svg+xml"),

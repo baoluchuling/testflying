@@ -28,7 +28,7 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
     const value = element("div", "node-row"); value.dataset.connectorId = node.connectorId;
     value.setAttribute("role", "row");
     const name = cell("节点", undefined, "node-name");
-    const icon = element("img"); icon.src = "./icon-device-desktop.svg"; icon.alt = "";
+    const icon = element("img"); icon.src = node.kind === "screenshot" ? "./icon-camera.svg" : "./icon-building-store.svg"; icon.alt = "";
     const title = element("div"); title.append(element("strong", "", node.name));
     const id = element("small", "", `ID · ${node.connectorId.slice(0, 8)}`); id.title = node.connectorId;
     title.append(id); name.append(icon, title);

@@ -62,7 +62,7 @@
       <details id="accountsWorkspace" class="accounts-page" data-panel="accounts" hidden>
         <summary>账号目录与节点路由</summary>
         <div class="account-main">
-        <div class="account-toolbar"><div class="account-choice"><label for="accountSelector" class="sr-only">账号</label><select id="accountSelector" aria-label="选择商店账号"></select></div><div class="account-toolbar-actions"><button id="accountScreenshotOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="accountScreenshotDialog" disabled><img src="./icon-device-desktop.svg" alt="">截图节点设置</button><button id="accountAddAndroid" type="button" aria-haspopup="dialog" aria-controls="accountAndroidDialog" disabled><img src="./icon-plus.svg" alt="">添加 Android 应用</button></div></div>
+        <div class="account-toolbar"><div class="account-choice"><label for="accountSelector" class="sr-only">账号</label><select id="accountSelector" aria-label="选择商店账号"></select></div><div class="account-toolbar-actions"><button id="accountScreenshotOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="accountScreenshotDialog" disabled><img src="./icon-camera.svg" alt="">截图节点设置</button><button id="accountAddAndroid" type="button" aria-haspopup="dialog" aria-controls="accountAndroidDialog" disabled><img src="./icon-plus.svg" alt="">添加 Android 应用</button></div></div>
         <div id="accountSyncOverview" class="account-sync-overview" hidden><div id="accountSupport" class="account-support" aria-label="各平台连接和应用列表同步状态"></div><button id="accountsReload" type="button" class="quiet"><img src="./icon-refresh.svg" alt="">刷新应用列表</button></div>
         <p id="accountsStatus" role="status" aria-live="polite"></p>
         <p id="accountMigrationIssues" class="account-metadata"></p>
@@ -190,7 +190,7 @@
   <dialog id="nodeCreateDialog" class="node-install-dialog account-dialog node-create-dialog" aria-labelledby="nodeCreateHeading" data-create-kind="store">
     <header class="install-header"><h2 id="nodeCreateHeading">添加节点</h2><button id="nodeCreateClose" type="button" class="quiet icon-button" aria-label="关闭添加节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
     <div class="install-body">
-      <fieldset class="install-kind"><legend class="sr-only">节点类型</legend><label><input type="radio" name="nodeCreationKind" value="store" checked>商店节点</label><label><input type="radio" name="nodeCreationKind" value="screenshot">截图节点</label></fieldset>
+      <fieldset class="install-kind"><legend class="sr-only">节点类型</legend><label><input type="radio" name="nodeCreationKind" value="store" checked><img src="./icon-building-store.svg" alt="">商店节点</label><label><input type="radio" name="nodeCreationKind" value="screenshot"><img src="./icon-camera.svg" alt="">截图节点</label></fieldset>
       <form id="nodeCreateForm" data-create-section="store"><label for="nodeCreateName">节点名称</label><input id="nodeCreateName" maxlength="160" placeholder="例如 商店节点" required autocomplete="off"><button id="nodeCreateSubmit" type="submit">完成</button></form>
       <form id="screenshotProvision" data-create-section="screenshot"><label for="screenshotName">节点名称</label><input id="screenshotName" maxlength="160" placeholder="例如 截图 Mac" required autocomplete="off"><button id="screenshotCreate" type="submit">完成</button></form>
       <p class="hint">创建后，在节点列表点击“安装”获取对应程序。</p><div id="nodeCreateStatus"></div>

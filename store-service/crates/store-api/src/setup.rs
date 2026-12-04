@@ -277,6 +277,14 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
             "image/svg+xml; charset=utf-8",
             include_bytes!("setup/icons/device-desktop.svg"),
         ),
+        "icon-building-store.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/building-store.svg"),
+        ),
+        "icon-camera.svg" => (
+            "image/svg+xml; charset=utf-8",
+            include_bytes!("setup/icons/camera.svg"),
+        ),
         "icon-key.svg" => (
             "image/svg+xml; charset=utf-8",
             include_bytes!("setup/icons/key.svg"),
