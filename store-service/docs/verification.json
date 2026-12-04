@@ -1,17 +1,17 @@
 {
-  "runId": "be137bcc574d4398a570cf1957210545",
-  "finishedAt": "2026-12-04T07:32:47.244701+00:00",
-  "scope": "Cache-first authenticated account/app display; remember selected account across page reload; silent background refresh without rebuilding unchanged rows; center-only main publication",
+  "runId": "57108130dd584df48636d8c7f9b4d3d7",
+  "finishedAt": "2026-12-04T11:06:26.900576+00:00",
+  "scope": "Retire all legacy public Testflying management pages/assets/API aliases while preserving the sole 8443/testflying entrance, business API/node URLs, running programs and persistent data",
   "checks": [
-    "Five account-cache and five session-activity Node tests passed",
-    "Isolated JSDOM cache restoration, stable DOM, background failure read-only guard, switch races, auth scope and logout plus existing navigation passed",
-    "Rust setup asset/private-scope and durable session tests passed; unchanged Rust hashes inherited for frontend-only revalidation",
-    "Center 0.1.11 Linux build passed; all node programs and provenance retained",
-    "160 production deployment checks passed",
-    "Management cache scope stable and absent from external node inventory",
-    "Public cache/account/app modules match verified source bytes",
-    "Pre-deployment session survives actual restart; ordinary reads do not renew; real activity still renews seven-day idle session",
-    "Synthetic verification session revoked and removed"
+    "Six focused gateway/deployment URL/public-response regression tests passed",
+    "Production config rendering preserves original business proxy/WSS/upload/Zentao bytes",
+    "35 actual gateway checks passed",
+    "Old management pages/assets/API rejected on HTTP80/private-TLS443/public-TLS8443",
+    "Public TLS new page and app bytes match deployed source",
+    "Preexisting session survives Nginx reload and seven-day activity renewal works",
+    "HTTP/HTTPS business health and WSS authentication paths remain reachable",
+    "Protected database inode/business snapshots, program/environment/private certificate hashes and center PID unchanged",
+    "Synthetic sessions revoked; no store writes or screenshot jobs"
   ],
   "componentVersions": {
     "center": "0.1.11",
@@ -203,6 +203,7 @@
     "scripts/release_catalog.py": "74f1a65ff19aebf666bfd7763da2f6e2355404dd669f2b84e1097d83a3d04b51",
     "scripts/rollout_uploads.py": "b6d6fe43686235a3673a39843a26dfdf1d91694f9b6b76e99c13223c920cf4b1",
     "scripts/test_connector_release.py": "eb806f67678691591053dbb3a7e9eea90d302caccc02e442d8ea885f9ad5aa01",
+    "scripts/test_early_backend_retirement.py": "9bb9db2f8c3053cbf91f1461a0d53055e9b9a34d1309b2b358d2a88b159cb78d",
     "scripts/test_upload_proxy.py": "6f75b4725aab42ea034dc694e45f4d95feea5bdd5afc64c0dbfb5d64998a2672",
     "scripts/test_web_gateway.py": "1a2c7479f770b4efd010969aa7899f8d5e3b000f5c0cbf6dff8ca1402c65f2cf",
     "scripts/upgrade_upload_proxy.py": "b9dd1cb222df0c7ff60b276e27421476ad685385a86defb148083c95b6327706",
@@ -215,13 +216,23 @@
     "scripts/web_gateway_config.py": "06776916530983aedc5d3a53dc7d7c2d251c269704a3ef625a6da07474eed107"
   },
   "notVerified": [
-    "Real browser visual interaction was not exercised; isolated JSDOM lifecycle/navigation and live HTTPS checks passed",
-    "No real Apple/Google writes or screenshot tasks were triggered"
+    "No program rebuild or center rollout was needed or executed; the future deployment URL selector was unit tested and new HTTPS management paths exercised live",
+    "No real Apple/Google operations or forced node reconnections were performed"
   ],
   "cleanup": {
     "runs": [
       {
-        "runId": "edd742170af34a6f841d94b494ef0f0b",
+        "runId": "6fc053be86b840e5bd2ace5d49a5818e",
+        "outcome": "Initialization error; no remote operation; recovered",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/6fc053be86b840e5bd2ace5d49a5818e",
+        "expiresAt": "2026-12-11T10:58:24.235324+00:00"
+      },
+      {
+        "runId": "b82eba28b82a4804baabe03b51f9e41c",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -229,7 +240,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "b72386d184a248a193fbe649dc807436",
+        "runId": "9c5ee007c36f4687ba1b8812fe1f94b1",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -237,7 +248,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "e711260b94e645b79ad7ea9cbe724c88",
+        "runId": "eee05f8df164479b96e7058b27894cab",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -245,7 +256,17 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "b9286a0d871d44a9aaa7e0c87ba2080b",
+        "runId": "a3bb032b0b9146d4919f7fc2392f39eb",
+        "outcome": "Verifier regression triggered automatic rollback; corrected and revalidated",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0,
+        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/a3bb032b0b9146d4919f7fc2392f39eb",
+        "expiresAt": "2026-12-11T11:03:20.395494+00:00"
+      },
+      {
+        "runId": "a643246a16524607ba2acac0c2561a6e",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -253,7 +274,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "f93398a3b1e147f1b75aed1f26cd9c0a",
+        "runId": "724bf1bb10f64c92812425717d7e2471",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -261,7 +282,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "3091a6eee366438c8758007a0a379a0d",
+        "runId": "7e906c69d8f14d3b830fc40cfd614df7",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -271,14 +292,11 @@
     ],
     "releasedBytes": null,
     "releasedBytesNote": "Supervisor confirms deletion; released bytes are not measured",
-    "retainedFormalEvidence": "Versioned build/deployment reports and protected production rollback backups; no automatic expiry",
-    "audit": "No new quarantine; five unrelated historical runs remain recorded separately",
-    "reportRunId": "da465e4e89cd4d3e908be7371a207bb8",
-    "reportRunCleanup": "See supervisor completion report",
+    "retainedFormalEvidence": "Versioned verification/publication reports and protected production configuration backups; no automatic expiry",
     "auditReceipt": {
-      "runId": "da465e4e89cd4d3e908be7371a207bb8",
+      "runId": "57108130dd584df48636d8c7f9b4d3d7",
       "exitCode": 1,
-      "result": [
+      "findings": [
         {
           "run_id": "1db3215ed081473b86a856c423cd083f",
           "status": "retaining_evidence"
@@ -292,25 +310,27 @@
           "status": "retaining_evidence"
         },
         {
+          "run_id": "57108130dd584df48636d8c7f9b4d3d7",
+          "status": "running"
+        },
+        {
           "run_id": "8bb74c58fb7f431299fce19753d8f672",
           "status": "cleaning"
         },
         {
           "run_id": "9bff00c45b9440e9b18bde4cec846364",
           "status": "retaining_evidence"
-        },
-        {
-          "run_id": "da465e4e89cd4d3e908be7371a207bb8",
-          "status": "running"
         }
       ]
     },
-    "closeoutRunId": "be137bcc574d4398a570cf1957210545"
+    "audit": "No current-task residuals or new quarantine; five pre-existing historical runs plus this active closeout are listed",
+    "reportRunId": "57108130dd584df48636d8c7f9b4d3d7",
+    "reportRunCleanup": "See supervisor completion report"
   },
   "changeClosureReview": {
-    "baseline": "851cdfb",
-    "candidate": "1d808077be383c8f57542ad826a5e840b629c1ce",
-    "scope": "Complete source diff and direct consumers: management-only HMAC cache identity, static module routing, cache whitelist/size/age/corruption boundaries, session logout/page lifecycle, cache restore/selection and async epochs, fresh-data mutation guard, normalized DOM identity, independent component version/provenance, tests/docs and live publication/data continuity",
+    "baseline": "905c87a",
+    "candidate": "342b828e402fedef54dae28da7445b384e5c3eba",
+    "scope": "Full source diff across precise Nginx route retirement, strict current-config hashes/locking, reversible single-file bind updates, rollback/data snapshots, public response regression, session/HTTPS/static routing, future deployment URL/certificate/pool and publication metadata, docs and focused tests",
     "passes": [
       "correctness",
       "regression",
@@ -319,6 +339,9 @@
     ],
     "verdict": "\u5efa\u8bae\u901a\u8fc7",
     "blockingFindings": [],
+    "resolvedFindings": [
+      "External verifier erroneously compared retired app.mjs 404 body with live source; now exact-path comparison with regression coverage"
+    ],
     "function_complete": true,
     "real_integration_followups": [],
     "execution_followups": [],
@@ -345,25 +368,29 @@
     "actualStoreAccountsUsed": false
   },
   "deployment": {
-    "runId": "3091a6eee366438c8758007a0a379a0d",
-    "sourceCommit": "1d808077be383c8f57542ad826a5e840b629c1ce",
-    "componentVersions": {
+    "runId": "7e906c69d8f14d3b830fc40cfd614df7",
+    "sourceCommit": "342b828e402fedef54dae28da7445b384e5c3eba",
+    "versionsUnchanged": {
       "center": "0.1.11",
       "store": "0.2.12",
       "screenshot": "0.2.11"
     },
-    "deploymentChecks": 160,
+    "checks": 35,
     "liveChecks": {
-      "crossRestartSessionRetained": true,
-      "plainReadsDoNotRenew": true,
-      "activityRenewsCookieAndDatabase": true,
-      "maxAgeSeconds": 604800,
-      "activityModuleServed": true,
-      "externalApiNotExposedOnWebsite": true,
-      "cacheScopeStableAndPrivate": true,
-      "cacheAssetsMatchSource": true
+      "existingSessionRetained": true,
+      "sevenDayActivityRenewalRetained": true,
+      "centerPidUnchanged": true,
+      "httpAndHttpsBusinessHealth": true,
+      "wssAuthenticationRoutesPreserved": true
     },
-    "testSessionRevoked": true
+    "testSessionRevoked": true,
+    "protectedDataPreserved": true,
+    "actualStoreWrites": 0,
+    "componentVersions": {
+      "center": "0.1.11",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    }
   },
   "sessionPersistenceTests": {
     "runId": "a35f4fe4872d446f945648fbbedd33bc",
@@ -675,13 +702,13 @@
     }
   },
   "webGateway": {
-    "runId": "c059a90b7479478b87b384a898061b40",
+    "runId": "7e906c69d8f14d3b830fc40cfd614df7",
     "webUrl": "https://47.90.163.122:8443/testflying/",
     "pathRename": true,
-    "backupDirectory": "/opt/testflying-store-api/backups/c059a90b7479478b87b384a898061b40",
-    "proxyBeforeSha256": "bfc551deee3c1becf4ca1bfcefb4a123b5dfe9e1ba079e861accd2d07da3c740",
-    "proxyAfterSha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
-    "fragmentAfterSha256": "de1e76f2f743767284e7ab4e6a1d6b442874af312ec06228dfe3f20b0b91e26c",
+    "backupDirectory": "/opt/testflying-store-api/backups/7e906c69d8f14d3b830fc40cfd614df7",
+    "proxyBeforeSha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
+    "proxyAfterSha256": "5c29e48475a6ef384f04b80c81b9cfac2db7d09033bf233e9b7110d384011b07",
+    "fragmentAfterSha256": "19262e9aa426f5c19320ec054abd28a6084d6250db10561b21a5a28decf07bf3",
     "checks": [
       "public TLS website route /",
       "public TLS website route /testflying",
@@ -692,15 +719,19 @@
       "public TLS website route /v1/connectors",
       "public TLS website route /store-api/health",
       "public TLS website route /health",
-      "new and legacy asset equality app.mjs",
-      "new and legacy asset equality style.css",
-      "new and legacy asset equality nodes.mjs",
-      "new and legacy asset equality icon-camera.svg",
-      "new and legacy asset equality icon-building-store.svg",
-      "legacy HTTP/HTTPS center preserved 80",
-      "legacy HTTP/HTTPS center preserved 443",
+      "new asset available and legacy closed app.mjs",
+      "new asset available and legacy closed style.css",
+      "new asset available and legacy closed nodes.mjs",
+      "new asset available and legacy closed icon-camera.svg",
+      "new asset available and legacy closed icon-building-store.svg",
+      "HTTP/HTTPS business health preserved 80",
+      "HTTP/HTTPS business health preserved 443",
       "legacy private TLS and Zentao root preserved",
       "anonymous management request rejected",
+      "legacy management page/assets/API closed 80",
+      "legacy management page/assets/API closed 443",
+      "legacy management page/assets/API closed 8443",
+      "external node inventory remains available",
       "authenticated management read and refresh connectors",
       "authenticated management read and refresh accounts",
       "authenticated management read and refresh forwarding",
@@ -741,16 +772,16 @@
         "account_app_removals": 0
       },
       "filesSha256": {
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/bin/store-api": "7c592ea7c397107d57f47f2a950c2b230e6eb22460dfc9b459ac267d18db3620",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
         "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
         "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
       },
-      "centerPid": "2598341",
-      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+      "centerPid": "2729568",
+      "current": "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce"
     },
     "after": {
       "databaseDevice": 66307,
@@ -787,22 +818,23 @@
         "account_app_removals": 0
       },
       "filesSha256": {
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
-        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/bin/store-api": "7c592ea7c397107d57f47f2a950c2b230e6eb22460dfc9b459ac267d18db3620",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
         "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
         "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
       },
-      "centerPid": "2598341",
-      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+      "centerPid": "2729568",
+      "current": "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce"
     },
     "centerRestarted": false,
     "databaseWritten": false,
     "nodeConfigurationChanged": false,
     "externalApiChanged": false,
-    "legacyListenersRewritten": false,
+    "legacyListenersRewritten": true,
+    "legacyManagementRemoved": true,
     "renewalOwner": "infominer-cert-renew.timer",
     "syncTimer": "testflying-web-certificate.timer",
     "externalChecks": [
@@ -810,18 +842,22 @@
       "external public certificate verified /testflying/",
       "external public certificate verified /testflying/app.mjs",
       "external public certificate verified /favicon.ico",
-      "external public certificate verified /v1/connectors"
+      "external public certificate verified /v1/connectors",
+      "external public certificate verified /connector-setup",
+      "external public certificate verified /connector-setup/",
+      "external public certificate verified /connector-setup/app.mjs",
+      "external public certificate verified /connector-setup/api/connectors"
     ],
-    "finishedAt": "2026-12-04T04:43:17.799146+00:00",
-    "sourceCommit": "6c850e9e81dfdac2a70e77a045c14fbb06c242b4",
+    "finishedAt": "2026-12-04T11:05:15.766128+00:00",
+    "sourceCommit": "342b828e402fedef54dae28da7445b384e5c3eba",
     "sourceHashes": {
-      "deploy/testflying-web.conf": "de1e76f2f743767284e7ab4e6a1d6b442874af312ec06228dfe3f20b0b91e26c",
+      "deploy/testflying-web.conf": "19262e9aa426f5c19320ec054abd28a6084d6250db10561b21a5a28decf07bf3",
       "deploy/sync-web-certificate.py": "7b27c26197db3923ab82dd59b73e8a3943640a44375f68b9aaee988a306d3848",
       "deploy/testflying-web-certificate.service": "189d52525654f17ef6fa3dd64a775d96411e373b64f386a75406127fb4d8bcba",
       "deploy/testflying-web-certificate.timer": "1fa30bbf395a4428a68ddf895815cde08296227e32fdb7d7d24add9e8a2dcaae",
-      "scripts/web_gateway_config.py": "1600e45613c1f13295dbc9ca1bc903b2fea3185496c75e7dd1109a991f0b9332",
-      "deploy/install-web-gateway.py": "e33cf91468213dd145b238fe083f1742edaaed7d1945320b67df6822093909e6",
-      "scripts/migrate_web_gateway.py": "cb28e506229ac42ebfba04057d935c591cdf340656d78a99f3afc81f011674a2"
+      "scripts/web_gateway_config.py": "06776916530983aedc5d3a53dc7d7c2d251c269704a3ef625a6da07474eed107",
+      "deploy/install-web-gateway.py": "9b72a54bb0298d0177721264bc895d06f77a7c98b5fd976bea56e3bbfc3d702b",
+      "scripts/migrate_web_gateway.py": "4dcd2e4c746bf0eaff433386cbb559029671d58e0a12144e897168c5c414543d"
     }
   },
   "previousIconDeployment": {
@@ -1547,5 +1583,511 @@
     "failedDeploymentRunId": "a3bb032b0b9146d4919f7fc2392f39eb",
     "rootCause": "External verifier incorrectly applied live app.mjs byte comparison to the retired app.mjs 404 response; corrected exact live path matching and regression-tested",
     "failedConfigurationWasAutomaticallyRolledBack": true
+  },
+  "webGatewayBeforeLegacyRemoval": {
+    "runId": "c059a90b7479478b87b384a898061b40",
+    "webUrl": "https://47.90.163.122:8443/testflying/",
+    "pathRename": true,
+    "backupDirectory": "/opt/testflying-store-api/backups/c059a90b7479478b87b384a898061b40",
+    "proxyBeforeSha256": "bfc551deee3c1becf4ca1bfcefb4a123b5dfe9e1ba079e861accd2d07da3c740",
+    "proxyAfterSha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
+    "fragmentAfterSha256": "de1e76f2f743767284e7ab4e6a1d6b442874af312ec06228dfe3f20b0b91e26c",
+    "checks": [
+      "public TLS website route /",
+      "public TLS website route /testflying",
+      "public TLS website route /testflying/",
+      "public TLS website route /connector-setup",
+      "public TLS website route /connector-setup/",
+      "public TLS website route /favicon.ico",
+      "public TLS website route /v1/connectors",
+      "public TLS website route /store-api/health",
+      "public TLS website route /health",
+      "new and legacy asset equality app.mjs",
+      "new and legacy asset equality style.css",
+      "new and legacy asset equality nodes.mjs",
+      "new and legacy asset equality icon-camera.svg",
+      "new and legacy asset equality icon-building-store.svg",
+      "legacy HTTP/HTTPS center preserved 80",
+      "legacy HTTP/HTTPS center preserved 443",
+      "legacy private TLS and Zentao root preserved",
+      "anonymous management request rejected",
+      "authenticated management read and refresh connectors",
+      "authenticated management read and refresh accounts",
+      "authenticated management read and refresh forwarding",
+      "session logout invalidates access"
+    ],
+    "before": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "integrations": 1,
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "after": {
+      "databaseDevice": 66307,
+      "databaseInode": 3435078,
+      "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
+      "dataSha256": {
+        "connectors": "706a5ec5d67d92af3f8ec596522cc927babe61131830c2993736b53e369835d2",
+        "accounts": "cdac168982754a57db0576a3a8ae08c48c0c63d7ebc112342cac43f469679cac",
+        "account_apps": "328fce5e223dac2e34d208f404571b556093f8da7a184fdf21b014713f9cabd3",
+        "account_bindings": "aa4f41513a7e52f3382033b0db41cf60659bdf18ecfbcf27373def2f3f6ad0c7",
+        "app_bindings": "49035fb6fc9e8f3f95ddfba7debd098d109ed9d3738bae32064ce86aa37583ec",
+        "screenshot_app_bindings": "72fb10769a422cdf03da4cc4af25bfa3ed8410ff4f58b6c8670377dcbc94254a",
+        "integrations": "6e3dba445355d9dbc3f6369bcde33d5e3afe54cb086503c0ec4b9db46837900c",
+        "integration_connectors": "d8bf10be532dcd546f6ac23f5829b2b040896a39161e662fc70e7bd511a94591",
+        "screenshot_settings": "9be7485f988693429ffde132774fef6e402744ef386b30f58a4ab330c45edb46",
+        "platform_forwarding": "a0b8a04217fbcdedf9fae4c037edcc48fb258732016be8ed5e4829efa3f9c149",
+        "store_account_screenshot_bindings": "b15811acafd4ad1071d6067decd2e35123469664828e3600faf57db654dd71a1",
+        "platform_screenshot_bindings": "a9fa472a18156ad801260061bde99c040a6a129d5b34514f0b580b3ebce07cf4",
+        "account_app_removals": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "counts": {
+        "connectors": 12,
+        "accounts": 12,
+        "account_apps": 20,
+        "account_bindings": 11,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "integrations": 1,
+        "integration_connectors": 1,
+        "screenshot_settings": 1,
+        "platform_forwarding": 2,
+        "store_account_screenshot_bindings": 5,
+        "platform_screenshot_bindings": 12,
+        "account_app_removals": 0
+      },
+      "filesSha256": {
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/bin/store-api": "64a050f2138a12a2cf5de4659a7321f58e00d07b248e2802f258ee537e758aa9",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/linux-amd64/store-connector": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/store-connector": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/windows-amd64/store-connector.exe": "f54f219c01253e8b40c64ebc065832f6dc510bc4026b017852863987c36fd49a",
+        "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69/releases/darwin-arm64/screenshot-connector": "adb384b288bba36fd52f49435ed21150bc3796933823eb79a50b6edb3eb861e8",
+        "/etc/bugsmith/zentao-tls/certs/server.crt": "854a5c783073e150e7b7eb49732e94994f5c98e0197991d54fb9e77739663285",
+        "/etc/bugsmith/zentao-tls/certs/server.key": "f89857cd05eb7d8a3030dc7685ccd1b96bf6710c41f848ea833253b3ab4df673"
+      },
+      "centerPid": "2598341",
+      "current": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69"
+    },
+    "centerRestarted": false,
+    "databaseWritten": false,
+    "nodeConfigurationChanged": false,
+    "externalApiChanged": false,
+    "legacyListenersRewritten": false,
+    "renewalOwner": "infominer-cert-renew.timer",
+    "syncTimer": "testflying-web-certificate.timer",
+    "externalChecks": [
+      "external public certificate verified /",
+      "external public certificate verified /testflying/",
+      "external public certificate verified /testflying/app.mjs",
+      "external public certificate verified /favicon.ico",
+      "external public certificate verified /v1/connectors"
+    ],
+    "finishedAt": "2026-12-04T04:43:17.799146+00:00",
+    "sourceCommit": "6c850e9e81dfdac2a70e77a045c14fbb06c242b4",
+    "sourceHashes": {
+      "deploy/testflying-web.conf": "de1e76f2f743767284e7ab4e6a1d6b442874af312ec06228dfe3f20b0b91e26c",
+      "deploy/sync-web-certificate.py": "7b27c26197db3923ab82dd59b73e8a3943640a44375f68b9aaee988a306d3848",
+      "deploy/testflying-web-certificate.service": "189d52525654f17ef6fa3dd64a775d96411e373b64f386a75406127fb4d8bcba",
+      "deploy/testflying-web-certificate.timer": "1fa30bbf395a4428a68ddf895815cde08296227e32fdb7d7d24add9e8a2dcaae",
+      "scripts/web_gateway_config.py": "1600e45613c1f13295dbc9ca1bc903b2fea3185496c75e7dd1109a991f0b9332",
+      "deploy/install-web-gateway.py": "e33cf91468213dd145b238fe083f1742edaaed7d1945320b67df6822093909e6",
+      "scripts/migrate_web_gateway.py": "cb28e506229ac42ebfba04057d935c591cdf340656d78a99f3afc81f011674a2"
+    }
+  },
+  "retireOldAdminDeployment": {
+    "runId": "7e906c69d8f14d3b830fc40cfd614df7",
+    "sourceCommit": "342b828e402fedef54dae28da7445b384e5c3eba",
+    "versionsUnchanged": {
+      "center": "0.1.11",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "checks": 35,
+    "liveChecks": {
+      "existingSessionRetained": true,
+      "sevenDayActivityRenewalRetained": true,
+      "centerPidUnchanged": true,
+      "httpAndHttpsBusinessHealth": true,
+      "wssAuthenticationRoutesPreserved": true
+    },
+    "testSessionRevoked": true,
+    "protectedDataPreserved": true,
+    "actualStoreWrites": 0
+  },
+  "earlyBackendPreflight": {
+    "runId": "9faa690e6c6c4087a27551d29e4daff6",
+    "readOnly": true,
+    "candidates": [
+      {
+        "id": "b774cbc962b87a68b888294c5b978ab2f2d55a5e786f695c1850b9f0e355f18b",
+        "name": "testflying-server-api-1",
+        "image": "testflying-server:latest",
+        "imageId": "sha256:576ee8b4ed01cbcfb7f8a479ae87a828e4812876d850adba8f8419dc09f8dcec",
+        "state": "running",
+        "running": true,
+        "restartPolicy": {
+          "Name": "unless-stopped",
+          "MaximumRetryCount": 0
+        },
+        "ports": {
+          "8000/tcp": [
+            {
+              "HostIp": "",
+              "HostPort": "8000"
+            }
+          ]
+        },
+        "networkMode": "testflying-server_default",
+        "networks": [
+          "testflying-server_default"
+        ],
+        "mounts": [
+          {
+            "Type": "bind",
+            "Name": null,
+            "Source": "/root/testflight-server/data",
+            "Destination": "/app/data",
+            "RW": true
+          }
+        ],
+        "compose": {
+          "com.docker.compose.project": "testflying-server",
+          "com.docker.compose.service": "api",
+          "com.docker.compose.project.config_files": "/root/testflight-server/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/root/testflight-server"
+        },
+        "recognizesFastApi": false,
+        "dependencyUrls": {
+          "TESTFLYING_DATABASE_URL": {
+            "scheme": "postgresql+psycopg",
+            "host": "postgres",
+            "port": 5432,
+            "path": "/testflying"
+          },
+          "TESTFLYING_CONNECTOR_BASE_URL_TEMPLATE": {
+            "scheme": "http",
+            "host": "connector-{account_id}",
+            "port": 8100,
+            "path": ""
+          },
+          "TESTFLYING_PUBLIC_BASE_URL": {
+            "scheme": "http",
+            "host": "47.90.163.122",
+            "port": 8000,
+            "path": ""
+          }
+        },
+        "referencedBy": []
+      },
+      {
+        "id": "b7a27b65f861b0d39a67184e1d362f6f78c84a27fea1d0c6f185d52136d1d54b",
+        "name": "testflying-server-connector-1",
+        "image": "testflying-connector:latest",
+        "imageId": "sha256:673d174abb9c5e7b78603c6abe218248a4fbbbb7b88416a669780e0047760109",
+        "state": "running",
+        "running": true,
+        "restartPolicy": {
+          "Name": "unless-stopped",
+          "MaximumRetryCount": 0
+        },
+        "ports": {
+          "8100/tcp": [
+            {
+              "HostIp": "",
+              "HostPort": "8100"
+            }
+          ]
+        },
+        "networkMode": "testflying-server_default",
+        "networks": [
+          "testflying-server_default"
+        ],
+        "mounts": [],
+        "compose": {
+          "com.docker.compose.project": "testflying-server",
+          "com.docker.compose.service": "connector",
+          "com.docker.compose.project.config_files": "/root/testflight-server/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/root/testflight-server"
+        },
+        "recognizesFastApi": false,
+        "dependencyUrls": {},
+        "referencedBy": []
+      },
+      {
+        "id": "4fbb6d6b742a5fd44bedbb2d79fa2c608c1ccd41b7340d4761b24302c8e1df07",
+        "name": "testflying-server-minio-init-1",
+        "image": "minio/mc:RELEASE.2025-04-16T18-13-26Z",
+        "imageId": "sha256:721f526e0990874970624a8b17e5ddc9344467ce40e9112e1bf1dd55ceecb0a6",
+        "state": "exited",
+        "running": false,
+        "restartPolicy": {
+          "Name": "no",
+          "MaximumRetryCount": 0
+        },
+        "ports": {},
+        "networkMode": "testflying-server_default",
+        "networks": [
+          "testflying-server_default"
+        ],
+        "mounts": [],
+        "compose": {
+          "com.docker.compose.project": "testflying-server",
+          "com.docker.compose.service": "minio-init",
+          "com.docker.compose.project.config_files": "/root/.openclaw/workspace/testflying-server/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/root/.openclaw/workspace/testflying-server"
+        },
+        "recognizesFastApi": false,
+        "dependencyUrls": {},
+        "referencedBy": []
+      },
+      {
+        "id": "00383176950f42227d7997696fa14a59c80611b441ff5b8b84a574559d8f99e4",
+        "name": "testflying-server-minio-1",
+        "image": "minio/minio:RELEASE.2025-04-22T22-12-26Z",
+        "imageId": "sha256:9d668e47f1fc60ea49af4203deee87a657eb1aa0e2761fee2c7c2d1df282c880",
+        "state": "running",
+        "running": true,
+        "restartPolicy": {
+          "Name": "unless-stopped",
+          "MaximumRetryCount": 0
+        },
+        "ports": {
+          "9000/tcp": [
+            {
+              "HostIp": "",
+              "HostPort": "9000"
+            }
+          ],
+          "9001/tcp": [
+            {
+              "HostIp": "",
+              "HostPort": "8082"
+            }
+          ]
+        },
+        "networkMode": "testflying-server_default",
+        "networks": [
+          "testflying-server_default"
+        ],
+        "mounts": [
+          {
+            "Type": "volume",
+            "Name": "testflying-server_minio-data",
+            "Source": "/var/lib/docker/volumes/testflying-server_minio-data/_data",
+            "Destination": "/data",
+            "RW": true
+          }
+        ],
+        "compose": {
+          "com.docker.compose.project": "testflying-server",
+          "com.docker.compose.service": "minio",
+          "com.docker.compose.project.config_files": "/root/.openclaw/workspace/testflying-server/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/root/.openclaw/workspace/testflying-server"
+        },
+        "recognizesFastApi": false,
+        "dependencyUrls": {},
+        "referencedBy": [
+          {
+            "container": "testflying-server-api-1",
+            "environmentKeys": [
+              "TESTFLYING_S3_ENDPOINT_URL"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "649d8387411f9e6e822e7a2b0ff1596701da22024ede1da2aebe8c86c800f72b",
+        "name": "testflying-server-postgres-1",
+        "image": "postgres:16-alpine",
+        "imageId": "sha256:e684c11a6c7c127c1b7602063cc6a13db0a12b62dfd770d83936c089751d498d",
+        "state": "running",
+        "running": true,
+        "restartPolicy": {
+          "Name": "unless-stopped",
+          "MaximumRetryCount": 0
+        },
+        "ports": {},
+        "networkMode": "testflying-server_default",
+        "networks": [
+          "testflying-server_default"
+        ],
+        "mounts": [
+          {
+            "Type": "volume",
+            "Name": "testflying-server_postgres-data",
+            "Source": "/var/lib/docker/volumes/testflying-server_postgres-data/_data",
+            "Destination": "/var/lib/postgresql/data",
+            "RW": true
+          }
+        ],
+        "compose": {
+          "com.docker.compose.project": "testflying-server",
+          "com.docker.compose.service": "postgres",
+          "com.docker.compose.project.config_files": "/root/.openclaw/workspace/testflying-server/docker-compose.yml",
+          "com.docker.compose.project.working_dir": "/root/.openclaw/workspace/testflying-server"
+        },
+        "recognizesFastApi": false,
+        "dependencyUrls": {},
+        "referencedBy": [
+          {
+            "container": "testflying-server-api-1",
+            "environmentKeys": [
+              "TESTFLYING_DATABASE_URL"
+            ]
+          }
+        ]
+      }
+    ],
+    "units": [
+      "testflying-store-api.service               enabled",
+      "testflying-web-certificate.service         static",
+      "testflying-web-certificate.timer           enabled"
+    ],
+    "oldPortHttp": [
+      {
+        "path": "/health",
+        "status": 200,
+        "contentType": "application/json"
+      },
+      {
+        "path": "/admin",
+        "status": 401,
+        "contentType": "application/json"
+      },
+      {
+        "path": "/openapi.json",
+        "status": 200,
+        "contentType": "application/json",
+        "info": {
+          "title": "testflying API",
+          "version": "0.1.0"
+        }
+      }
+    ]
+  },
+  "earlyBackendDependencies": {
+    "runId": "352245893c9f48ea96b596cdab1c2caa",
+    "readOnly": true,
+    "containers": [
+      {
+        "id": "b774cbc962b87a68b888294c5b978ab2f2d55a5e786f695c1850b9f0e355f18b",
+        "name": "testflying-server-api-1",
+        "service": "api",
+        "imageId": "sha256:576ee8b4ed01cbcfb7f8a479ae87a828e4812876d850adba8f8419dc09f8dcec",
+        "sizeRootFs": 253669602,
+        "sizeRw": 0,
+        "running": true
+      },
+      {
+        "id": "b7a27b65f861b0d39a67184e1d362f6f78c84a27fea1d0c6f185d52136d1d54b",
+        "name": "testflying-server-connector-1",
+        "service": "connector",
+        "imageId": "sha256:673d174abb9c5e7b78603c6abe218248a4fbbbb7b88416a669780e0047760109",
+        "sizeRootFs": 14219775,
+        "sizeRw": 0,
+        "running": true
+      },
+      {
+        "id": "4fbb6d6b742a5fd44bedbb2d79fa2c608c1ccd41b7340d4761b24302c8e1df07",
+        "name": "testflying-server-minio-init-1",
+        "service": "minio-init",
+        "imageId": "sha256:721f526e0990874970624a8b17e5ddc9344467ce40e9112e1bf1dd55ceecb0a6",
+        "sizeRootFs": 84201925,
+        "sizeRw": 1504,
+        "running": false
+      },
+      {
+        "id": "00383176950f42227d7997696fa14a59c80611b441ff5b8b84a574559d8f99e4",
+        "name": "testflying-server-minio-1",
+        "service": "minio",
+        "imageId": "sha256:9d668e47f1fc60ea49af4203deee87a657eb1aa0e2761fee2c7c2d1df282c880",
+        "sizeRootFs": 183001583,
+        "sizeRw": 0,
+        "running": true
+      },
+      {
+        "id": "649d8387411f9e6e822e7a2b0ff1596701da22024ede1da2aebe8c86c800f72b",
+        "name": "testflying-server-postgres-1",
+        "service": "postgres",
+        "imageId": "sha256:e684c11a6c7c127c1b7602063cc6a13db0a12b62dfd770d83936c089751d498d",
+        "sizeRootFs": 294204951,
+        "sizeRw": 63,
+        "running": true
+      }
+    ],
+    "mounts": [
+      {
+        "path": "/root/testflight-server/data",
+        "device": 66307,
+        "inode": 5539703,
+        "logicalBytes": 98304
+      },
+      {
+        "path": "/var/lib/docker/volumes/testflying-server_minio-data/_data",
+        "device": 66307,
+        "inode": 5536143,
+        "logicalBytes": 873005811
+      },
+      {
+        "path": "/var/lib/docker/volumes/testflying-server_postgres-data/_data",
+        "device": 66307,
+        "inode": 5536108,
+        "logicalBytes": 68087425
+      }
+    ],
+    "outsideReferences": [],
+    "startupReferences": [],
+    "currentCenterReferences": [],
+    "estimatedBackupBytes": 1787266592,
+    "freeBytes": 118592540672,
+    "capacityOkay": true,
+    "unrelatedContainers": 11
+  },
+  "earlyBackendTests": {
+    "runId": "a4e71a99e440410fba9bb634865479c0",
+    "identitySafetyTests": 3,
+    "gatewayRegressionTests": 6,
+    "status": "Pass",
+    "sourceSha256": "6a70b4a43d43f54046fcc90e499f057f9077ae4bcaf205fefb02823f80fae2d6"
   }
 }
