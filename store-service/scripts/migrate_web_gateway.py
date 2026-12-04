@@ -8,6 +8,7 @@ import json
 import shlex
 import ssl
 import subprocess
+import sys
 
 from managed_workspace import PROJECT, managed_root
 
@@ -23,6 +24,10 @@ def main() -> None:
     }
     payload = {key: (PROJECT / relative).read_text() for key, relative in sources.items()}
     payload['runId'] = root.name
+    if sys.argv[1:]:
+        if len(sys.argv) != 3 or sys.argv[1] != '--resume-from':
+            raise RuntimeError('Usage: migrate_web_gateway.py [--resume-from priorRunId]')
+        payload['resumeFrom'] = sys.argv[2]
     remote_code = (PROJECT / 'deploy/install-web-gateway.py').read_text()
     ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o',
            'StrictHostKeyChecking=yes', '-o', 'LogLevel=ERROR', 'testflying-prod',

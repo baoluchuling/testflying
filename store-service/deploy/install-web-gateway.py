@@ -191,8 +191,22 @@ def main():
             nginx('-s', 'reload')
         print(json.dumps({'rolledBack': True, 'backupDirectory': str(backup)}))
         return
-    assert not CFG.is_symlink() and not WEB.exists() and not CERT.exists()
-    assert not (UNITS / TIMER).exists() and not (UNITS / 'testflying-web-certificate.service').exists()
+    assert not CFG.is_symlink()
+    resume = payload.get('resumeFrom')
+    prepared = WEB.exists() or CERT.exists()
+    if prepared:
+        assert resume and len(resume) == 32 and all(c in '0123456789abcdef' for c in resume)
+        prior = backup.parent / resume
+        # Resume only the exact known pre-load failure: original config is intact,
+        # all prepared source files match, and no certificate has been installed.
+        assert CFG.read_bytes() == (prior / 'nginx.conf').read_bytes()
+        assert (prior / 'before-data.json').is_file()
+        assert not WEB.is_symlink() and WEB.is_dir() and WEB.stat().st_uid == 0
+        assert not CERT.is_symlink() and CERT.is_dir() and CERT.stat().st_uid == 0
+        assert not list(CERT.iterdir())
+    else:
+        assert not resume
+        assert not (UNITS / TIMER).exists() and not (UNITS / 'testflying-web-certificate.service').exists()
     try:
         probe = socket.socket()
         probe.bind(('0.0.0.0', 8443))
@@ -205,15 +219,20 @@ def main():
     backup.mkdir(mode=0o700)
     private(backup / 'before-data.json', json.dumps(before_data, indent=2).encode())
     PHASE = 'prepare persistent gateway configuration'
-    WEB.mkdir(mode=0o700)
-    CERT.mkdir(mode=0o700)
+    if not prepared:
+        WEB.mkdir(mode=0o700)
+        CERT.mkdir(mode=0o700)
     for key, path, mode in [
         ('fragment', WEB / 'server.conf', 0o600),
         ('sync', WEB / 'sync-certificate.py', 0o700),
         ('service', UNITS / 'testflying-web-certificate.service', 0o644),
         ('timer', UNITS / TIMER, 0o644),
     ]:
-        private(path, payload[key].encode(), mode)
+        if prepared:
+            assert not path.is_symlink() and path.stat().st_uid == 0
+            assert path.read_bytes() == payload[key].encode()
+        else:
+            private(path, payload[key].encode(), mode)
     namespace = {}
     exec(payload['renderer'], namespace)
     timer_enabled = False

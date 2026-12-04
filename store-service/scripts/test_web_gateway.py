@@ -13,7 +13,7 @@ spec.loader.exec_module(certificate_sync)
 
 class WebGatewayTests(unittest.TestCase):
     def test_old_routes_stay_byte_identical_and_repeated_render_is_noop(self):
-        original = 'events {}\nhttp {\nserver { listen 443 ssl; location /store-api/ {} location / {} }\nserver { listen 80; location /store-api/ {} }\n}\n'
+        original = 'events {}\nhttp {\n# Include this block inside nginx http {}\nserver { listen 443 ssl; location /store-api/ {} location / {} }\nserver { listen 80; location /store-api/ {} }\n}\n'
         fragment = (ROOT / 'deploy/testflying-web.conf').read_text()
         updated = add_listener(original, fragment)
         self.assertEqual(add_listener(updated, fragment), updated)

@@ -13,7 +13,7 @@ def add_listener(original, fragment):
         raise RuntimeError('Existing website configuration differs; review before replacing')
     if re.search(r'\blisten\s+[^;\n]*\b8443\b', original):
         raise RuntimeError('Port 8443 already has an Nginx listener')
-    if len(re.findall(r'\bhttp\s*\{', original)) != 1:
+    if len(re.findall(r'(?m)^[ \t]*http[ \t]*\{', original)) != 1:
         raise RuntimeError('Expected a single existing HTTP configuration')
     ending = re.search(r'\n\}[ \t]*\n?\Z', original)
     if not ending:
