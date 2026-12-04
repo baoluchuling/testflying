@@ -115,18 +115,18 @@ def verify():
     checks = []
     public = ssl.create_default_context()
     private_ca = ssl.create_default_context(cafile='/etc/bugsmith/zentao-tls/certs/ca.crt')
-    for path, expected in [('/', 302), ('/connector-setup', 308),
-                           ('/connector-setup/', 200), ('/favicon.ico', 200),
+    for path, expected in [('/', 302), ('/testflying', 308), ('/testflying/', 200),
+                           ('/connector-setup', 308), ('/connector-setup/', 302), ('/favicon.ico', 200),
                            ('/v1/connectors', 404), ('/store-api/health', 404), ('/health', 404)]:
         status, headers, body = request(8443, path, public)
         assert status == expected, 'Unexpected website route status'
-        if path in ['/', '/connector-setup']:
-            assert headers.get('location') == '/connector-setup/'
+        if path in ['/', '/testflying', '/connector-setup', '/connector-setup/']:
+            assert headers.get('location') == '/testflying/'
         if path == '/favicon.ico':
             assert headers.get('content-type', '').startswith('image/svg+xml')
         checks.append('public TLS website route ' + path)
     for asset in ['app.mjs', 'style.css', 'nodes.mjs', 'icon-camera.svg', 'icon-building-store.svg']:
-        status, headers, body = request(8443, '/connector-setup/' + asset, public)
+        status, headers, body = request(8443, '/testflying/' + asset, public)
         old_status, old_headers, old_body = request(443, '/store-api/connector-setup/' + asset, private_ca)
         assert status == old_status == 200 and body == old_body
         checks.append('new and legacy asset equality ' + asset)
@@ -138,10 +138,10 @@ def verify():
     checks.append('legacy private TLS and Zentao root preserved')
     # Admin sessions are memory-only. Do not mutate business records.
     raw, env = environment()
-    status, headers, body = request(8443, '/connector-setup/api/connectors', public, headers={'X-Testflying-Setup': '1'})
+    status, headers, body = request(8443, '/testflying/api/connectors', public, headers={'X-Testflying-Setup': '1'})
     assert status == 401
     checks.append('anonymous management request rejected')
-    status, headers, body = request(8443, '/connector-setup/api/session', public, method='POST',
+    status, headers, body = request(8443, '/testflying/api/session', public, method='POST',
                                   headers={'Authorization': 'Bearer ' + env['STORE_API_ADMIN_TOKEN'], 'X-Testflying-Setup': '1'})
     assert status == 204
     cookie = headers['set-cookie'].split(';', 1)[0]
@@ -150,13 +150,13 @@ def verify():
     try:
         for path in ['connectors', 'accounts', 'forwarding']:
             for repeat in range(2):
-                status, headers, body = request(8443, '/connector-setup/api/' + path, public, headers=auth)
+                status, headers, body = request(8443, '/testflying/api/' + path, public, headers=auth)
                 assert status == 200
                 value = json.loads(body.decode())
             checks.append('authenticated management read and refresh ' + path)
     finally:
-        assert request(8443, '/connector-setup/api/session', public, method='DELETE', headers=auth)[0] == 204
-    assert request(8443, '/connector-setup/api/connectors', public, headers=auth)[0] == 401
+        assert request(8443, '/testflying/api/session', public, method='DELETE', headers=auth)[0] == 204
+    assert request(8443, '/testflying/api/connectors', public, headers=auth)[0] == 401
     checks.append('session logout invalidates access')
     return checks
 
@@ -174,6 +174,69 @@ def replace_config(stream, content):
     os.fsync(stream.fileno())
 
 
+def write_fragment(content):
+    path = WEB / 'server.conf'
+    assert not path.is_symlink() and path.stat().st_uid == 0
+    with path.open('r+b') as stream:
+        stream.write(content)
+        stream.truncate()
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def rename_path(payload, backup):
+    global PHASE
+    PHASE = 'verify current website publication'
+    fragment_path = WEB / 'server.conf'
+    assert not CFG.is_symlink() and not WEB.is_symlink() and not fragment_path.is_symlink()
+    old_fragment = fragment_path.read_bytes()
+    assert sha(old_fragment) == payload['previousFragmentSha256']
+    new_fragment = payload['fragment'].encode()
+    before_data = data_snapshot()
+    backup.mkdir(mode=0o700)
+    private(backup / 'server.conf', old_fragment)
+    private(backup / 'before-data.json', json.dumps(before_data, indent=2).encode())
+    with CFG.open('r+b') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        original = stream.read()
+        assert sha(original) == payload['previousProxySha256']
+        private(backup / 'nginx.conf', original)
+        begin = b'# BEGIN TESTFLYING MANAGEMENT WEBSITE\n'
+        end = b'# END TESTFLYING MANAGEMENT WEBSITE\n'
+        old_block = begin + old_fragment.rstrip() + b'\n' + end
+        new_block = begin + new_fragment.rstrip() + b'\n' + end
+        assert original.count(old_block) == 1
+        updated = original.replace(old_block, new_block, 1)
+        PHASE = 'rename website path and reload'
+        try:
+            replace_config(stream, updated)
+            write_fragment(new_fragment)
+            nginx('-t')
+            nginx('-s', 'reload')
+            time.sleep(2)
+            PHASE = 'verify renamed website and legacy routes'
+            checks = verify()
+            after_data = data_snapshot()
+            assert before_data == after_data
+            assert command(['systemctl', 'is-active', TIMER]).decode().strip() == 'active'
+            report = {'runId': payload['runId'], 'webUrl': 'https://' + IP + ':8443/testflying/',
+                      'pathRename': True, 'backupDirectory': str(backup),
+                      'proxyBeforeSha256': sha(original), 'proxyAfterSha256': sha(updated),
+                      'fragmentAfterSha256': sha(new_fragment), 'checks': checks,
+                      'before': before_data, 'after': after_data, 'centerRestarted': False,
+                      'databaseWritten': False, 'nodeConfigurationChanged': False,
+                      'externalApiChanged': False, 'legacyListenersRewritten': False,
+                      'renewalOwner': 'infominer-cert-renew.timer', 'syncTimer': TIMER}
+            private(backup / 'manifest.json', json.dumps(report, indent=2).encode())
+            print(json.dumps(report))
+        except BaseException:
+            replace_config(stream, original)
+            write_fragment(old_fragment)
+            nginx('-t')
+            nginx('-s', 'reload')
+            raise
+
+
 def main():
     global PHASE
     payload = json.load(sys.stdin)
@@ -183,13 +246,20 @@ def main():
     if payload.get('action') == 'rollback':
         manifest = json.loads((backup / 'manifest.json').read_text())
         assert sha(CFG.read_bytes()) == manifest['proxyAfterSha256']
-        command(['systemctl', 'disable', '--now', TIMER])
+        if not manifest.get('pathRename'):
+            command(['systemctl', 'disable', '--now', TIMER])
         with CFG.open('r+b') as stream:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if manifest.get('pathRename'):
+                assert sha((WEB / 'server.conf').read_bytes()) == manifest['fragmentAfterSha256']
+                write_fragment((backup / 'server.conf').read_bytes())
             replace_config(stream, (backup / 'nginx.conf').read_bytes())
             nginx('-t')
             nginx('-s', 'reload')
         print(json.dumps({'rolledBack': True, 'backupDirectory': str(backup)}))
+        return
+    if payload.get('action') == 'rename-path':
+        rename_path(payload, backup)
         return
     assert not CFG.is_symlink()
     resume = payload.get('resumeFrom')
@@ -263,7 +333,7 @@ def main():
             command(['systemctl', 'start', 'testflying-web-certificate.service'])
             assert command(['systemctl', 'is-active', TIMER]).decode().strip() == 'active'
             assert command(['systemctl', 'is-enabled', 'infominer-cert-renew.timer']).decode().strip() == 'enabled'
-            report = {'runId': run_id, 'webUrl': 'https://' + IP + ':8443/connector-setup/',
+            report = {'runId': run_id, 'webUrl': 'https://' + IP + ':8443/testflying/',
                       'backupDirectory': str(backup), 'proxyBeforeSha256': sha(original),
                       'proxyAfterSha256': sha(updated), 'checks': checks,
                       'before': before_data, 'after': after_data, 'centerRestarted': False,

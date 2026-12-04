@@ -1,6 +1,6 @@
 # 管理网页公网 HTTPS 入口
 
-管理网页：`https://47.90.163.122:8443/connector-setup/`。根路径跳转到该地址；标签页图标使用 Testflying 品牌 SVG。仅代理 `/connector-setup/` 页面、资源和管理接口，其他路径（包括 `/v1/`、`/store-api/`）返回 404。
+管理网页：`https://47.90.163.122:8443/testflying/`。根路径和旧网页 `/connector-setup/` 跳转到该地址；新 `/testflying/` 前缀映射到中心内部 `/connector-setup/`。旧管理API/资源路径保留，兼容已经打开的页面。标签页图标使用 Testflying 品牌 SVG。其他路径（包括 `/v1/`、`/store-api/`）返回 404。
 
 现有 Nginx 容器继续管理端口80、443，并新增8443；不启动第二个公共代理、不迁移禅道。由于容器只挂载一个配置文件，`server.conf` 独立维护后由迁移脚本渲染追加到原配置，避免重建容器增加挂载。完整旧配置保留，原 `/store-api/` 转发、1GiB上传限制、WSS、HTTP行为和私有证书均不改。
 
@@ -23,3 +23,5 @@
 通过受管入口运行 `scripts/migrate_web_gateway.py`。先保存 `/opt/testflying-store-api/backups/{runId}/nginx.conf` 和脱敏身份/数据摘要。上线核对公网证书、重定向、静态资源、匿名拒绝、登录/刷新/登出、新入口业务路径拒绝以及旧HTTP/HTTPS和禅道。配置失败自动恢复原文件并reload；外部验证失败同样回退并停用新增定时器。
 
 服务器现有业务数据库仅以只读连接做业务记录摘要核对；验证只创建和撤销管理会话，不调用真实商店写接口、不触发截图任务。部署与清理结果追加到 `docs/verification.json`，回滚文件属于正式运维证据，不自动过期。
+
+已上线旧网页入口后，可通过受管入口运行 `scripts/migrate_web_gateway.py --rename-path`。该模式核对已发布Nginx和fragment哈希，只替换网页server块并验证旧地址跳转、新页面、管理接口及旧443/80入口；失败恢复配置及fragment，不停用既有证书定时器。不重启中心、不修改外部API或节点地址。

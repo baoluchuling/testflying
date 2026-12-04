@@ -24,7 +24,13 @@ def main() -> None:
     }
     payload = {key: (PROJECT / relative).read_text() for key, relative in sources.items()}
     payload['runId'] = root.name
-    if sys.argv[1:]:
+    rename = sys.argv[1:] == ['--rename-path']
+    if rename:
+        previous = json.loads((PROJECT / 'docs/verification.json').read_text())['webGateway']
+        payload['action'] = 'rename-path'
+        payload['previousFragmentSha256'] = previous['sourceHashes']['deploy/testflying-web.conf']
+        payload['previousProxySha256'] = previous['proxyAfterSha256']
+    elif sys.argv[1:]:
         if len(sys.argv) != 3 or sys.argv[1] != '--resume-from':
             raise RuntimeError('Usage: migrate_web_gateway.py [--resume-from priorRunId]')
         payload['resumeFrom'] = sys.argv[2]
@@ -43,8 +49,8 @@ def main() -> None:
     report = json.loads(result.stdout)
     checks = []
     try:
-        for path, expected in [('/', 302), ('/connector-setup/', 200),
-                               ('/connector-setup/app.mjs', 200), ('/favicon.ico', 200),
+        for path, expected in [('/', 302), ('/testflying/', 200),
+                               ('/testflying/app.mjs', 200), ('/favicon.ico', 200),
                                ('/v1/connectors', 404)]:
             connection = http.client.HTTPSConnection('47.90.163.122', 8443,
                                                      context=ssl.create_default_context(), timeout=20)
@@ -53,7 +59,7 @@ def main() -> None:
                 response = connection.getresponse()
                 body = response.read(1024 * 1024)
                 assert response.status == expected, 'Unexpected public route status'
-                if path == '/connector-setup/':
+                if path == '/testflying/':
                     assert body == (PROJECT / 'crates/store-api/src/setup/index.html').read_bytes()
                 if path.endswith('app.mjs'):
                     assert body == (PROJECT / 'crates/store-api/src/setup/app.mjs').read_bytes()
@@ -73,6 +79,8 @@ def main() -> None:
     report['sourceHashes'] = {relative: hashlib.sha256((PROJECT / relative).read_bytes()).hexdigest() for relative in source_paths}
     record = PROJECT / 'docs/verification.json'
     state = json.loads(record.read_text())
+    if rename:
+        state['webGatewayBeforePathRename'] = state['webGateway']
     state['webGateway'] = report
     record.write_text(json.dumps(state, indent=2) + '\n')
     print(json.dumps({'runId': root.name, 'webUrl': report['webUrl'],
