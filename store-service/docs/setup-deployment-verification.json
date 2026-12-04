@@ -1129,15 +1129,16 @@
     "actualStoreWrites": 0
   },
   "webGatewayPublication": {
-    "runId": "7e906c69d8f14d3b830fc40cfd614df7",
+    "runId": "16899fb128ba4bca941e477726a61324",
     "webUrl": "https://47.90.163.122:8443/testflying/",
-    "proxyBeforeSha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
-    "proxyAfterSha256": "5c29e48475a6ef384f04b80c81b9cfac2db7d09033bf233e9b7110d384011b07",
+    "proxyBeforeSha256": "5c29e48475a6ef384f04b80c81b9cfac2db7d09033bf233e9b7110d384011b07",
+    "proxyAfterSha256": "e1235266696bf3273f89f9134a747081655ff71b930e053b3aea1f320c33585e",
     "syncTimer": "testflying-web-certificate.timer",
     "renewalOwner": "infominer-cert-renew.timer",
-    "sourceCommit": "342b828e402fedef54dae28da7445b384e5c3eba",
-    "backupDirectory": "/opt/testflying-store-api/backups/7e906c69d8f14d3b830fc40cfd614df7",
-    "legacyManagementRemoved": true
+    "sourceCommit": "cf3412d5d3bb280d8bb5053f4e035c4eee2ca6c0",
+    "backupDirectory": "/opt/testflying-store-api/backups/16899fb128ba4bca941e477726a61324",
+    "legacyManagementRemoved": true,
+    "httpToHttpsRedirect": true
   },
   "earlyBackendRetirement": {
     "runId": "e8fae98d4576425b8fd00a87a153a682",
