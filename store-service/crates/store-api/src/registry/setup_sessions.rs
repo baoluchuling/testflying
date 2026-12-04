@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use store_protocol::StoreError;
 use uuid::Uuid;
 
-pub(crate) const LIFETIME_SECONDS: i64 = 8 * 60 * 60;
+pub(crate) const LIFETIME_SECONDS: i64 = 7 * 24 * 60 * 60;
 
 pub(super) fn create_schema(db: &Connection) -> Result<()> {
     db.execute_batch(
@@ -102,11 +102,75 @@ impl Registry {
             .map_err(database_error)?;
         Ok(())
     }
+
+    pub(crate) fn renew_setup_session(&self, id: Uuid, admin: &str) -> Result<bool> {
+        self.renew_setup_session_at(id, admin, now()?)
+    }
+
+    fn renew_setup_session_at(&self, id: Uuid, admin: &str, now: i64) -> Result<bool> {
+        let hash = self.setup_digest(b"setup-cookie\0", id.as_bytes());
+        let scope = self.setup_digest(b"setup-admin\0", admin.as_bytes());
+        // One conditional write: logout/expiry/Token changes cannot be revived.
+        self.db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE setup_sessions SET expires_at=?1
+                 WHERE id_hash=?2 AND admin_hash=?3 AND expires_at>?4",
+                params![now + LIFETIME_SECONDS, hash, scope, now],
+            )
+            .map(|changed| changed == 1)
+            .map_err(database_error)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_do_not_renew_and_activity_only_extends_live_matching_sessions() {
+        let registry = Registry::open(":memory:", "test-signing-key-01234567890123456789").unwrap();
+        let id = registry
+            .create_setup_session("administrator-test", None)
+            .unwrap();
+        let hash = registry.setup_digest(b"setup-cookie\0", id.as_bytes());
+        let expiry = || {
+            registry
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT expires_at FROM setup_sessions WHERE id_hash=?1",
+                    [&hash],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        let initial = expiry();
+        assert!(initial >= now().unwrap() + 604799);
+        assert!(registry
+            .valid_setup_session(id, "administrator-test")
+            .unwrap());
+        assert_eq!(expiry(), initial);
+        assert!(!registry
+            .renew_setup_session_at(id, "wrong-admin", initial - 1)
+            .unwrap());
+        assert_eq!(expiry(), initial);
+        assert!(registry
+            .renew_setup_session_at(id, "administrator-test", initial - 1)
+            .unwrap());
+        let extended = initial - 1 + 604800;
+        assert_eq!(expiry(), extended);
+        assert!(!registry
+            .renew_setup_session_at(id, "administrator-test", extended)
+            .unwrap());
+        assert_eq!(expiry(), extended);
+        registry.revoke_setup_session(id).unwrap();
+        assert!(!registry
+            .renew_setup_session_at(id, "administrator-test", initial)
+            .unwrap());
+    }
 
     #[test]
     fn setup_sessions_are_bounded_hashed_and_rotate_without_locking_out_login() {

@@ -65,9 +65,22 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
     assert_eq!(login.headers()["cache-control"], "no-store");
     let set_cookie = login.headers()["set-cookie"].to_str().unwrap();
     assert!(set_cookie.contains("; Secure; HttpOnly; SameSite=Strict"));
-    assert!(set_cookie.ends_with("; Max-Age=28800"));
+    assert!(set_cookie.ends_with("; Max-Age=604800"));
     assert!(!set_cookie.contains(admin));
     let cookie = set_cookie.split(';').next().unwrap();
+    let renew = "/connector-setup/api/session/activity";
+    let db = rusqlite::Connection::open(&database).unwrap();
+    // Simulate an existing still-live 8-hour session approaching expiry.
+    db.execute(
+        "UPDATE setup_sessions SET expires_at=strftime('%s','now')+60",
+        [],
+    )
+    .unwrap();
+    let short_expiry: i64 = db
+        .query_row("SELECT expires_at FROM setup_sessions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
     for (route, scheme, marker, expected) in [
         (list, "https", true, 200),
         (list, "http", true, 403),
@@ -84,6 +97,35 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
             expected
         );
     }
+    assert_eq!(
+        db.query_row("SELECT expires_at FROM setup_sessions", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        short_expiry
+    );
+    for (scheme, marker, expected) in [("http", true, 403), ("https", false, 401)] {
+        assert_eq!(
+            send("POST", renew, scheme, "", cookie, marker)
+                .await
+                .unwrap()
+                .status(),
+            expected
+        );
+    }
+    let refreshed = send("POST", renew, "https", "", cookie, true)
+        .await
+        .unwrap();
+    assert_eq!(refreshed.status(), 204);
+    assert!(refreshed.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .ends_with("; Max-Age=604800"));
+    let extended: i64 = db
+        .query_row("SELECT expires_at FROM setup_sessions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(extended >= short_expiry + 604739);
     assert_eq!(
         send("DELETE", session, "https", "", cookie, false)
             .await
@@ -120,6 +162,19 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
         .unwrap()
         .execute("UPDATE setup_sessions SET expires_at=0", [])
         .unwrap();
+    let expired_renewal = send("POST", renew, "https", "", cookie, true)
+        .await
+        .unwrap();
+    assert_eq!(expired_renewal.status(), 401);
+    assert!(!expired_renewal.headers().contains_key("set-cookie"));
+    assert_eq!(
+        db.query_row("SELECT MAX(expires_at) FROM setup_sessions", [], |row| row
+            .get::<_, i64>(
+            0
+        ))
+        .unwrap(),
+        0
+    );
     assert_eq!(
         send("GET", list, "https", "", cookie, true)
             .await
@@ -197,6 +252,20 @@ async fn setup_session_survives_reopening_center_and_revocation_survives_restart
     drop(app);
     let app = open(admin);
     let list = "/connector-setup/api/connectors";
+    let activity = app
+        .clone()
+        .oneshot(request(
+            "POST",
+            "/connector-setup/api/session/activity",
+            &cookie,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(activity.status(), 204);
+    assert!(activity.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .ends_with("; Max-Age=604800"));
     assert_eq!(
         app.clone()
             .oneshot(request("GET", list, &cookie))
@@ -216,6 +285,19 @@ async fn setup_session_survives_reopening_center_and_revocation_survives_restart
     );
     drop(app);
     let changed = open("changed-administrator-0123456789");
+    assert_eq!(
+        changed
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/connector-setup/api/session/activity",
+                &cookie
+            ))
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
     assert_eq!(
         changed
             .oneshot(request("GET", list, &cookie))
@@ -384,6 +466,7 @@ async fn setup_api_requires_https_and_administrator_before_accessing_nodes() {
 async fn setup_assets_have_explicit_types_and_cannot_read_arbitrary_files() {
     for (file, kind) in [
         ("app.mjs", "text/javascript"),
+        ("session-activity.mjs", "text/javascript"),
         ("workspace.mjs", "text/javascript"),
         ("nodes.mjs", "text/javascript"),
         ("font-inter.woff2", "font/woff2"),

@@ -9,11 +9,13 @@ import { bindStoreUpgrades } from "./store-upgrades.mjs";
 import { nodeLabel, nodeDetails } from "./versions.mjs";
 import { bindWorkspace } from "./workspace.mjs";
 import { bindNodeOverview } from "./nodes.mjs";
+import { createSessionActivity } from "./session-activity.mjs";
 
 const $ = (id) => document.getElementById(id);
 const api = new URL("api/", window.location.href);
 const setupPath = "connectors";
 let session;
+const sessionActivity = createSessionActivity(active => request(active, "session/activity", { method: "POST" }));
 let nodes = [];
 let automaticKeyId = "";
 let creatingNode = false, screenshotDownloading = false, selectedInstallId = "";
@@ -307,6 +309,7 @@ async function fileBytes(id, label) {
 }
 
 function resetSession() {
+  sessionActivity.stop();
   creatingNode = false; screenshotDownloading = false; selectedInstallId = "";
   workspace.reset();
   nodeOverview.reset();
@@ -389,6 +392,7 @@ async function restoreSession(token = "") {
     workspace.unlock();
     workspace.clearToast();
     $("status").hidden = true;
+    sessionActivity.start(active, { renewed: signingIn });
   } catch (error) {
     if (!active.signal.aborted) {
       resetSession();
@@ -413,6 +417,11 @@ async function lock() {
 // Local loopback is a secure context in Chrome, but credential entry still requires TLS.
 const securePage = window.isSecureContext && window.location.protocol === "https:";
 if (securePage) {
+  for (const type of ["pointerdown", "keydown", "wheel", "touchstart"]) {
+    document.addEventListener(type, event => sessionActivity.interaction(event), { passive: true });
+  }
+  document.addEventListener("visibilitychange", event => sessionActivity.visible(event));
+  window.addEventListener("focus", event => sessionActivity.visible(event));
   $("adminUnlock").addEventListener("submit", (event) => {
     event.preventDefault();
     const token = $("adminCredential").value.trim();

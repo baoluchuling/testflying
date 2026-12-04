@@ -35,11 +35,31 @@ fn session_response(value: &str, expires: &str) -> Response {
     (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
 }
 
+fn renewed_cookie(id: Uuid) -> Response {
+    session_response(
+        &id.to_string(),
+        &format!(
+            "; Max-Age={}",
+            super::registry::setup_sessions::LIFETIME_SECONDS
+        ),
+    )
+}
+
 async fn login(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
     let id = state
         .registry
         .create_setup_session(&state.admin_token, session_id(&headers))?;
-    Ok(session_response(&id.to_string(), "; Max-Age=28800"))
+    Ok(renewed_cookie(id))
+}
+
+async fn activity(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
+    let Some(id) = session_id(&headers) else {
+        return Err(StoreError::new(401, "unauthorized", "Administrator session required").into());
+    };
+    if !session_request(&headers) || !state.registry.renew_setup_session(id, &state.admin_token)? {
+        return Err(StoreError::new(401, "unauthorized", "Administrator session expired").into());
+    }
+    Ok(renewed_cookie(id))
 }
 
 async fn logout(State(state): State<Arc<ApiState>>, headers: HeaderMap) -> Result<Response> {
@@ -95,6 +115,7 @@ async fn authorize_setup(
 
 pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>> {
     let setup_api = Router::new()
+        .route("/connector-setup/api/session/activity", post(activity))
         .merge(super::store_upgrades::management_routes(
             "/connector-setup/api/store-node-upgrades",
         ))
@@ -232,6 +253,10 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
         "app.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("setup/app.mjs"),
+        ),
+        "session-activity.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("setup/session-activity.mjs"),
         ),
         "workspace.mjs" => (
             "text/javascript; charset=utf-8",
