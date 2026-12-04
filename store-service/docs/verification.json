@@ -1,18 +1,20 @@
 {
-  "runId": "ff04bbd674ec43e688cf18a79fe52093",
-  "finishedAt": "2026-12-04T06:49:16.812722+00:00",
-  "scope": "Seven-day idle administrator sessions; real user activity renews Cookie and database, background reads do not; submitted main and center-only production rollout",
+  "runId": "be137bcc574d4398a570cf1957210545",
+  "finishedAt": "2026-12-04T07:32:47.244701+00:00",
+  "scope": "Cache-first authenticated account/app display; remember selected account across page reload; silent background refresh without rebuilding unchanged rows; center-only main publication",
   "checks": [
-    "Node syntax and five activity-controller tests passed",
-    "Rust setup and durable session tests passed",
-    "Center 0.1.10 Linux build passed; node programs retained",
+    "Five account-cache and five session-activity Node tests passed",
+    "Isolated JSDOM cache restoration, stable DOM, background failure read-only guard, switch races, auth scope and logout plus existing navigation passed",
+    "Rust setup asset/private-scope and durable session tests passed; unchanged Rust hashes inherited for frontend-only revalidation",
+    "Center 0.1.11 Linux build passed; all node programs and provenance retained",
     "160 production deployment checks passed",
-    "Pre-deployment session survives real center restart",
-    "Ordinary reads do not renew; activity refreshes Cookie and stored expiry to seven days",
-    "Test session revoked and removed after verification"
+    "Management cache scope stable and absent from external node inventory",
+    "Public cache/account/app modules match verified source bytes",
+    "Pre-deployment session survives actual restart; ordinary reads do not renew; real activity still renews seven-day idle session",
+    "Synthetic verification session revoked and removed"
   ],
   "componentVersions": {
-    "center": "0.1.10",
+    "center": "0.1.11",
     "store": "0.2.12",
     "screenshot": "0.2.11"
   },
@@ -213,12 +215,13 @@
     "scripts/web_gateway_config.py": "1600e45613c1f13295dbc9ca1bc903b2fea3185496c75e7dd1109a991f0b9332"
   },
   "notVerified": [
-    "Real browser interaction was not exercised; isolated activity-controller tests and live HTTPS/session checks passed"
+    "Real browser visual interaction was not exercised; isolated JSDOM lifecycle/navigation and live HTTPS checks passed",
+    "No real Apple/Google writes or screenshot tasks were triggered"
   ],
   "cleanup": {
     "runs": [
       {
-        "runId": "519dac408c704a01883d7f0b192d393a",
+        "runId": "edd742170af34a6f841d94b494ef0f0b",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -226,7 +229,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "10f404b33f444cacb8e4b958dcc43c42",
+        "runId": "b72386d184a248a193fbe649dc807436",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -234,17 +237,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "d99e4952f46a420a88446cd62e6aa5e3",
-        "outcome": "Interrupted for repeated CDN timeouts; recovered without source/version changes",
-        "cleanup": "deleted",
-        "releasedBytes": null,
-        "remainingOwnedProcesses": 0,
-        "remainingOwnedExternalResources": 0,
-        "retainedEvidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/d99e4952f46a420a88446cd62e6aa5e3",
-        "expiresAt": "2026-12-11T06:37:06.804930+00:00"
-      },
-      {
-        "runId": "be5aba31072b4a87895810cc50663e0f",
+        "runId": "e711260b94e645b79ad7ea9cbe724c88",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -252,7 +245,7 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "970627a989d7490cac4cd3da5575af66",
+        "runId": "b9286a0d871d44a9aaa7e0c87ba2080b",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -260,7 +253,15 @@
         "remainingOwnedExternalResources": 0
       },
       {
-        "runId": "8b02decceb3b42cab64e20f91f4d4e78",
+        "runId": "f93398a3b1e147f1b75aed1f26cd9c0a",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "remainingOwnedProcesses": 0,
+        "remainingOwnedExternalResources": 0
+      },
+      {
+        "runId": "3091a6eee366438c8758007a0a379a0d",
         "outcome": "Pass",
         "cleanup": "deleted",
         "releasedBytes": null,
@@ -271,14 +272,45 @@
     "releasedBytes": null,
     "releasedBytesNote": "Supervisor confirms deletion; released bytes are not measured",
     "retainedFormalEvidence": "Versioned build/deployment reports and protected production rollback backups; no automatic expiry",
-    "audit": "No new quarantine; artifact-audit still reports five pre-existing historical runs",
-    "reportRunId": "ff04bbd674ec43e688cf18a79fe52093",
-    "reportRunCleanup": "See supervisor completion report"
+    "audit": "No new quarantine; five unrelated historical runs remain recorded separately",
+    "reportRunId": "da465e4e89cd4d3e908be7371a207bb8",
+    "reportRunCleanup": "See supervisor completion report",
+    "auditReceipt": {
+      "runId": "da465e4e89cd4d3e908be7371a207bb8",
+      "exitCode": 1,
+      "result": [
+        {
+          "run_id": "1db3215ed081473b86a856c423cd083f",
+          "status": "retaining_evidence"
+        },
+        {
+          "run_id": "40e1db9ff2e54677b5ee4bff65412593",
+          "status": "retaining_evidence"
+        },
+        {
+          "run_id": "54f2240fc93741beaf04b5844736f2f6",
+          "status": "retaining_evidence"
+        },
+        {
+          "run_id": "8bb74c58fb7f431299fce19753d8f672",
+          "status": "cleaning"
+        },
+        {
+          "run_id": "9bff00c45b9440e9b18bde4cec846364",
+          "status": "retaining_evidence"
+        },
+        {
+          "run_id": "da465e4e89cd4d3e908be7371a207bb8",
+          "status": "running"
+        }
+      ]
+    },
+    "closeoutRunId": "be137bcc574d4398a570cf1957210545"
   },
   "changeClosureReview": {
-    "baseline": "fd93dc4",
-    "candidate": "2c24d82750fac0edce069eb825caaf60ff8ff1b5",
-    "scope": "Complete source diff, session persistence and atomic renewal, authentication/expiry/logout/Token compatibility, asset allowlist and frontend event lifecycle, unit/integration tests, docs, independent version/provenance and live legacy-cookie migration",
+    "baseline": "851cdfb",
+    "candidate": "1d808077be383c8f57542ad826a5e840b629c1ce",
+    "scope": "Complete source diff and direct consumers: management-only HMAC cache identity, static module routing, cache whitelist/size/age/corruption boundaries, session logout/page lifecycle, cache restore/selection and async epochs, fresh-data mutation guard, normalized DOM identity, independent component version/provenance, tests/docs and live publication/data continuity",
     "passes": [
       "correctness",
       "regression",
@@ -293,8 +325,8 @@
     "delivery_ready": true
   },
   "productionBackup": {
-    "runId": "10f404b33f444cacb8e4b958dcc43c42",
-    "backupDirectory": "/opt/testflying-store-api/backups/10f404b33f444cacb8e4b958dcc43c42",
+    "runId": "b9286a0d871d44a9aaa7e0c87ba2080b",
+    "backupDirectory": "/opt/testflying-store-api/backups/b9286a0d871d44a9aaa7e0c87ba2080b",
     "databasePath": "/var/lib/testflying-store-api/registry.sqlite3",
     "databaseDevice": 66307,
     "databaseInode": 3435078,
@@ -309,14 +341,14 @@
     },
     "environmentSha256": "421f967d8183c453f4c0c7081054f3e9f07aeb3e2c147a741a6fb6ba11ca2b2e",
     "proxySha256": "eb95a74e5d3dbfbc6d0df0cdbcfeb85fba2f92d55b760906b964967225aa2ec9",
-    "currentBefore": "/opt/testflying-store-api/versions/33f394410f9e6790ce9e92044cf31f5065777f69",
+    "currentBefore": "/opt/testflying-store-api/versions/2c24d82750fac0edce069eb825caaf60ff8ff1b5",
     "actualStoreAccountsUsed": false
   },
   "deployment": {
-    "runId": "8b02decceb3b42cab64e20f91f4d4e78",
-    "sourceCommit": "2c24d82750fac0edce069eb825caaf60ff8ff1b5",
+    "runId": "3091a6eee366438c8758007a0a379a0d",
+    "sourceCommit": "1d808077be383c8f57542ad826a5e840b629c1ce",
     "componentVersions": {
-      "center": "0.1.10",
+      "center": "0.1.11",
       "store": "0.2.12",
       "screenshot": "0.2.11"
     },
@@ -327,7 +359,9 @@
       "activityRenewsCookieAndDatabase": true,
       "maxAgeSeconds": 604800,
       "activityModuleServed": true,
-      "externalApiNotExposedOnWebsite": true
+      "externalApiNotExposedOnWebsite": true,
+      "cacheScopeStableAndPrivate": true,
+      "cacheAssetsMatchSource": true
     },
     "testSessionRevoked": true
   },
@@ -1362,5 +1396,49 @@
     "inheritedRustRunId": "edd742170af34a6f841d94b494ef0f0b",
     "inheritanceReason": "Rust and endpoint/asset routing source unchanged; frontend read-only failure guard retested with JSDOM",
     "verifierSha256": "f60973a01e11b5d17088a8d8faf93d65086419e11a3619afc44060fa65f301fe"
+  },
+  "accountCacheBuild": {
+    "retryRunId": "f93398a3b1e147f1b75aed1f26cd9c0a",
+    "verifiedWheels": [
+      {
+        "package": "cargo-zigbuild",
+        "version": "0.20.1",
+        "filename": "cargo_zigbuild-0.20.1-py3-none-macosx_10_9_x86_64.macosx_11_0_arm64.macosx_10_9_universal2.whl",
+        "bytes": 2792780,
+        "sha256": "9bb0413d7f8f32373b881c46835a4c888c29e3078282379cbe9a1d50fc25c5cc",
+        "authority": "https://pypi.org/pypi/cargo-zigbuild/0.20.1/json",
+        "transportHost": "mirrors.aliyun.com"
+      },
+      {
+        "package": "ziglang",
+        "version": "0.14.1",
+        "filename": "ziglang-0.14.1-py3-none-macosx_12_0_arm64.whl",
+        "bytes": 82418439,
+        "sha256": "eae7d46746b8e80a4d1a8369b09f7a6aace973ee39207b1b63cfb6bb086e84dc",
+        "authority": "https://pypi.org/pypi/ziglang/0.14.1/json",
+        "transportHost": "mirrors.tuna.tsinghua.edu.cn"
+      }
+    ]
+  },
+  "accountCacheDeployment": {
+    "runId": "3091a6eee366438c8758007a0a379a0d",
+    "sourceCommit": "1d808077be383c8f57542ad826a5e840b629c1ce",
+    "componentVersions": {
+      "center": "0.1.11",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "deploymentChecks": 160,
+    "liveChecks": {
+      "crossRestartSessionRetained": true,
+      "plainReadsDoNotRenew": true,
+      "activityRenewsCookieAndDatabase": true,
+      "maxAgeSeconds": 604800,
+      "activityModuleServed": true,
+      "externalApiNotExposedOnWebsite": true,
+      "cacheScopeStableAndPrivate": true,
+      "cacheAssetsMatchSource": true
+    },
+    "testSessionRevoked": true
   }
 }
