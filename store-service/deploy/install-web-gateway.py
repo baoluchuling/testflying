@@ -106,7 +106,7 @@ def request(port, path, context=None, method='GET', headers=None):
         connection.request(method, path, headers=dict({'Host': IP + ':' + str(port)}, **(headers or {})))
         response = connection.getresponse()
         body = response.read(1024 * 1024)
-        return response.status, dict(response.getheaders()), body
+        return response.status, {name.lower(): value for name, value in response.getheaders()}, body
     finally:
         connection.close()
 
@@ -121,9 +121,9 @@ def verify():
         status, headers, body = request(8443, path, public)
         assert status == expected, 'Unexpected website route status'
         if path in ['/', '/connector-setup']:
-            assert headers.get('Location') == '/connector-setup/'
+            assert headers.get('location') == '/connector-setup/'
         if path == '/favicon.ico':
-            assert headers.get('Content-Type', '').startswith('image/svg+xml')
+            assert headers.get('content-type', '').startswith('image/svg+xml')
         checks.append('public TLS website route ' + path)
     for asset in ['app.mjs', 'style.css', 'nodes.mjs', 'icon-camera.svg', 'icon-building-store.svg']:
         status, headers, body = request(8443, '/connector-setup/' + asset, public)
@@ -144,8 +144,8 @@ def verify():
     status, headers, body = request(8443, '/connector-setup/api/session', public, method='POST',
                                   headers={'Authorization': 'Bearer ' + env['STORE_API_ADMIN_TOKEN'], 'X-Testflying-Setup': '1'})
     assert status == 204
-    cookie = headers['Set-Cookie'].split(';', 1)[0]
-    assert 'Secure' in headers['Set-Cookie'] and 'HttpOnly' in headers['Set-Cookie']
+    cookie = headers['set-cookie'].split(';', 1)[0]
+    assert 'Secure' in headers['set-cookie'] and 'HttpOnly' in headers['set-cookie']
     auth = {'Cookie': cookie, 'X-Testflying-Setup': '1'}
     try:
         for path in ['connectors', 'accounts', 'forwarding']:
