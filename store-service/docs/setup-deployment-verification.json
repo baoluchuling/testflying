@@ -1138,5 +1138,37 @@
     "sourceCommit": "342b828e402fedef54dae28da7445b384e5c3eba",
     "backupDirectory": "/opt/testflying-store-api/backups/7e906c69d8f14d3b830fc40cfd614df7",
     "legacyManagementRemoved": true
+  },
+  "earlyBackendRetirement": {
+    "runId": "e8fae98d4576425b8fd00a87a153a682",
+    "sourceCommit": "b9134f826a3248e2bc14e13515312d1ba1146d67",
+    "backupDirectory": "/opt/testflying-store-api/backups/e8fae98d4576425b8fd00a87a153a682/legacy-backend",
+    "removedContainers": [
+      "testflying-server-api-1",
+      "testflying-server-connector-1",
+      "testflying-server-minio-init-1",
+      "testflying-server-minio-1",
+      "testflying-server-postgres-1"
+    ],
+    "storageRetained": [
+      "/root/testflight-server/data",
+      "/var/lib/docker/volumes/testflying-server_minio-data/_data",
+      "/var/lib/docker/volumes/testflying-server_postgres-data/_data"
+    ],
+    "oldPortsClosed": [
+      8000,
+      8100,
+      9000,
+      8082
+    ],
+    "currentCenterPreserved": true,
+    "unrelatedContainersPreserved": true,
+    "publicWebsiteVerified": true,
+    "programVersionsUnchanged": {
+      "center": "0.1.11",
+      "store": "0.2.12",
+      "screenshot": "0.2.11"
+    },
+    "archiveBytes": 1746898944
   }
 }
