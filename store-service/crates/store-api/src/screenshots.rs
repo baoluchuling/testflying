@@ -258,13 +258,15 @@ pub(super) async fn screenshot_installer(
     if !executable.starts_with(ARM64_MACHO_HEADER) {
         return Err(release_unavailable().into());
     }
-    let bytes = installer_archive(&state.release_root, &config, &executable).map_err(|_| {
-        StoreError::new(
-            500,
-            "installer_error",
-            "Cannot package Screenshot Connector",
-        )
-    })?;
+    let trust = super::store_upgrades::trust(&state, &node, "darwin-arm64")?;
+    let bytes =
+        installer_archive(&state.release_root, &config, &executable, &trust).map_err(|_| {
+            StoreError::new(
+                500,
+                "installer_error",
+                "Cannot package Screenshot Connector",
+            )
+        })?;
     let headers = [
         (header::CONTENT_TYPE, "application/zip"),
         (
@@ -288,6 +290,7 @@ fn installer_archive(
     root: &std::path::Path,
     config: &[u8],
     executable: &[u8],
+    trust: &[u8],
 ) -> zip::result::ZipResult<Vec<u8>> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let install = crate::installer_assets::read(root, ConnectorKind::Screenshot, "install.sh")
@@ -296,8 +299,9 @@ fn installer_archive(
         .map_err(std::io::Error::other)?;
     let readme = crate::installer_assets::read(root, ConnectorKind::Screenshot, "README.md")
         .map_err(std::io::Error::other)?;
-    let files: [(&str, &[u8], u32); 6] = [
+    let files: [(&str, &[u8], u32); 7] = [
         ("connector.json", config, 0o600),
+        ("update-trust.json", trust, 0o600),
         ("screenshot-connector", executable, 0o700),
         ("install.sh", &install, 0o700),
         ("run.sh", &run, 0o700),

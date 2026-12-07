@@ -31,6 +31,7 @@ struct Connection {
     screenshot_wake: watch::Sender<()>,
     store_upgrade: watch::Sender<Option<store_update::SignedCommand>>,
     upgrade_capability: Option<crate::store_upgrades::UpgradeCapability>,
+    upgrade_kind: crate::ConnectorKind,
     pending: Pending,
 }
 
@@ -139,14 +140,16 @@ impl Transport {
     pub fn connected(&self, id: &str) -> bool {
         self.connections.lock().unwrap().contains_key(id)
     }
-    pub(crate) fn store_upgrade_capability(
+    pub(crate) fn node_upgrade_capability(
         &self,
         id: &str,
+        kind: crate::ConnectorKind,
     ) -> Option<crate::store_upgrades::UpgradeCapability> {
         self.connections
             .lock()
             .unwrap()
             .get(id)
+            .filter(|c| c.upgrade_kind == kind)
             .and_then(|c| c.upgrade_capability.clone())
     }
     pub fn pending_count(&self, id: &str) -> usize {
@@ -157,12 +160,18 @@ impl Transport {
             .map(|c| c.pending.lock().unwrap().len())
             .unwrap_or(usize::MAX)
     }
-    pub(crate) fn send_store_upgrade(&self, id: &str, command: store_update::SignedCommand) {
+    pub(crate) fn send_node_upgrade(
+        &self,
+        id: &str,
+        command: store_update::SignedCommand,
+        kind: crate::ConnectorKind,
+    ) {
         if let Some(connection) = self.connections.lock().unwrap().get(id) {
-            if connection
-                .upgrade_capability
-                .as_ref()
-                .is_some_and(|c| c.valid() && c.installed && c.target == command.request.target)
+            if connection.upgrade_kind == kind
+                && connection
+                    .upgrade_capability
+                    .as_ref()
+                    .is_some_and(|c| c.valid() && c.installed && c.target == command.request.target)
             {
                 connection.store_upgrade.send_if_modified(|previous| {
                     if previous.as_ref() == Some(&command) {
@@ -181,6 +190,15 @@ impl Transport {
         id: &str,
         capability: Option<crate::store_upgrades::UpgradeCapability>,
     ) -> watch::Receiver<Option<store_update::SignedCommand>> {
+        self.fixture_upgrade_connection_kind(id, capability, crate::ConnectorKind::Store)
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture_upgrade_connection_kind(
+        &self,
+        id: &str,
+        capability: Option<crate::store_upgrades::UpgradeCapability>,
+        kind: crate::ConnectorKind,
+    ) -> watch::Receiver<Option<store_update::SignedCommand>> {
         let (store_upgrade, receiver) = watch::channel(None);
         self.connections.lock().unwrap().insert(
             id.into(),
@@ -196,6 +214,7 @@ impl Transport {
                 screenshot_wake: watch::channel(()).0,
                 store_upgrade,
                 upgrade_capability: capability,
+                upgrade_kind: kind,
                 pending: Arc::default(),
             },
         );
@@ -702,6 +721,11 @@ impl Transport {
             catalog_registry,
             upgrade_state,
         } = context;
+        let upgrade_kind = if screenshot_registry.is_some() {
+            crate::ConnectorKind::Screenshot
+        } else {
+            crate::ConnectorKind::Store
+        };
         let authenticated = tokio::time::timeout(Duration::from_secs(10), async {
             let mut handshake = crypto::handshake(&key, &id, false)?;
             let Some(Ok(Message::Binary(first))) = socket.next().await else {
@@ -720,11 +744,22 @@ impl Transport {
                 serde_json::from_slice(&plain[..size]).map_err(|_| crypto::error())?;
             let upgrade_capability = value
                 .as_object_mut()
-                .and_then(|v| v.remove("storeUpgrade"))
+                .and_then(|v| {
+                    v.remove(if upgrade_kind == crate::ConnectorKind::Store {
+                        "storeUpgrade"
+                    } else {
+                        "screenshotUpgrade"
+                    })
+                })
                 .and_then(|v| {
                     serde_json::from_value::<crate::store_upgrades::UpgradeCapability>(v).ok()
                 })
-                .filter(|c| upgrade_state.is_some() && c.valid());
+                .filter(|c| {
+                    upgrade_state.is_some()
+                        && c.valid()
+                        && (upgrade_kind == crate::ConnectorKind::Store
+                            || c.target == "darwin-arm64")
+                });
             let registration: crypto::Registration =
                 serde_json::from_value(value).map_err(|_| crypto::error())?;
             if registration.connector_id != id {
@@ -803,6 +838,7 @@ impl Transport {
                     screenshot_wake,
                     store_upgrade,
                     upgrade_capability,
+                    upgrade_kind,
                     pending: pending.clone(),
                     logs_supported,
                     store_versions_supported,
@@ -815,7 +851,7 @@ impl Transport {
         self.connection_event(&id, "connector.connected", "encrypted_handshake_complete");
         if let Some(state) = upgrade_state {
             if let Ok(Some(command)) = state.registry.pending_upgrade(&id) {
-                self.send_store_upgrade(&id, command);
+                self.send_node_upgrade(&id, command, upgrade_kind);
             }
         }
         let Ok(ready) = channel.encrypt(b"ready") else {
@@ -840,7 +876,8 @@ impl Transport {
                     let Some(command)=command else {continue;};
                     // Recheck persistent authorization; completed/expired commands are never resent.
                     if !upgrade_state.is_some_and(|s|s.registry.pending_upgrade(&id).ok().flatten().as_ref()==Some(&command)) {continue;}
-                    let Ok(bytes)=serde_json::to_vec(&serde_json::json!({"storeUpgrade":command})) else {break;};
+                    let envelope=if upgrade_kind==crate::ConnectorKind::Store {serde_json::json!({"storeUpgrade":command})} else {serde_json::json!({"screenshotUpgrade":command})};
+                    let Ok(bytes)=serde_json::to_vec(&envelope) else {break;};
                     let Ok(records)=channel.encrypt(&bytes) else {break;};
                     let mut sent=true;
                     for record in records {if !bounded_send(&mut write,Message::Binary(record.into())).await {sent=false;break;}}
@@ -1095,6 +1132,7 @@ mod firebase_tests {
                     screenshot_wake,
                     store_upgrade: watch::channel(None).0,
                     upgrade_capability: None,
+                    upgrade_kind: crate::ConnectorKind::Store,
                     pending: pending.clone(),
                 },
             );

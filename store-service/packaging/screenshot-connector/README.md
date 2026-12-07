@@ -37,4 +37,12 @@ Apple references: [file access settings](https://support.apple.com/en-lk/guide/m
 
 From the installation directory, run `tail -F connector.log` to follow the local service log. It records connection status, job IDs and complete prompts, Codex Goal diagnostics, and screenshot delivery status. Prompts are JSON strings so multiline tasks stay on a single log line. The file is private to the installation account. The Connector removes entries older than 24 hours on startup and every minute while the service is running. Native Goal history follows the installation account's Codex history.
 
+### Background program upgrades (0.2.12)
+
+Install this complete package once to enable program upgrades. When updating an existing installation, keep its `connector.json`, copy `screenshot-connector`, `run.sh`, `install.sh`, `update-trust.json` and the CA from the package for the same node into the original directory, then run `sh ./install.sh`. Do not use another node's trust file. Installation prepares a private stable bootstrap under `updater/bootstrap`; keep this directory in place.
+
+In the center, open **Node management → Node upgrades → Screenshot nodes** and click the upgrade button. Publishing a release alone does not start an upgrade. Only enabled nodes online at the time of the click join the batch. Each Mac waits for its current Codex task and image uploads to finish, verifies the signed package, replaces the worker at its original path, and restarts it as the original account. Success requires the new worker to reconnect to the center with the target version. Failure restores the previous worker; confirmed upgrades remove the retired worker, preserving configuration, project files, skills and logs. Upgrade events are written to `connector.log`.
+
+Automatic upgrades replace only the worker. The stable bootstrap, launchd entry, installation path and account are retained. Changes to the bootstrap protocol require a manual installation. macOS can still ask for renewed file access after an executable update; follow the permission instructions above if needed. The updater never grants or resets system permissions.
+
 The bundled CA is used for the center connection. For a different private CA, set `caFile` to its absolute path.

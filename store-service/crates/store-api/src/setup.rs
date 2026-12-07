@@ -9,7 +9,7 @@ use axum::{
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::{bearer, registry::secret_eq, ApiState, Result, StoreError};
+use super::{bearer, registry::secret_eq, ApiState, ConnectorKind, Result, StoreError};
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'";
 const SESSION_COOKIE: &str = "__Secure-tf-setup";
@@ -124,6 +124,10 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
         .route("/connector-setup/api/session/activity", post(activity))
         .merge(super::store_upgrades::management_routes(
             "/connector-setup/api/store-node-upgrades",
+        ))
+        .merge(super::store_upgrades::management_routes_for(
+            "/connector-setup/api/screenshot-node-upgrades",
+            ConnectorKind::Screenshot,
         ))
         .merge(super::accounts::management_routes(
             "/connector-setup/api/accounts",

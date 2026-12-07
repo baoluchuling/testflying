@@ -1,4 +1,4 @@
-//! Store-only persisted authorization snapshots. Reconnect never enlarges a batch.
+//! Per-kind persisted authorization snapshots. Reconnect never enlarges a batch.
 use super::*;
 use crate::store_upgrades::{Batch, UpgradeNode, UpgradeStatus};
 use store_update::{SignedCommand, UpgradeRequest};
@@ -16,7 +16,16 @@ pub(super) fn create_schema(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS store_upgrade_packages (
         batch TEXT NOT NULL REFERENCES store_upgrade_batches(id) ON DELETE CASCADE,
         target TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY(batch,target));")
-        .map_err(database_error)
+        .map_err(database_error)?;
+    let has_kind: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('store_upgrade_batches') WHERE name='kind')", [], |r| r.get(0)).map_err(database_error)?;
+    if !has_kind {
+        db.execute(
+            "ALTER TABLE store_upgrade_batches ADD COLUMN kind TEXT NOT NULL DEFAULT 'store'",
+            [],
+        )
+        .map_err(database_error)?;
+    }
+    Ok(())
 }
 fn missing() -> StoreError {
     StoreError::new(404, "store_upgrade_not_found", "Store upgrade not found")
@@ -106,6 +115,10 @@ fn terminal_receipt(db: &Connection, node: &str, status: &UpgradeStatus) -> Resu
     }
 }
 impl Registry {
+    pub(crate) fn screenshot_upgrade_idle(&self, node: &str) -> Result<bool> {
+        let db = self.db.lock().unwrap();
+        db.query_row("SELECT NOT EXISTS(SELECT 1 FROM screenshot_jobs WHERE connector_id=?1 AND status IN ('running','uploading') AND deadline>?2)", params![node,store_update::now() as i64], |r|r.get(0)).map_err(database_error)
+    }
     pub(crate) fn update_public_key(&self) -> Result<String> {
         store_update::public_key(&self.signing_key).map_err(|_| {
             StoreError::new(
@@ -116,36 +129,79 @@ impl Registry {
         })
     }
     pub(crate) fn latest_upgrade_batch(&self) -> Result<Option<Batch>> {
+        self.latest_node_upgrade_batch(ConnectorKind::Store)
+    }
+    pub(crate) fn latest_node_upgrade_batch(&self, kind: ConnectorKind) -> Result<Option<Batch>> {
         let db = self.db.lock().unwrap();
         prune(&db)?;
         let id: Option<String> = db
             .query_row(
-                "SELECT id FROM store_upgrade_batches ORDER BY created DESC,rowid DESC LIMIT 1",
-                [],
+                "SELECT id FROM store_upgrade_batches WHERE kind=?1 ORDER BY created DESC,rowid DESC LIMIT 1",
+                [if kind == ConnectorKind::Store { "store" } else { "screenshot" }],
                 |r| r.get(0),
             )
             .optional()
             .map_err(database_error)?;
         id.map(|id| read(&db, &id)).transpose()
     }
+    #[cfg(test)]
     pub(crate) fn upgrade_batch(&self, id: &str) -> Result<Batch> {
         let db = self.db.lock().unwrap();
         prune(&db)?;
         read(&db, id)
     }
-    pub(crate) fn active_upgrade_batch(&self) -> Result<Option<Batch>> {
+    pub(crate) fn node_upgrade_batch(&self, id: &str, kind: ConnectorKind) -> Result<Batch> {
         let db = self.db.lock().unwrap();
         prune(&db)?;
-        let id:Option<String>=db.query_row("SELECT b.id FROM store_upgrade_batches b WHERE EXISTS (SELECT 1 FROM store_upgrade_commands c WHERE c.batch=b.id AND c.state NOT IN ('succeeded','rolled_back','failed','skipped','expired')) ORDER BY b.created LIMIT 1",[],|r|r.get(0)).optional().map_err(database_error)?;
+        let matches: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM store_upgrade_batches WHERE id=?1 AND kind=?2)",
+                params![
+                    id,
+                    if kind == ConnectorKind::Store {
+                        "store"
+                    } else {
+                        "screenshot"
+                    }
+                ],
+                |r| r.get(0),
+            )
+            .map_err(database_error)?;
+        if !matches {
+            return Err(missing());
+        }
+        read(&db, id)
+    }
+    pub(crate) fn active_upgrade_batch(&self) -> Result<Option<Batch>> {
+        self.active_node_upgrade_batch(ConnectorKind::Store)
+    }
+    pub(crate) fn active_node_upgrade_batch(&self, kind: ConnectorKind) -> Result<Option<Batch>> {
+        let db = self.db.lock().unwrap();
+        prune(&db)?;
+        let id:Option<String>=db.query_row("SELECT b.id FROM store_upgrade_batches b WHERE b.kind=?1 AND EXISTS (SELECT 1 FROM store_upgrade_commands c WHERE c.batch=b.id AND c.state NOT IN ('succeeded','rolled_back','failed','skipped','expired')) ORDER BY b.created LIMIT 1",[if kind == ConnectorKind::Store { "store" } else { "screenshot" }],|r|r.get(0)).optional().map_err(database_error)?;
         id.map(|id| read(&db, &id)).transpose()
     }
     /// Immediate transaction serializes duplicate clicks, even across API processes.
     pub(crate) fn create_upgrade_batch(
         &self,
         version: &str,
+        nodes: Vec<UpgradeNode>,
+        packages: Vec<(String, Vec<u8>)>,
+    ) -> Result<Batch> {
+        self.create_node_upgrade_batch(ConnectorKind::Store, version, nodes, packages)
+    }
+    pub(crate) fn create_node_upgrade_batch(
+        &self,
+        kind: ConnectorKind,
+        version: &str,
         mut nodes: Vec<UpgradeNode>,
         packages: Vec<(String, Vec<u8>)>,
     ) -> Result<Batch> {
+        let kind_name = if kind == ConnectorKind::Store {
+            "store"
+        } else {
+            "screenshot"
+        };
         use sha2::Digest;
         if nodes.len() > 256 {
             return Err(StoreError::new(
@@ -172,14 +228,16 @@ impl Registry {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database_error)?;
         prune(&tx)?;
-        let active:Option<String>=tx.query_row("SELECT b.id FROM store_upgrade_batches b WHERE EXISTS (SELECT 1 FROM store_upgrade_commands c WHERE c.batch=b.id AND c.state NOT IN ('succeeded','rolled_back','failed','skipped','expired')) LIMIT 1",[],|r|r.get(0)).optional().map_err(database_error)?;
+        let active:Option<String>=tx.query_row("SELECT b.id FROM store_upgrade_batches b WHERE b.kind=?1 AND EXISTS (SELECT 1 FROM store_upgrade_commands c WHERE c.batch=b.id AND c.state NOT IN ('succeeded','rolled_back','failed','skipped','expired')) LIMIT 1",[kind_name],|r|r.get(0)).optional().map_err(database_error)?;
         if let Some(id) = active {
             return read(&tx, &id);
         }
         let retained: i64 = tx
-            .query_row("SELECT COUNT(*) FROM store_upgrade_batches", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM store_upgrade_batches WHERE kind=?1",
+                [kind_name],
+                |r| r.get(0),
+            )
             .map_err(database_error)?;
         if retained >= MAX_BATCHES {
             return Err(StoreError::new(
@@ -237,13 +295,14 @@ impl Registry {
             nodes,
         };
         tx.execute(
-            "INSERT INTO store_upgrade_batches VALUES(?1,?2,?3,?4,?5)",
+            "INSERT INTO store_upgrade_batches(id,created,expires,version,snapshot,kind) VALUES(?1,?2,?3,?4,?5,?6)",
             params![
                 id,
                 now as i64,
                 (now + 86400) as i64,
                 version,
-                serde_json::to_string(&batch).expect("upgrade batch")
+                serde_json::to_string(&batch).expect("upgrade batch"),
+                kind_name
             ],
         )
         .map_err(database_error)?;
@@ -506,6 +565,54 @@ mod tests {
             updated_at: store_update::now(),
             command: None,
         }
+    }
+    #[test]
+    fn screenshot_and_store_batches_are_isolated_without_replacing_history() {
+        let registry = Registry::open(":memory:", KEY).unwrap();
+        let store = Uuid::new_v4().to_string();
+        let shot = Uuid::new_v4().to_string();
+        let a = registry
+            .create_upgrade_batch(
+                "1.0.1",
+                vec![node(&store)],
+                vec![("darwin-arm64".into(), b"store".to_vec())],
+            )
+            .unwrap();
+        let b = registry
+            .create_node_upgrade_batch(
+                ConnectorKind::Screenshot,
+                "2.0.1",
+                vec![node(&shot)],
+                vec![("darwin-arm64".into(), b"shot".to_vec())],
+            )
+            .unwrap();
+        assert_ne!(a.batch_id, b.batch_id);
+        assert_eq!(
+            registry.active_upgrade_batch().unwrap().unwrap().batch_id,
+            a.batch_id
+        );
+        assert_eq!(
+            registry
+                .active_node_upgrade_batch(ConnectorKind::Screenshot)
+                .unwrap()
+                .unwrap()
+                .batch_id,
+            b.batch_id
+        );
+        assert_eq!(
+            registry.latest_upgrade_batch().unwrap().unwrap().batch_id,
+            a.batch_id
+        );
+        assert!(registry
+            .node_upgrade_batch(&b.batch_id, ConnectorKind::Store)
+            .is_err());
+        assert!(registry
+            .node_upgrade_batch(&a.batch_id, ConnectorKind::Screenshot)
+            .is_err());
+        assert_eq!(
+            registry.upgrade_batch(&a.batch_id).unwrap().version,
+            "1.0.1"
+        );
     }
     #[test]
     fn persisted_snapshot_idempotence_identity_expiration_and_retention() {

@@ -855,6 +855,10 @@ impl Registry {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(database_error)?;
         expire(&tx, time)?;
+        let upgrading: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM store_upgrade_commands c JOIN store_upgrade_batches b ON b.id=c.batch WHERE c.node=?1 AND b.kind='screenshot' AND b.expires>?2 AND c.state NOT IN ('succeeded','rolled_back','failed','skipped','expired'))",params![node,time],|r|r.get(0)).map_err(database_error)?;
+        if upgrading {
+            return Ok(None);
+        }
         let claimed = if let Some((id, profile, prompt, platform, identifier)) =
             claimable_screenshot(&tx, node, time)?
         {
@@ -1897,6 +1901,62 @@ mod direct_delivery_tests {
             )
             .unwrap();
         (registry, node.connector_id, job, lease, integration.id)
+    }
+
+    #[test]
+    fn screenshot_upgrade_blocks_new_claims_but_keeps_the_running_lease_valid() {
+        let (registry, node, job, lease, integration) = ticket_fixture();
+        let access = registry
+            .authenticate_integration(&registry.integration_token(&integration).unwrap())
+            .unwrap();
+        registry
+            .enqueue_screenshot(
+                &access,
+                Platform::Ios,
+                "com.example.fixture",
+                "",
+                "Next fixture",
+            )
+            .unwrap();
+        let snapshot = crate::store_upgrades::UpgradeNode {
+            connector_id: node.clone(),
+            name: "fixture".into(),
+            request_id: None,
+            version: Some("1.0.0".into()),
+            target: Some("darwin-arm64".into()),
+            state: "notified".into(),
+            reason: None,
+            error_code: None,
+            updated_at: store_update::now(),
+            command: None,
+        };
+        let batch = registry
+            .create_node_upgrade_batch(
+                ConnectorKind::Screenshot,
+                "9.0.0",
+                vec![snapshot],
+                vec![("darwin-arm64".into(), b"fixture".to_vec())],
+            )
+            .unwrap();
+        assert!(registry.claim_screenshot(&node).unwrap().is_none());
+        assert!(!registry.screenshot_upgrade_idle(&node).unwrap());
+        registry
+            .finish_screenshot(&node, &job, &lease, Ok(&json!({"fixture":true})), "running")
+            .unwrap();
+        assert!(registry.screenshot_upgrade_idle(&node).unwrap());
+        assert!(registry.claim_screenshot(&node).unwrap().is_none());
+        registry
+            .upgrade_status(
+                &node,
+                &crate::store_upgrades::UpgradeStatus {
+                    request_id: batch.nodes[0].request_id.clone().unwrap(),
+                    node_id: node.clone(),
+                    state: "failed".into(),
+                    error_code: Some("fixture_failure".into()),
+                },
+            )
+            .unwrap();
+        assert!(registry.claim_screenshot(&node).unwrap().is_some());
     }
 
     #[test]

@@ -1072,6 +1072,14 @@ Get-Content -LiteralPath $logFile.FullName -Tail 50 -Wait
 
 截图与商店业务在同一中心，使用同一应用账号归属和不同执行链路。先确认账号目录成员资格并配置账号截图 Mac，可通过兼容 PUT 为应用启用该节点；之后触发任务仍只传平台、包名、截图要求和 target 数组。中心创建任务并返回 jobId，外部保存响应中的 ID，不在请求中传 jobId、节点 ID、accountId、项目路径或模拟器 ID。无需另外创建旧商店绑定，商店凭据不进入截图请求；开发环境和项目需在实体 Mac 准备好，由 Codex 查找和操作。商店平台转发开关不影响截图任务。
 
+### 截图节点程序后台升级（管理员专用）
+
+中心「节点管理 → 节点升级」按商店／截图类型切换，版本与批次互相独立。截图节点需手动安装一次 `0.2.12` 完整包以启用更新器，以后由后台按钮升级点击时在线且启用的节点。发布版本不会自动安装，离线节点不自动补入；当前任务与上传结束后才替换程序，目标版本重新连接确认后完成，失败回滚。仅支持 macOS Apple Silicon；系统权限仍可能需要手动重新授权。部署与首次安装见[截图节点程序后台升级](screenshot-connector.md#程序后台升级0212)。
+
+管理员 Bearer Token 通过 HTTPS 调用：`GET /v1/screenshot-node-upgrades` 返回 `latestVersion`、截图 `nodes` 和 `latestBatch`；`POST` 同一路径创建或返回活跃批次；`GET /v1/screenshot-node-upgrades/{batchId}` 查询本类型批次。后台 session 使用 `/testflying/api/screenshot-node-upgrades` 及批次子路径，沿用既有会话保护头。公开业务 Token 不具有升级权限，外部截图触发／查询与回传格式不变。
+
+批次结构为 `batchId,version,createdAt,expiresAt,state,nodes`；节点记录含 `connectorId,name,requestId,version,target,state,reason,errorCode,updatedAt`。节点状态包括 `notified,downloading,draining,installing,awaiting_confirmation,succeeded,rolled_back,failed,skipped,expired,cleanup_pending`。`manual_install_required` 表示需先手动安装；既有商店升级接口与历史保持兼容。节点内部使用自身 Bearer 凭据访问 HTTPS `/v1/connectors/{id}/screenshot-upgrades/pending`，以及 `/{requestId}/package`、`status`、`ready`、`confirm`；签名授权绑定精确节点及目标版本，不属于外部业务接口。
+
 ### 截图 Skill 自动更新与显式加载
 
 中心后台「截图 Skill · 自动更新」上传完整 ZIP，须包含一个技能的 `SKILL.md`、脚本和参考资料。首次安装／升级支持此能力的截图 Connector 后，后续仅发布 Skill，无需重装节点。技能版本是整个标准化包的 SHA-256，内容不可覆盖；可从历史版本中切回已有版本。最多保留十个版本，运行中任务使用的版本保留到任务结束。

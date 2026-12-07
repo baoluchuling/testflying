@@ -49,7 +49,7 @@ pub(super) struct Config {
     codex_path: Option<PathBuf>,
     codex_home: Option<PathBuf>,
     adb_path: Option<PathBuf>,
-    ca_file: Option<PathBuf>,
+    pub(super) ca_file: Option<PathBuf>,
 }
 
 fn https_url<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Url, D::Error> {

@@ -80,39 +80,43 @@ impl UpgradeStatus {
     }
 }
 pub(super) fn management_routes(path: &str) -> Router<Arc<ApiState>> {
+    management_routes_for(path, ConnectorKind::Store)
+}
+pub(super) fn management_routes_for(path: &str, kind: ConnectorKind) -> Router<Arc<ApiState>> {
     Router::new()
         .route(path, get(overview).post(create))
         .route(&format!("{path}/{{batchId}}"), get(batch))
+        .layer(Extension(kind))
 }
 pub(super) fn routes(state: Arc<ApiState>) -> Router<Arc<ApiState>> {
-    let admin = management_routes("/v1/store-node-upgrades")
-        .route_layer(middleware::from_fn_with_state(state, authorize_admin))
-        .route_layer(middleware::from_fn(integrations::authorize_https));
-    admin.merge(
-        Router::new()
-            .route("/v1/connectors/{id}/store-upgrades/pending", get(pending))
-            .route(
-                "/v1/connectors/{id}/store-upgrades/{request}/package",
-                get(package),
-            )
-            .route(
-                "/v1/connectors/{id}/store-upgrades/{request}/status",
-                post(status),
-            )
-            .route(
-                "/v1/connectors/{id}/store-upgrades/{request}/ready",
-                post(ready),
-            )
-            .route(
-                "/v1/connectors/{id}/store-upgrades/{request}/confirm",
-                get(confirm),
-            )
+    let mut router = Router::new();
+    for (kind, name) in [
+        (ConnectorKind::Store, "store"),
+        (ConnectorKind::Screenshot, "screenshot"),
+    ] {
+        let admin = management_routes_for(&format!("/v1/{name}-node-upgrades"), kind)
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                authorize_admin,
+            ))
+            .route_layer(middleware::from_fn(integrations::authorize_https));
+        let prefix = format!("/v1/connectors/{{id}}/{name}-upgrades");
+        let nodes = Router::new()
+            .route(&format!("{prefix}/pending"), get(pending))
+            .route(&format!("{prefix}/{{request}}/package"), get(package))
+            .route(&format!("{prefix}/{{request}}/status"), post(status))
+            .route(&format!("{prefix}/{{request}}/ready"), post(ready))
+            .route(&format!("{prefix}/{{request}}/confirm"), get(confirm))
+            .layer(Extension(kind))
             .route_layer(middleware::from_fn(integrations::authorize_https))
             .route_layer(middleware::map_response(|response| async {
                 integrations::no_store(response)
-            })),
-    )
+            }));
+        router = router.merge(admin).merge(nodes);
+    }
+    router
 }
+
 fn reason(
     node: &Connector,
     cap: Option<&UpgradeCapability>,
@@ -136,45 +140,65 @@ fn reason(
         _ => Some("manual_install_required"),
     }
 }
-async fn overview(State(state): State<Arc<ApiState>>) -> Result<Json<Value>> {
-    let latest = releases::node_version(&state.release_root, ConnectorKind::Store);
-    let nodes:Vec<_>=state.registry.list()?.into_iter().filter(|n|n.kind==ConnectorKind::Store).map(|n|{
-        let cap=state.transport.store_upgrade_capability(&n.connector_id);
+async fn overview(
+    State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
+) -> Result<Json<Value>> {
+    let latest = releases::node_version(&state.release_root, kind);
+    let nodes:Vec<_>=state.registry.list()?.into_iter().filter(|n|n.kind==kind).map(|n|{
+        let cap=state.transport.node_upgrade_capability(&n.connector_id,kind);
         let why=reason(&n,cap.as_ref(),latest.as_deref());
-        json!({"connectorId":n.connector_id,"name":n.name,"kind":"store","online":state.transport.connected(&n.connector_id),"enabled":n.enabled,"version":n.connector_version,"target":cap.as_ref().map(|c|&c.target),"supported":cap.as_ref().is_some_and(|c|c.valid()&&c.installed&&c.target!="linux-amd64"),"reason":why})
+        json!({"connectorId":n.connector_id,"name":n.name,"kind":kind,"online":state.transport.connected(&n.connector_id),"enabled":n.enabled,"version":n.connector_version,"target":cap.as_ref().map(|c|&c.target),"supported":cap.as_ref().is_some_and(|c|c.valid()&&c.installed&&c.target!="linux-amd64"),"reason":why})
     }).collect();
     Ok(Json(
-        json!({"latestVersion":latest,"nodes":nodes,"latestBatch":state.registry.latest_upgrade_batch()?}),
+        json!({"latestVersion":latest,"nodes":nodes,"latestBatch":match kind {ConnectorKind::Store=>state.registry.latest_upgrade_batch()?,ConnectorKind::Screenshot=>state.registry.latest_node_upgrade_batch(kind)?}}),
     ))
 }
-async fn batch(State(state): State<Arc<ApiState>>, Path(id): Path<String>) -> Result<Json<Batch>> {
-    Ok(Json(state.registry.upgrade_batch(&id)?))
+async fn batch(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Extension(kind): Extension<ConnectorKind>,
+) -> Result<Json<Batch>> {
+    Ok(Json(state.registry.node_upgrade_batch(&id, kind)?))
 }
 fn release_snapshot(root: &FsPath) -> std::result::Result<(PathBuf, String), StoreError> {
+    release_snapshot_for(root, ConnectorKind::Store)
+}
+fn release_snapshot_for(
+    root: &FsPath,
+    kind: ConnectorKind,
+) -> std::result::Result<(PathBuf, String), StoreError> {
     // Resolve production's movable `current` symlink once, before reading any release
     // metadata. The version, binaries and launchers must all use this immutable directory.
     let root = std::fs::canonicalize(root)
         .map_err(|_| StoreError::new(503, "release_unavailable", "Store release unavailable"))?;
-    let version = releases::node_version(&root, ConnectorKind::Store)
+    let version = releases::node_version(&root, kind)
         .ok_or_else(|| StoreError::new(503, "release_unavailable", "Store release unavailable"))?;
     Ok((root, version))
 }
-async fn create(State(state): State<Arc<ApiState>>) -> Result<Json<Batch>> {
-    if let Some(batch) = state.registry.active_upgrade_batch()? {
+async fn create(
+    State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
+) -> Result<Json<Batch>> {
+    if let Some(batch) = match kind {
+        ConnectorKind::Store => state.registry.active_upgrade_batch()?,
+        ConnectorKind::Screenshot => state.registry.active_node_upgrade_batch(kind)?,
+    } {
         return Ok(Json(batch));
     }
-    let (root, version) = release_snapshot(&state.release_root)?;
+    let (root, version) = match kind {
+        ConnectorKind::Store => release_snapshot(&state.release_root)?,
+        ConnectorKind::Screenshot => release_snapshot_for(&state.release_root, kind)?,
+    };
     let nodes: Vec<_> = state
         .registry
         .list()?
         .into_iter()
-        .filter(|n| {
-            n.kind == ConnectorKind::Store
-                && n.enabled
-                && state.transport.connected(&n.connector_id)
-        })
+        .filter(|n| n.kind == kind && n.enabled && state.transport.connected(&n.connector_id))
         .map(|n| {
-            let cap = state.transport.store_upgrade_capability(&n.connector_id);
+            let cap = state
+                .transport
+                .node_upgrade_capability(&n.connector_id, kind);
             let why = reason(&n, cap.as_ref(), Some(&version));
             UpgradeNode {
                 connector_id: n.connector_id,
@@ -207,9 +231,12 @@ async fn create(State(state): State<Arc<ApiState>>) -> Result<Json<Batch>> {
         targets
             .into_iter()
             .filter_map(|target| {
-                build_package(&root, &target)
-                    .ok()
-                    .map(|bytes| (target, bytes))
+                match kind {
+                    ConnectorKind::Store => build_package(&root, &target),
+                    ConnectorKind::Screenshot => build_package_for(&root, &target, kind),
+                }
+                .ok()
+                .map(|bytes| (target, bytes))
             })
             .collect::<Vec<_>>()
     })
@@ -221,21 +248,31 @@ async fn create(State(state): State<Arc<ApiState>>) -> Result<Json<Batch>> {
             "Cannot prepare Store release",
         )
     })?;
-    let batch = state
-        .registry
-        .create_upgrade_batch(&version, nodes, packages)?;
+    let batch = match kind {
+        ConnectorKind::Store => state
+            .registry
+            .create_upgrade_batch(&version, nodes, packages)?,
+        ConnectorKind::Screenshot => state
+            .registry
+            .create_node_upgrade_batch(kind, &version, nodes, packages)?,
+    };
     for node in &batch.nodes {
         if let Some(command) = state.registry.pending_upgrade(&node.connector_id)? {
             state
                 .transport
-                .send_store_upgrade(&node.connector_id, command);
+                .send_node_upgrade(&node.connector_id, command, kind);
         }
     }
     Ok(Json(batch))
 }
-fn authenticate(state: &ApiState, id: &str, headers: &HeaderMap) -> Result<Connector> {
+fn authenticate(
+    state: &ApiState,
+    id: &str,
+    headers: &HeaderMap,
+    kind: ConnectorKind,
+) -> Result<Connector> {
     let node = state.registry.authenticate(id, bearer(headers))?;
-    if node.kind != ConnectorKind::Store || !node.enabled {
+    if node.kind != kind || !node.enabled {
         return Err(StoreError::new(
             403,
             "store_upgrade_forbidden",
@@ -247,20 +284,22 @@ fn authenticate(state: &ApiState, id: &str, headers: &HeaderMap) -> Result<Conne
 }
 async fn pending(
     State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>> {
-    authenticate(&state, &id, &headers)?;
+    authenticate(&state, &id, &headers, kind)?;
     Ok(Json(
         json!({"command":state.registry.pending_upgrade(&id)?}),
     ))
 }
 async fn package(
     State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
     Path((id, request)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response> {
-    authenticate(&state, &id, &headers)?;
+    authenticate(&state, &id, &headers, kind)?;
     let bytes = state.registry.upgrade_package(&id, &request)?;
     Ok((
         [
@@ -286,7 +325,7 @@ pub(crate) fn accept_status(
             || node.connector_version.as_deref() != Some(command.request.version.as_str())
             || !state
                 .transport
-                .store_upgrade_capability(id)
+                .node_upgrade_capability(id, node.kind)
                 .is_some_and(|c| c.valid() && c.installed && c.target == command.request.target)
         {
             return Err(StoreError::new(
@@ -296,15 +335,25 @@ pub(crate) fn accept_status(
             ));
         }
     }
-    state.registry.upgrade_status(id, report)
+    state.registry.upgrade_status(id, report)?;
+    if state.registry.get(id)?.kind == ConnectorKind::Screenshot
+        && matches!(
+            report.state.as_str(),
+            "succeeded" | "rolled_back" | "failed"
+        )
+    {
+        state.transport.notify_screenshot(id);
+    }
+    Ok(())
 }
 async fn status(
     State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
     Path((id, request)): Path<(String, String)>,
     headers: HeaderMap,
     Json(report): Json<UpgradeStatus>,
 ) -> Result<Json<Value>> {
-    authenticate(&state, &id, &headers)?;
+    authenticate(&state, &id, &headers, kind)?;
     if report.request_id != request {
         return Err(
             StoreError::new(422, "invalid_upgrade_status", "Request identity mismatch").into(),
@@ -323,21 +372,29 @@ struct Ready {
 }
 async fn ready(
     State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
     Path((id, request)): Path<(String, String)>,
     headers: HeaderMap,
     Json(body): Json<Ready>,
 ) -> Result<Json<Value>> {
-    authenticate(&state, &id, &headers)?;
+    authenticate(&state, &id, &headers, kind)?;
     let active = state
         .registry
         .pending_upgrade(&id)?
         .is_some_and(|c| c.request.request_id == request);
     let ready = active
         && state.transport.connected(&id)
-        && state.transport.pending_count(&id) == 0
-        && state
-            .registry
-            .upgrade_jobs_ready(&id, &body.completed_job_ids)?
+        && match kind {
+            ConnectorKind::Store => {
+                state.transport.pending_count(&id) == 0
+                    && state
+                        .registry
+                        .upgrade_jobs_ready(&id, &body.completed_job_ids)?
+            }
+            ConnectorKind::Screenshot => {
+                body.completed_job_ids.is_empty() && state.registry.screenshot_upgrade_idle(&id)?
+            }
+        }
         && state.registry.authorize_upgrade_ready(&id, &request)?;
     Ok(Json(json!({"ready":ready})))
 }
@@ -348,11 +405,12 @@ struct ConfirmationQuery {
 }
 async fn confirm(
     State(state): State<Arc<ApiState>>,
+    Extension(kind): Extension<ConnectorKind>,
     Path((id, request)): Path<(String, String)>,
     headers: HeaderMap,
     Query(query): Query<ConfirmationQuery>,
 ) -> Result<Json<Value>> {
-    let node = authenticate(&state, &id, &headers)?;
+    let node = authenticate(&state, &id, &headers, kind)?;
     if query
         .version
         .as_ref()
@@ -384,7 +442,7 @@ async fn confirm(
         }
     };
     let online = state.transport.connected(&id);
-    let cap = state.transport.store_upgrade_capability(&id);
+    let cap = state.transport.node_upgrade_capability(&id, kind);
     let confirmed = online
         && node.connector_version.as_deref() == Some(version.as_str())
         && cap.as_ref().is_some_and(|c| {
@@ -439,7 +497,16 @@ fn bounded_read(path: &FsPath, limit: u64) -> std::result::Result<Vec<u8>, Store
     Ok(bytes)
 }
 fn build_package(root: &FsPath, target: &str) -> std::result::Result<Vec<u8>, StoreError> {
-    if !matches!(target, "windows-amd64" | "darwin-arm64") {
+    build_package_for(root, target, ConnectorKind::Store)
+}
+fn build_package_for(
+    root: &FsPath,
+    target: &str,
+    kind: ConnectorKind,
+) -> std::result::Result<Vec<u8>, StoreError> {
+    if !matches!(target, "windows-amd64" | "darwin-arm64")
+        || (kind == ConnectorKind::Screenshot && target != "darwin-arm64")
+    {
         return Err(StoreError::new(
             422,
             "unsupported_installation",
@@ -447,25 +514,34 @@ fn build_package(root: &FsPath, target: &str) -> std::result::Result<Vec<u8>, St
         ));
     }
     let windows = target == "windows-amd64";
-    let binary = if windows {
+    let binary = if kind == ConnectorKind::Screenshot {
+        "screenshot-connector"
+    } else if windows {
         "store-connector.exe"
     } else {
         "store-connector"
     };
     let script = if windows { "start.cmd" } else { "start.sh" };
     let binary_bytes = bounded_read(&root.join(target).join(binary), store_update::MAX_PACKAGE)?;
-    let script_bytes = installer_assets::read(root, ConnectorKind::Store, script)?;
+    let script_bytes = if kind == ConnectorKind::Store {
+        installer_assets::read(root, kind, script)?
+    } else {
+        Vec::new()
+    };
     let ca = include_bytes!("../../../deploy/testflying-prod-ca.crt");
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .last_modified_time(zip::DateTime::default())
         .unix_permissions(0o755);
-    for (name, bytes) in [
-        (binary, binary_bytes.as_slice()),
-        (script, script_bytes.as_slice()),
-        ("testflying-prod-ca.crt", ca.as_slice()),
-    ] {
+    let mut files = vec![(binary, binary_bytes.as_slice())];
+    if kind == ConnectorKind::Store {
+        files.extend([
+            (script, script_bytes.as_slice()),
+            ("testflying-prod-ca.crt", ca.as_slice()),
+        ]);
+    }
+    for (name, bytes) in files {
         archive.start_file(name, options).map_err(|_| {
             StoreError::new(
                 500,
@@ -575,6 +651,135 @@ mod tests {
             br#"{"store":"1.0.1","screenshot":"1.0.1"}"#,
         )
         .unwrap();
+    }
+    #[tokio::test]
+    async fn screenshot_upgrade_routes_reject_wrong_kind_and_keep_batches_separate() {
+        let root = tempfile::tempdir().unwrap();
+        release(root.path());
+        std::fs::write(
+            root.path().join("darwin-arm64/screenshot-connector"),
+            b"fixture-screenshot-binary",
+        )
+        .unwrap();
+        let state = state(root.path());
+        let shot = node(&state, "shot", ConnectorKind::Screenshot, "1.0.0");
+        let store = node(&state, "store", ConnectorKind::Store, "1.0.0");
+        let mut notification = state.transport.fixture_upgrade_connection_kind(
+            &shot.connector_id,
+            Some(capability("darwin-arm64")),
+            ConnectorKind::Screenshot,
+        );
+        state
+            .transport
+            .fixture_upgrade_connection(&store.connector_id, Some(capability("darwin-arm64")));
+        assert_eq!(
+            call(
+                state.clone(),
+                "GET",
+                "/v1/screenshot-node-upgrades",
+                CLIENT,
+                true,
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            call(
+                state.clone(),
+                "GET",
+                "/v1/screenshot-node-upgrades",
+                ADMIN,
+                false,
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, overview) = call(
+            state.clone(),
+            "GET",
+            "/v1/screenshot-node-upgrades",
+            ADMIN,
+            true,
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(overview["nodes"].as_array().unwrap().len(), 1);
+        assert_eq!(overview["nodes"][0]["connectorId"], shot.connector_id);
+        let (status, batch) = call(
+            state.clone(),
+            "POST",
+            "/v1/screenshot-node-upgrades",
+            ADMIN,
+            true,
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(notification.borrow_and_update().is_some());
+        let id = batch["batchId"].as_str().unwrap();
+        assert_eq!(
+            call(
+                state.clone(),
+                "GET",
+                &format!("/v1/store-node-upgrades/{id}"),
+                ADMIN,
+                true,
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+        let path = format!(
+            "/v1/connectors/{}/screenshot-upgrades/pending",
+            store.connector_id
+        );
+        assert_eq!(
+            call(
+                state.clone(),
+                "GET",
+                &path,
+                &state.registry.token(&store),
+                true,
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        let path = format!(
+            "/v1/connectors/{}/store-upgrades/pending",
+            shot.connector_id
+        );
+        assert_eq!(
+            call(
+                state.clone(),
+                "GET",
+                &path,
+                &state.registry.token(&shot),
+                true,
+                json!({})
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, store_batch) = call(
+            state,
+            "POST",
+            "/v1/store-node-upgrades",
+            ADMIN,
+            true,
+            json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_ne!(batch["batchId"], store_batch["batchId"]);
     }
     #[tokio::test]
     async fn admin_https_and_exact_online_store_snapshot_duplicate_clicks_and_immutable_package() {

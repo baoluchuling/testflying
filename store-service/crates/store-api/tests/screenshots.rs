@@ -1073,7 +1073,16 @@ async fn installer_is_an_https_admin_only_mac_package_for_the_selected_node() {
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zip");
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-    assert_eq!(zip.len(), 6);
+    assert_eq!(zip.len(), 7);
+    {
+        let file = zip.by_name("update-trust.json").unwrap();
+        assert_eq!(file.unix_mode().unwrap() & 0o777, 0o600);
+        let trust: store_update::Trust = serde_json::from_reader(file).unwrap();
+        assert_eq!(trust.node_id, mac);
+        assert_eq!(trust.target, "darwin-arm64");
+        assert_eq!(trust.server_url, "https://center.example.invalid/store-api");
+        assert!(store_update::valid_public_key(&trust.public_key));
+    }
     {
         let config = zip.by_name("connector.json").unwrap();
         assert_eq!(config.unix_mode().unwrap() & 0o777, 0o600);

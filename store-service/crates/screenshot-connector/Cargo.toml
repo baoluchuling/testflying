@@ -1,6 +1,6 @@
 [package]
 name = "screenshot-connector"
-version = "0.2.11"
+version = "0.2.12"
 edition.workspace = true
 
 [dependencies]
@@ -17,6 +17,8 @@ uuid.workspace = true
 md5 = "0.7"
 libc = "0.2"
 tempfile.workspace = true
+store-update = { path = "../store-update" }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 axum.workspace = true

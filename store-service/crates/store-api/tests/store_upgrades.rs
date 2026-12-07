@@ -5,7 +5,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 use store_api::{
-    registry::{Connector, ConnectorInput, Registry},
+    registry::{Connector, ConnectorInput, ConnectorKind, Registry},
     ApiState,
 };
 use store_protocol::{crypto, Operation, Platform, StoreReply, StoreRequest};
@@ -53,10 +53,22 @@ impl Worker {
     }
 }
 async fn worker(state: &ApiState, base: &str, node: &Connector, capable: bool) -> Worker {
+    worker_version(state, base, node, capable, "1.0.0").await
+}
+async fn worker_version(
+    state: &ApiState,
+    base: &str,
+    node: &Connector,
+    capable: bool,
+    version: &str,
+) -> Worker {
     let mut request = format!("{base}/v1/connectors/{}/ws", node.connector_id)
         .replace("http://", "ws://")
         .into_client_request()
         .unwrap();
+    request
+        .headers_mut()
+        .insert("x-forwarded-proto", "https".parse().unwrap());
     request.headers_mut().insert(
         "authorization",
         format!("Bearer {}", state.registry.token(node))
@@ -71,10 +83,13 @@ async fn worker(state: &ApiState, base: &str, node: &Connector, capable: bool) -
     let key = state.registry.purpose_key(node, "message");
     let mut handshake = crypto::handshake(&key, &node.connector_id, true).unwrap();
     let mut registration =
-        json!({"connectorId":node.connector_id,"baseUrl":null,"connectorVersion":"1.0.0"});
+        json!({"connectorId":node.connector_id,"baseUrl":null,"connectorVersion":version});
     if capable {
-        registration["storeUpgrade"] =
-            json!({"protocol":1,"target":"darwin-arm64","installed":true,"bootstrapVersion":1});
+        registration[if node.kind == ConnectorKind::Screenshot {
+            "screenshotUpgrade"
+        } else {
+            "storeUpgrade"
+        }] = json!({"protocol":1,"target":"darwin-arm64","installed":true,"bootstrapVersion":1});
     }
     let mut bytes = vec![0; crypto::HANDSHAKE_BYTES];
     let size = handshake
@@ -97,11 +112,14 @@ async fn worker(state: &ApiState, base: &str, node: &Connector, capable: bool) -
     worker
 }
 async fn admin(state: Arc<ApiState>) -> Value {
+    admin_kind(state, "store").await
+}
+async fn admin_kind(state: Arc<ApiState>, kind: &str) -> Value {
     let response = store_api::router(state)
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/v1/store-node-upgrades")
+                .uri(format!("/v1/{kind}-node-upgrades"))
                 .header("authorization", format!("Bearer {ADMIN}"))
                 .header("x-forwarded-proto", "https")
                 .body(Body::empty())
@@ -119,8 +137,13 @@ async fn node_ready(state: Arc<ApiState>, node: &Connector, request: &str) -> bo
             Request::builder()
                 .method("POST")
                 .uri(format!(
-                    "/v1/connectors/{}/store-upgrades/{request}/ready",
-                    node.connector_id
+                    "/v1/connectors/{}/{}-upgrades/{request}/ready",
+                    node.connector_id,
+                    if node.kind == ConnectorKind::Screenshot {
+                        "screenshot"
+                    } else {
+                        "store"
+                    }
                 ))
                 .header("authorization", format!("Bearer {token}"))
                 .header("x-forwarded-proto", "https")
@@ -134,6 +157,134 @@ async fn node_ready(state: Arc<ApiState>, node: &Connector, request: &str) -> bo
     let value: Value =
         serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
     value["ready"].as_bool().unwrap()
+}
+#[tokio::test]
+async fn screenshot_upgrade_uses_encrypted_control_and_confirms_the_reconnected_worker() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("darwin-arm64")).unwrap();
+    std::fs::write(
+        root.path().join("darwin-arm64/screenshot-connector"),
+        b"fixture-worker",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("connector-versions.json"),
+        br#"{"store":"1.0.1","screenshot":"1.0.1"}"#,
+    )
+    .unwrap();
+    let state = ApiState::new(
+        Registry::open(":memory:", KEY).unwrap(),
+        ADMIN.into(),
+        CLIENT.into(),
+        "https://fixture.invalid".into(),
+        root.path().into(),
+        Duration::from_secs(3),
+    )
+    .unwrap();
+    let node = state
+        .registry
+        .create_with_kind(
+            ConnectorInput {
+                name: "screenshot fixture".into(),
+            },
+            ConnectorKind::Screenshot,
+        )
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server_state = state.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, store_api::router(server_state))
+            .await
+            .unwrap();
+    });
+    let mut current = worker(&state, &base, &node, true).await;
+    let batch = admin_kind(state.clone(), "screenshot").await;
+    assert_eq!(batch["nodes"].as_array().unwrap().len(), 1);
+    let command: Value = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let bytes = current.receive().await;
+            if bytes != b"screenshot_job_available" {
+                break serde_json::from_slice(&bytes).unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(command.get("storeUpgrade").is_none());
+    let signed: store_update::SignedCommand =
+        serde_json::from_value(command["screenshotUpgrade"].clone()).unwrap();
+    let request = &signed.request.request_id;
+    assert!(node_ready(state.clone(), &node, request).await);
+    let token = state.registry.token(&node);
+    let prefix = format!(
+        "/v1/connectors/{}/screenshot-upgrades/{request}",
+        node.connector_id
+    );
+    let call = |method: &str, suffix: &str, body: Value| {
+        let app = store_api::router(state.clone());
+        let req = Request::builder()
+            .method(method)
+            .uri(format!("{prefix}/{suffix}"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-forwarded-proto", "https")
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        async move {
+            let response = app.oneshot(req).await.unwrap();
+            assert_eq!(response.status(), 200);
+            response.into_body().collect().await.unwrap().to_bytes()
+        }
+    };
+    let package = call("GET", "package", json!({})).await;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
+    assert_eq!(archive.len(), 1);
+    assert_eq!(archive.by_index(0).unwrap().name(), "screenshot-connector");
+    for phase in [
+        "downloading",
+        "draining",
+        "installing",
+        "awaiting_confirmation",
+    ] {
+        call(
+            "POST",
+            "status",
+            json!({"requestId":request,"nodeId":node.connector_id,"state":phase}),
+        )
+        .await;
+    }
+    let before: Value = serde_json::from_slice(&call("GET", "confirm", json!({})).await).unwrap();
+    assert_eq!(before["confirmed"], false);
+    current.socket.close(None).await.unwrap();
+    let mut replacement = worker_version(&state, &base, &node, true, "1.0.1").await;
+    let after: Value = serde_json::from_slice(&call("GET", "confirm", json!({})).await).unwrap();
+    assert_eq!(after["confirmed"], true);
+    call(
+        "POST",
+        "status",
+        json!({"requestId":request,"nodeId":node.connector_id,"state":"succeeded"}),
+    )
+    .await;
+    let response = store_api::router(state.clone())
+        .oneshot(
+            Request::builder()
+                .uri("/v1/screenshot-node-upgrades")
+                .header("authorization", format!("Bearer {ADMIN}"))
+                .header("x-forwarded-proto", "https")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let finished: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(finished["latestBatch"]["batchId"], batch["batchId"]);
+    assert_eq!(finished["latestBatch"]["nodes"][0]["state"], "succeeded");
+    replacement.socket.close(None).await.unwrap();
+    server.abort();
+    let _ = server.await;
 }
 #[tokio::test]
 async fn encrypted_control_is_independent_of_business_pending_and_recovers_only_original_member() {

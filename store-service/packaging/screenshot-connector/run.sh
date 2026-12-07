@@ -10,6 +10,9 @@ custom_ca=$(/usr/bin/plutil -extract caFile raw -expect string -o - -- "$root/co
 SSL_CERT_FILE=${custom_ca:-${SSL_CERT_FILE:-"$root/testflying-prod-ca.crt"}}
 export SSL_CERT_FILE
 if [ "${1-}" = --service ] && [ "$#" -eq 1 ]; then
+    if [ -x "$root/updater/bootstrap/screenshot-connector" ]; then
+        exec "$root/updater/bootstrap/screenshot-connector" --upgrade-manager "$root/connector.json"
+    fi
     exec "$root/screenshot-connector" "$root/connector.json"
 fi
 [ "$#" -eq 0 ] || { echo 'Usage: run.sh [--service]' >&2; exit 1; }

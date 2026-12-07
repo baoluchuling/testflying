@@ -42,14 +42,19 @@ function cell(label, text, className = "") {
 export function bindStoreUpgrades(request, getSession) {
   const $ = (id) => document.getElementById(id);
   let overview, batch, busy = false, loadError = false, epoch = 0, timer;
-  const storeNodes = () => (overview?.nodes || []).filter((node) => node.kind === "store");
+  let kind = "store";
+  const cached = new Map();
+  const label = () => kind === "screenshot" ? "截图" : "商店";
+  const endpoint = () => `${kind}-node-upgrades`;
+  const storeNodes = () => (overview?.nodes || []).filter((node) => node.kind === kind);
   const onlineNodes = () => storeNodes().filter((node) => node.online && node.enabled);
   const isActive = () => batch?.state === "active";
   function cancelTimer() { clearTimeout(timer); timer = undefined; }
   function controls() {
+    for (const tab of document.querySelectorAll("[data-upgrade-kind]")) {tab.disabled = busy; tab.setAttribute("aria-selected",String(tab.dataset.upgradeKind === kind));}
     const hasNewVersion = onlineNodes().some((node) => compareVersions(node.version, overview?.latestVersion) === -1);
     $("storeUpgradeStart").textContent = isActive() ? "升级进行中" : busy ? "正在读取状态…"
-      : hasNewVersion ? `升级全部在线商店节点（${onlineNodes().length}）`
+      : hasNewVersion ? `升级全部在线${label()}节点（${onlineNodes().length}）`
       : overview ? "暂无可升级节点" : "暂未读取升级状态";
     $("storeUpgradeStart").disabled = busy || isActive() || !hasNewVersion;
     $("storeUpgradeRefresh").disabled = busy;
@@ -57,25 +62,25 @@ export function bindStoreUpgrades(request, getSession) {
     const entry = $("storeUpgradeEntryState");
     entry.textContent = isActive() ? "升级进行中" : busy ? "读取中" : loadError ? "读取失败"
       : hasNewVersion ? "有新版可用" : allCurrent ? "已是最新" : !overview ? "尚未读取"
-      : !storeNodes().length ? "暂无商店节点" : !onlineNodes().length ? "暂无在线节点" : "版本待确认";
+      : !storeNodes().length ? `暂无${label()}节点` : !onlineNodes().length ? "暂无在线节点" : "版本待确认";
     entry.dataset.state = loadError ? "error" : isActive() ? "active" : hasNewVersion ? "outdated" : "idle";
   }
   function render() {
-    $("storeUpgradeVersion").textContent = `最新版本 ${overview?.latestVersion || "尚未发布"}`;
+    $("storeUpgradeVersion").textContent = `${label()} · 最新版本 ${overview?.latestVersion || "尚未发布"}`;
     $("storeUpgradeDialogVersion").textContent = $("storeUpgradeVersion").textContent;
     $("storeUpgradeBatch").textContent = batch ? `批次：${batch.batchId} · 目标 ${batch.version} · ${isActive() ? "进行中" : "已结束"}` : "";
     const results = new Map((batch?.nodes || []).map((node) => [node.connectorId, node]));
     const rows = storeNodes().map((node) => ({ node, result: results.get(node.connectorId) }));
     // Retain the original batch snapshot even if a node has since been removed or disabled.
     for (const result of batch?.nodes || []) {
-      if (overview?.nodes.some((node) => node.connectorId === result.connectorId && node.kind !== "store")) continue;
+      if (overview?.nodes.some((node) => node.connectorId === result.connectorId && node.kind !== kind)) continue;
       if (!rows.some(({ node }) => node.connectorId === result.connectorId)) rows.push({ node: result, result });
     }
     $("storeUpgradeNodes").replaceChildren(...rows.map(({ node, result }) => {
       const row = element("li", "upgrade-row"); row.setAttribute("role", "row");
       row.dataset.connectorId = node.connectorId;
       const name = cell("节点", undefined, "upgrade-name");
-      const icon = element("img"); icon.src = "./icon-device-desktop.svg"; icon.alt = "";
+      const icon = element("img"); icon.src = kind === "screenshot" ? "./icon-camera.svg" : "./icon-building-store.svg"; icon.alt = "";
       name.append(icon, element("strong", "", node.name || node.connectorId));
       const system = { "windows-amd64": "Windows · x64", "darwin-arm64": "macOS · Apple Silicon", "darwin-amd64": "macOS · Intel", "linux-amd64": "Linux · x64" }[node.target] || node.target || "未上报";
       const target = cell("系统", system, "upgrade-system");
@@ -120,21 +125,22 @@ export function bindStoreUpgrades(request, getSession) {
     const current = ++epoch; busy = true; loadError = false; controls();
     if (!poll) {
       $("storeUpgradeStatus").dataset.kind = "info";
-      $("storeUpgradeStatus").textContent = start ? "正在创建升级批次…" : "正在读取商店升级状态…";
+      $("storeUpgradeStatus").textContent = start ? "正在创建升级批次…" : `正在读取${label()}升级状态…`;
     }
     try {
       let result;
-      if (start) result = await request(active, "store-node-upgrades", { method: "POST" });
-      else if (poll && batch) result = await request(active, `store-node-upgrades/${encodeURIComponent(batch.batchId)}`);
-      else result = await request(active, "store-node-upgrades");
+      if (start) result = await request(active, endpoint(), { method: "POST" });
+      else if (poll && batch) result = await request(active, `${endpoint()}/${encodeURIComponent(batch.batchId)}`);
+      else result = await request(active, endpoint());
       if (current !== epoch || active.signal.aborted || getSession() !== active) return;
       if (start || poll) batch = result;
       else { overview = result; batch = result.latestBatch; }
       if ((start || poll) && !isActive()) {
-        const refreshed = await request(active, "store-node-upgrades");
+        const refreshed = await request(active, endpoint());
         if (current !== epoch || active.signal.aborted || getSession() !== active) return;
         overview = refreshed;
       }
+      cached.set(kind,{overview,batch,loadError:false});
       render();
       $("storeUpgradeStatus").dataset.kind = "info";
       $("storeUpgradeStatus").textContent = isActive()
@@ -152,6 +158,12 @@ export function bindStoreUpgrades(request, getSession) {
       }
     }
   }
+  for (const tab of document.querySelectorAll("[data-upgrade-kind]")) tab.addEventListener("click", () => {
+    if (busy || !["store","screenshot"].includes(tab.dataset.upgradeKind) || kind === tab.dataset.upgradeKind) return;
+    cached.set(kind,{overview,batch,loadError}); cancelTimer(); epoch++; kind=tab.dataset.upgradeKind;
+    const saved=cached.get(kind); overview=saved?.overview; batch=saved?.batch; loadError=saved?.loadError || false;
+    $("storeUpgradeStatus").textContent=""; render(); load();
+  });
   $("storeUpgradeStart").addEventListener("click", () => {
     if (!$("storeUpgradeStart").disabled) {
       load(false, true);
@@ -161,7 +173,7 @@ export function bindStoreUpgrades(request, getSession) {
   return {
     show() { $("storeUpgradeWorkspace").hidden = false; load(); },
     reset() {
-      epoch++; cancelTimer(); busy = false; loadError = false; overview = undefined; batch = undefined;
+      epoch++; cancelTimer(); cached.clear(); kind="store"; busy = false; loadError = false; overview = undefined; batch = undefined;
       $("storeUpgradeWorkspace").hidden = true;
       $("storeUpgradeStatus").textContent = ""; delete $("storeUpgradeStatus").dataset.kind; render();
     },

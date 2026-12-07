@@ -514,7 +514,7 @@ async fn connect_ws(
                             firebase_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),
-                            upgrade_state: (!screenshot).then_some(state.as_ref()),
+                            upgrade_state: Some(state.as_ref()),
                         },
                         move |endpoint, connector_version| {
                             if screenshot && endpoint.is_some() {

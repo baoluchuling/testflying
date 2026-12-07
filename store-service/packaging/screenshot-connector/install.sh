@@ -70,6 +70,10 @@ if [ "$(/usr/bin/id -u)" -ne 0 ]; then
     user=$(/usr/bin/id -un)
     uid=$(/usr/bin/id -u)
     validate_package
+    if [ "$mode" = --register ]; then
+        "$root/screenshot-connector" --prepare-updater "$config" ||
+            fail 'Cannot prepare the screenshot updater. Download the complete latest package and keep connector.json.'
+    fi
     if [ "$mode" = --permissions ]; then
         if permissions_guide; then
             exec /usr/bin/sudo -- /bin/sh "$root/install.sh" --restart "$PATH"

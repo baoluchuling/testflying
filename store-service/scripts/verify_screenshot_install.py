@@ -115,6 +115,11 @@ generation.write_text(str(int(generation.read_text())+1 if generation.exists() e
         assert "/Library/LaunchDaemons/" not in installer
         script = package / "install.sh"
         script.write_text(installer)
+        binary.write_text(f"#!{sys.executable} -B\n" + "import json,os,sys\n" +
+            "assert sys.argv[1:]==['--prepare-updater',os.environ['FIXTURE_PACKAGE']+'/connector.json']\n" +
+            "assert os.environ['FIXTURE_PRIVILEGED']=='0'\n" +
+            "with open(os.environ['FIXTURE_LOG'],'a') as log: log.write(json.dumps({'tool':'prepare','args':sys.argv[1:],'privileged':'0'})+'\\n')\n" +
+            "sys.exit(int(os.environ.get('FIXTURE_PREPARE_FAIL','0')))\n")
 
         def events() -> list[dict]:
             return [json.loads(line) for line in event_log.read_text().splitlines()] if event_log.exists() else []
@@ -168,9 +173,12 @@ generation.write_text(str(int(generation.read_text())+1 if generation.exists() e
 
         run(["--unknown"], 1)
         assert not plist.exists() and not any(e['tool'] == 'open' for e in events())
+        run([], 1, {"FIXTURE_PREPARE_FAIL": "1"})
+        assert not plist.exists() and not any(e['tool'] in ('open', 'sudo') for e in events())
         text = run([])
         assert '未确认授权' in text and generation() == 1
         assert not any(e['tool'] == 'open' for e in events())
+        assert [e['tool'] for e in events()].index('prepare') < [e['tool'] for e in events()].index('sudo')
         original_plist = plist.read_bytes()
         before = len(events())
         run(["--permissions"])

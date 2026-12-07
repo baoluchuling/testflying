@@ -40,7 +40,7 @@
         <p id="nodeOverviewEmpty" class="app-empty" hidden>暂无节点。点击「添加节点」创建，再从列表安装。</p>
         <p id="nodeOverviewStatus" class="hint" role="status" aria-live="polite"></p>
       </section>
-      <button id="storeUpgradeOpen" class="upgrade-entry quiet" type="button" data-panel="nodes" aria-haspopup="dialog" aria-controls="storeUpgradeDialog"><span class="upgrade-entry-icon"><img src="./icon-refresh.svg" alt=""></span><strong>商店节点升级</strong><span id="storeUpgradeVersion" class="upgrade-entry-version"></span><span id="storeUpgradeEntryState" class="upgrade-entry-state"></span><span class="upgrade-entry-link">查看详情<img src="./icon-chevron-down.svg" alt=""></span></button>
+      <button id="storeUpgradeOpen" class="upgrade-entry quiet" type="button" data-panel="nodes" aria-haspopup="dialog" aria-controls="storeUpgradeDialog"><span class="upgrade-entry-icon"><img src="./icon-refresh.svg" alt=""></span><strong>节点升级</strong><span id="storeUpgradeVersion" class="upgrade-entry-version"></span><span id="storeUpgradeEntryState" class="upgrade-entry-state"></span><span class="upgrade-entry-link">查看详情<img src="./icon-chevron-down.svg" alt=""></span></button>
       <details id="screenshotSkillWorkspace" class="settings-panel skill-settings" data-panel="settings" data-settings-section="skill" role="tabpanel" aria-labelledby="settingsTabSkill" hidden>
         <summary>截图 Skill · 自动更新</summary>
         <h2>截图 Skill</h2><p class="muted">管理截图任务使用的 Skill 与发布版本。</p>
@@ -244,15 +244,16 @@
   </dialog>
 
   <dialog id="storeUpgradeDialog" class="node-install-dialog upgrade-dialog" aria-labelledby="storeUpgradeHeading">
-    <header class="install-header"><h2 id="storeUpgradeHeading">商店节点升级</h2><button id="storeUpgradeClose" type="button" class="quiet icon-button" aria-label="关闭商店节点升级" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <header class="install-header"><h2 id="storeUpgradeHeading">节点升级</h2><button id="storeUpgradeClose" type="button" class="quiet icon-button" aria-label="关闭节点升级" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="app-platform-tabs" role="tablist" aria-label="升级节点类型"><button type="button" role="tab" aria-selected="true" data-upgrade-kind="store" aria-controls="storeUpgradeWorkspace">商店节点</button><button type="button" role="tab" aria-selected="false" data-upgrade-kind="screenshot" aria-controls="storeUpgradeWorkspace">截图节点</button></div>
     <div class="upgrade-dialog-tools"><p id="storeUpgradeDialogVersion"></p><div class="upgrade-actions"><button id="storeUpgradeRefresh" type="button" class="quiet" aria-label="刷新升级状态"><img src="./icon-refresh.svg" alt="">刷新状态</button><button id="storeUpgradeStart" type="button" disabled>暂无可升级节点</button></div></div>
     <div class="install-body"><section id="storeUpgradeWorkspace" hidden>
-        <div class="upgrade-toolbar"><p class="upgrade-intro">仅升级点击时在线且启用的商店节点，离线节点本次跳过。</p></div>
+        <div class="upgrade-toolbar"><p class="upgrade-intro">仅升级所选类型中点击时在线且启用的节点，离线节点本次跳过。</p></div>
         <p id="storeUpgradeBatch" class="account-metadata"></p>
         <div class="upgrade-table" role="table" aria-label="商店节点升级状态"><div class="upgrade-table-header" role="row"><span role="columnheader">节点</span><span role="columnheader">系统</span><span role="columnheader">当前版本</span><span role="columnheader">连接状态</span><span role="columnheader">后台更新</span><span role="columnheader">升级结果</span></div><ul id="storeUpgradeNodes" role="rowgroup"></ul></div>
-        <p id="storeUpgradeEmpty" class="hint">暂无商店节点。</p>
+        <p id="storeUpgradeEmpty" class="hint">暂无该类型节点。</p>
         <p id="storeUpgradeCapabilityHint" class="upgrade-note" hidden>尚未启用后台更新的节点，需手动安装支持更新的版本。</p>
-        <div class="upgrade-footer"><details class="upgrade-help"><summary>升级说明</summary><p>发布新版不会自动安装。点击升级后，节点先等待已有任务与上传结束，再更换程序；离线节点不会自动加入本次批次。</p><p>Windows 与 macOS 的已安装商店节点支持后台升级；旧节点需先手动安装支持更新的版本。Linux 请手动安装，截图节点不参与。</p></details><p id="storeUpgradeStatus" role="status" aria-live="polite"></p></div>
+        <div class="upgrade-footer"><details class="upgrade-help"><summary>升级说明</summary><p>发布新版不会自动安装。点击升级后，节点先等待已有任务与上传结束，再更换程序；离线节点不会自动加入本次批次。</p><p>Windows 与 macOS 商店节点、macOS Apple Silicon 截图节点支持后台升级；旧节点需先手动安装一次支持更新的版本。Linux 商店节点请手动安装。截图升级等待当前任务和上传结束，保留安装路径、配置与运行账号；macOS 若提示文件权限需按安装引导重新授权。</p></details><p id="storeUpgradeStatus" role="status" aria-live="polite"></p></div>
       </section></div>
   </dialog>
 </body>

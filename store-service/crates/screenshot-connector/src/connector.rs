@@ -16,6 +16,8 @@ mod diagnostic;
 mod goal;
 #[path = "skill.rs"]
 mod skill;
+#[path = "upgrade.rs"]
+mod upgrade;
 #[path = "worker.rs"]
 mod worker;
 use diagnostic::Log;
@@ -23,7 +25,12 @@ use worker::{Config, Worker};
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-async fn connection(config: &Config, jobs: &watch::Sender<()>, log: &Log) -> Result<(), Failure> {
+async fn connection(
+    config: &Config,
+    config_path: &Path,
+    jobs: &watch::Sender<()>,
+    log: &Log,
+) -> Result<(), Failure> {
     let mut url = config.server_url.clone();
     url.set_scheme("wss").map_err(|_| "Invalid center URL")?;
     let path = format!(
@@ -49,8 +56,9 @@ async fn connection(config: &Config, jobs: &watch::Sender<()>, log: &Log) -> Res
     .await??;
     let mut channel = timeout(Duration::from_secs(10), async {
         let mut handshake = crypto::handshake(&config.message_key, &config.connector_id, true)?;
-        let registration =
-            serde_json::to_vec(&serde_json::json!({"connectorId":config.connector_id,"connectorVersion":env!("CARGO_PKG_VERSION")}))?;
+        let mut registration=serde_json::json!({"connectorId":config.connector_id,"connectorVersion":env!("CARGO_PKG_VERSION")});
+        if let Some(capability)=upgrade::capability(config_path,config){registration["screenshotUpgrade"]=capability;}
+        let registration=serde_json::to_vec(&registration)?;
         let mut buffer = vec![0; crypto::HANDSHAKE_BYTES];
         let size = handshake
             .write_message(&registration, &mut buffer)
@@ -93,7 +101,12 @@ async fn connection(config: &Config, jobs: &watch::Sender<()>, log: &Log) -> Res
                 match message? {
                     Message::Binary(bytes) => match channel.decrypt(&bytes)?.as_deref() {
                         Some(b"screenshot_job_available") => { jobs.send_replace(()); }
-                        Some(_) => return Err(crypto::error().into()),
+                        Some(bytes) => {
+                            let value:serde_json::Value=serde_json::from_slice(bytes)?;
+                            let command=serde_json::from_value(value.get("screenshotUpgrade").ok_or_else(crypto::error)?.clone())?;
+                            upgrade::notify(config_path,config,command)?;
+                            log.event(None,"upgrade.notified");
+                        },
                         None => {}
                     },
                     Message::Ping(bytes) => timeout(Duration::from_secs(5), write.send(Message::Pong(bytes))).await??,
@@ -106,11 +119,11 @@ async fn connection(config: &Config, jobs: &watch::Sender<()>, log: &Log) -> Res
     }
 }
 
-async fn reconnect(config: &Config, jobs: watch::Sender<()>, log: &Log) {
+async fn reconnect(config: &Config, config_path: &Path, jobs: watch::Sender<()>, log: &Log) {
     let mut delay = 1;
     loop {
         let started = Instant::now();
-        match connection(config, &jobs, log).await {
+        match connection(config, config_path, &jobs, log).await {
             Ok(()) => log.event(None, "center_disconnected"),
             Err(_) => log.event(None, "center_connection_failed"),
         }
@@ -124,6 +137,7 @@ async fn reconnect(config: &Config, jobs: watch::Sender<()>, log: &Log) {
 
 async fn drain(
     worker: &Worker<'_>,
+    config_path: &Path,
     mut jobs: watch::Receiver<()>,
     mut stop: watch::Receiver<bool>,
 ) {
@@ -132,12 +146,16 @@ async fn drain(
         tokio::select! {
             _ = stop.changed() => return,
             result = jobs.changed() => { if result.is_err() { return; } }
-            _ = sleep(Duration::from_secs(5)), if retry => {}
+            _ = sleep(Duration::from_secs(5)), if retry || upgrade::managed() => {}
         }
-        if *stop.borrow() {
+        if *stop.borrow() || !upgrade::parent_alive() {
             return;
         }
         retry = loop {
+            if !upgrade::parent_alive() {
+                return;
+            }
+            let _activity = upgrade::Activity::enter(config_path);
             match worker.once(&mut stop).await {
                 Ok(true) => {}
                 Ok(false) => break false,
@@ -160,6 +178,17 @@ pub async fn run() -> Result<(), Failure> {
     }
     let mut args = env::args_os().skip(1);
     let first = args.next().ok_or("Expected connector.json")?;
+    if first == "--prepare-updater" || first == "--upgrade-manager" {
+        let config = args.next().ok_or("Expected connector.json")?;
+        if args.next().is_some() {
+            return Err("Unexpected updater arguments".into());
+        }
+        if first == "--prepare-updater" {
+            upgrade::prepare(Path::new(&config))?;
+            return Ok(());
+        }
+        return upgrade::run(Path::new(&config)).await;
+    }
     let once = first == "--once";
     let path = if once {
         args.next().ok_or("Expected connector.json")?
@@ -181,6 +210,8 @@ pub async fn run() -> Result<(), Failure> {
         ),
     );
     let config = Config::load(path).inspect_err(|_| log.event(None, "config_invalid"))?;
+    let _worker_locks = upgrade::worker_locks(path)?;
+    upgrade::initialize_activity(path);
     let worker = Worker::new(&config, path)
         .inspect_err(|_| log.event(None, "center_client_setup_failed"))?;
     let (jobs, changes) = watch::channel(());
@@ -189,7 +220,7 @@ pub async fn run() -> Result<(), Failure> {
         if once {
             worker.once(&mut stopped).await?;
         } else {
-            drain(&worker, changes, stopped).await;
+            drain(&worker, path, changes, stopped).await;
         }
         Ok(())
     };
@@ -206,7 +237,7 @@ pub async fn run() -> Result<(), Failure> {
             work.await
         }
         result = &mut work => result,
-        _ = reconnect(&config, jobs, &log), if !once => Ok(()),
+        _ = reconnect(&config, path, jobs, &log), if !once => Ok(()),
         _ = retention, if !once => Ok(()),
     };
     log.event(None, "connector_stopped");
