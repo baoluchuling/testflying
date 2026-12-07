@@ -4226,5 +4226,402 @@
       "scripts/verify_store_refactor.py": "153e2cbed619c38e55d93b197df50b92ce9b132b412ca7e442a13420227282e1",
       "scripts/web_gateway_config.py": "06776916530983aedc5d3a53dc7d7c2d251c269704a3ef625a6da07474eed107"
     }
+  },
+  "screenshotUpdaterBackupAttempt": {
+    "runId": "fdf7f21c39414f9d959377d6a179a222",
+    "status": "Fail",
+    "diagnostic": {
+      "errorType": "AssertionError",
+      "line": 27,
+      "error": ""
+    }
+  },
+  "screenshotUpdaterBackupInspection": {
+    "runId": "f97a89394a0e47f59d3b088eced422a8",
+    "backups": [
+      {
+        "path": "/opt/testflying-store-api/backups/6e40d08c74b24ac0b588ce8004017c95/screenshot-updater",
+        "files": {
+          "service.unit": 658,
+          "private-gateway.conf": 4942,
+          "service.env": 579,
+          "registry.sqlite3": 450465792,
+          "web-gateway.conf": 1319
+        },
+        "integrity": "ok"
+      },
+      {
+        "path": "/opt/testflying-store-api/backups/fdf7f21c39414f9d959377d6a179a222/screenshot-updater",
+        "files": {
+          "service.unit": 658,
+          "private-gateway.conf": 4942,
+          "service.env": 579,
+          "registry.sqlite3": 450469888,
+          "web-gateway.conf": 1319
+        },
+        "integrity": "ok"
+      }
+    ]
+  },
+  "screenshotUpdaterProductionBackup": {
+    "runId": "0dca23aa5b8f41ab9230c2920be79b49",
+    "status": "Pass",
+    "snapshots": [
+      {
+        "runId": "0dca23aa5b8f41ab9230c2920be79b49",
+        "backupPath": "/opt/testflying-store-api/backups/6e40d08c74b24ac0b588ce8004017c95/screenshot-updater",
+        "previousRelease": "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce",
+        "databaseIntegrity": "ok",
+        "databaseSha256": "a07f1b264fee8cfd55997d095c6ecb9345a1a02dea66098961f59808c289ed66",
+        "bytes": 450473290,
+        "serverAvailableBytes": 112885972992,
+        "retention": "formal production rollback snapshot",
+        "initialMetadataEstimateExceeded": true
+      },
+      {
+        "runId": "0dca23aa5b8f41ab9230c2920be79b49",
+        "backupPath": "/opt/testflying-store-api/backups/fdf7f21c39414f9d959377d6a179a222/screenshot-updater",
+        "previousRelease": "/opt/testflying-store-api/versions/1d808077be383c8f57542ad826a5e840b629c1ce",
+        "databaseIntegrity": "ok",
+        "databaseSha256": "5a76bc5622cb15f686cdb5ef52f00a26b1612b042d5eff64d3992dfb3cbb252c",
+        "bytes": 450477386,
+        "serverAvailableBytes": 112885972992,
+        "retention": "formal production rollback snapshot",
+        "initialMetadataEstimateExceeded": true
+      }
+    ],
+    "recovery": "Existing complete backups independently passed SQLite integrity checks; finalized their receipts without creating another database copy. The first 256 MiB metadata estimate was exceeded; trusted runtime capacity limits were unchanged."
+  },
+  "screenshotUpdaterReleaseBuild": {
+    "runId": "956a17d5fe694698a1c8c986e397d2ee",
+    "status": "Pass",
+    "sourceCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
+    "authorizedOfflineBuilds": [
+      {
+        "operation": "apple.build.archive",
+        "communication": "offline",
+        "status": "allowed",
+        "command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--release",
+          "-p",
+          "screenshot-connector"
+        ]
+      }
+    ],
+    "verifiedWheelHashes": [
+      {
+        "name": "cargo_zigbuild-0.20.1-py3-none-macosx_10_9_x86_64.macosx_11_0_arm64.macosx_10_9_universal2.whl",
+        "sha256": "9bb0413d7f8f32373b881c46835a4c888c29e3078282379cbe9a1d50fc25c5cc"
+      },
+      {
+        "name": "ziglang-0.14.1-py3-none-macosx_12_0_arm64.whl",
+        "sha256": "eae7d46746b8e80a4d1a8369b09f7a6aace973ee39207b1b63cfb6bb086e84dc"
+      }
+    ]
+  },
+  "screenshotUpdaterProduction": {
+    "runId": "15809659bd554dd4aeb064ee0c575368",
+    "status": "Pass",
+    "sourceCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
+    "checks": [
+      "Existing administrator session survives center replacement",
+      "store upgrade overview available through the website session and filtered by kind",
+      "screenshot upgrade overview available through the website session and filtered by kind",
+      "Downloaded existing screenshot node installer contains the exact new arm64 worker, private node trust and bootstrap launchers",
+      "Original HTTP business entry remains available",
+      "HTTP on 8443 still upgrades only that port to HTTPS",
+      "Original SQLite file, account/app relationships, credentials, forwarding settings, private TLS and all store binary bytes preserved"
+    ],
+    "nodeCount": 12,
+    "screenshotNodeCount": 6,
+    "componentVersions": {
+      "center": "0.1.12",
+      "screenshot": "0.2.12",
+      "store": "0.2.12"
+    },
+    "productionUpgradeBatchesCreated": 0,
+    "productionScreenshotJobsCreated": 0,
+    "accountCounts": {
+      "connectors": 12,
+      "accounts": 12,
+      "account_apps": 20,
+      "account_bindings": 11,
+      "app_bindings": 7,
+      "screenshot_app_bindings": 7,
+      "integrations": 1,
+      "integration_connectors": 1,
+      "screenshot_settings": 1,
+      "platform_forwarding": 2,
+      "store_account_screenshot_bindings": 5,
+      "platform_screenshot_bindings": 12,
+      "account_app_removals": 0
+    }
+  },
+  "screenshotUpdaterArtifactLifecycle": {
+    "receiptRunId": "d8987454f0bc424ebaf2c39f4fb4d9b6",
+    "receiptRunCleanup": "deleted; completion and absent run root independently observed after collector exit; no processes or transient resources remain; released bytes not measured; no retained evidence or new quarantine findings",
+    "integration": "heartbeat and binding/bootstrap/context/payload hashes verified before every managed run",
+    "audit": {
+      "command": "artifact-audit --project",
+      "unchangedHistoricalFindings": [
+        {
+          "runId": "1db3215ed081473b86a856c423cd083f",
+          "status": "retaining_evidence"
+        },
+        {
+          "runId": "40e1db9ff2e54677b5ee4bff65412593",
+          "status": "retaining_evidence"
+        },
+        {
+          "runId": "54f2240fc93741beaf04b5844736f2f6",
+          "status": "retaining_evidence"
+        },
+        {
+          "runId": "8bb74c58fb7f431299fce19753d8f672",
+          "status": "cleaning"
+        },
+        {
+          "runId": "9bff00c45b9440e9b18bde4cec846364",
+          "status": "retaining_evidence"
+        }
+      ],
+      "newFindingsFromThisTask": [],
+      "selfCheckFlagSupported": false,
+      "selfCheckFallback": "trusted payload hashes and hook heartbeat verified directly in each run"
+    },
+    "runs": [
+      {
+        "runId": "7f5da9d013f241798ddc1d952e40ef20",
+        "phase": "machine profile preparation",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "905d4f9d14874e55ab1b07d9f2e8b3cf",
+        "phase": "initial native tool setup",
+        "outcome": "Fail; recovered",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/905d4f9d14874e55ab1b07d9f2e8b3cf",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-11T11:53:14.561503+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "a67439efc15048caaf8efb475c3f25be",
+        "phase": "manifest validation",
+        "outcome": "Fail; corrected",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/a67439efc15048caaf8efb475c3f25be",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-11T20:41:50.713915+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "b9de7dd452224e8c86c95202426de426",
+        "phase": "dependency transport",
+        "outcome": "Fail; recovered",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/b9de7dd452224e8c86c95202426de426",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-12T02:33:24.600643+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "25c033d6114e4cab9d96cddcb75f17b7",
+        "phase": "native implementation checks",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "8ad3bd9db46d43908357d27276b414e5",
+        "phase": "UI and installer checks",
+        "outcome": "Fail; UI and installer assertions passed, and the runner selector was corrected in the separately passing release guard run",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/8ad3bd9db46d43908357d27276b414e5",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-14T02:23:20.495488+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "4f803692be194749ae355647fbe1a49b",
+        "phase": "final Rust regression and clippy",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "a8265da096a74f69b49a10cf4f9869b4",
+        "phase": "component release fixture checks",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "3800d18cabc34f69ad3f5bbc0363e530",
+        "phase": "verified source and independent version closure",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "6e40d08c74b24ac0b588ce8004017c95",
+        "phase": "production backup metadata estimate",
+        "outcome": "Fail; complete backup recovered",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/6e40d08c74b24ac0b588ce8004017c95",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-14T02:34:06.030737+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "fdf7f21c39414f9d959377d6a179a222",
+        "phase": "backup diagnostic",
+        "outcome": "Fail; complete backup recovered",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/fdf7f21c39414f9d959377d6a179a222",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-14T02:35:53.549753+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "f97a89394a0e47f59d3b088eced422a8",
+        "phase": "backup integrity inspection",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "0dca23aa5b8f41ab9230c2920be79b49",
+        "phase": "production backup recovery and receipts",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "956a17d5fe694698a1c8c986e397d2ee",
+        "phase": "independent center and screenshot release build",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "cb1f63ab935d4e3e9e6cc2bd5e52128e",
+        "phase": "publication probe setup",
+        "outcome": "Fail before production mutation; corrected",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": {
+          "path": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/cb1f63ab935d4e3e9e6cc2bd5e52128e",
+          "retentionMode": "compact",
+          "expiresAt": "2026-12-14T02:41:24.371938+00:00"
+        },
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      },
+      {
+        "runId": "15809659bd554dd4aeb064ee0c575368",
+        "phase": "production deployment and preservation checks",
+        "outcome": "Pass",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "releasedBytesMeasurement": "not provided by installed runtime",
+        "retainedEvidence": null,
+        "remainingProcesses": [],
+        "remainingTransientResources": [],
+        "quarantineFindings": []
+      }
+    ],
+    "formalRemoteResourcesRetained": [
+      "existing production center service",
+      "published immutable release directory",
+      "/opt/testflying-store-api/backups/6e40d08c74b24ac0b588ce8004017c95/screenshot-updater",
+      "/opt/testflying-store-api/backups/fdf7f21c39414f9d959377d6a179a222/screenshot-updater"
+    ],
+    "storeProgramsRebuilt": false,
+    "productionUpgradeBatchesCreated": 0,
+    "realMacBootstrapAndTccVerification": "not run; first manual installation required"
   }
 }
