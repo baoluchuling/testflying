@@ -19,14 +19,42 @@ struct PendingRequest {
 }
 type Pending = Arc<Mutex<HashMap<String, PendingRequest>>>;
 
+#[derive(serde::Serialize)]
+#[serde(untagged)]
+enum Outbound {
+    Existing(NodeRequest),
+    AppleReport {
+        #[serde(rename = "requestId")]
+        request_id: String,
+        #[serde(rename = "reportConfig")]
+        action: serde_json::Value,
+    },
+}
+
+impl Outbound {
+    fn request_id(&self) -> &str {
+        match self {
+            Self::Existing(request) => request.request_id(),
+            Self::AppleReport { request_id, .. } => request_id,
+        }
+    }
+}
+
+impl From<NodeRequest> for Outbound {
+    fn from(request: NodeRequest) -> Self {
+        Self::Existing(request)
+    }
+}
+
 struct Connection {
     generation: Uuid,
-    sender: mpsc::Sender<NodeRequest>,
+    sender: mpsc::Sender<Outbound>,
     logs_supported: bool,
     store_versions_supported: bool,
     async_store_images_supported: bool,
     catalog_supported: bool,
     firebase_supported: bool,
+    apple_report_config_supported: bool,
     close: watch::Sender<bool>,
     screenshot_wake: watch::Sender<()>,
     store_upgrade: watch::Sender<Option<store_update::SignedCommand>>,
@@ -45,6 +73,7 @@ pub struct Transport {
 
 pub(crate) struct RegistrationContext<'a> {
     pub firebase_supported: bool,
+    pub apple_report_config_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
     pub catalog_registry: Option<(&'a Registry, &'a str)>,
     pub upgrade_state: Option<&'a crate::ApiState>,
@@ -210,6 +239,7 @@ impl Transport {
                 async_store_images_supported: false,
                 catalog_supported: false,
                 firebase_supported: false,
+                apple_report_config_supported: false,
                 close: watch::channel(false).0,
                 screenshot_wake: watch::channel(()).0,
                 store_upgrade,
@@ -243,12 +273,13 @@ impl Transport {
         let request_id = Uuid::new_v4().to_string();
         connection
             .sender
-            .try_send(NodeRequest::Catalog(
-                store_protocol::catalog::CatalogRequest {
+            .try_send(
+                NodeRequest::Catalog(store_protocol::catalog::CatalogRequest {
                     request_id: request_id.clone(),
                     catalog_action: "refresh".into(),
-                },
-            ))
+                })
+                .into(),
+            )
             .map_err(|_| {
                 StoreError::new(
                     409,
@@ -670,7 +701,35 @@ impl Transport {
         }
     }
 
-    async fn websocket_request(&self, node_id: &str, request: NodeRequest) -> Result<StoreReply> {
+    pub(crate) fn apple_report_config_supported(&self, node_id: &str) -> bool {
+        self.connections
+            .lock()
+            .unwrap()
+            .get(node_id)
+            .is_some_and(|connection| connection.apple_report_config_supported)
+    }
+
+    pub(crate) async fn apple_report_config(
+        &self,
+        node_id: &str,
+        action: serde_json::Value,
+    ) -> Result<StoreReply> {
+        self.websocket_request(
+            node_id,
+            Outbound::AppleReport {
+                request_id: format!("apple-report:{}", Uuid::new_v4()),
+                action,
+            },
+        )
+        .await
+    }
+
+    async fn websocket_request(
+        &self,
+        node_id: &str,
+        request: impl Into<Outbound>,
+    ) -> Result<StoreReply> {
+        let request = request.into();
         let (sender, receiver) = oneshot::channel();
         let id = request.request_id().to_owned();
         let pending = {
@@ -678,15 +737,26 @@ impl Transport {
             let connection = connections.get(node_id).ok_or_else(disconnected)?;
             // A capability snapshot taken by the caller may belong to a replaced connection.
             // Check the actual recipient under the same lock as enqueueing the command.
-            if matches!(&request, NodeRequest::Firebase(_)) && !connection.firebase_supported {
+            if matches!(&request, Outbound::Existing(NodeRequest::Firebase(_)))
+                && !connection.firebase_supported
+            {
                 return Err(firebase_upgrade_required());
+            }
+            if matches!(&request, Outbound::AppleReport { .. })
+                && !connection.apple_report_config_supported
+            {
+                return Err(StoreError::new(
+                    409,
+                    "apple_report_upgrade_required",
+                    "Upgrade the Store Connector before configuring Apple reports",
+                ));
             }
             let pending = connection.pending.clone();
             pending.lock().unwrap().insert(
                 id.clone(),
                 PendingRequest {
                     sender,
-                    firebase: matches!(&request, NodeRequest::Firebase(_)),
+                    firebase: matches!(&request, Outbound::Existing(NodeRequest::Firebase(_))),
                 },
             );
             if connection.sender.try_send(request).is_err() {
@@ -717,6 +787,7 @@ impl Transport {
     ) {
         let RegistrationContext {
             firebase_supported,
+            apple_report_config_supported,
             screenshot_registry,
             catalog_registry,
             upgrade_state,
@@ -845,6 +916,7 @@ impl Transport {
                     async_store_images_supported,
                     catalog_supported,
                     firebase_supported,
+                    apple_report_config_supported,
                 },
             );
         }
@@ -908,7 +980,7 @@ impl Transport {
                 request = requests.recv() => {
                     let Some(request) = request else {break;};
                     // A canceled HTTP caller must not cause a command to be sent later.
-                    if !matches!(&request,NodeRequest::Catalog(_)) && !pending.lock().unwrap().contains_key(request.request_id()) {continue;}
+                    if !matches!(&request,Outbound::Existing(NodeRequest::Catalog(_))) && !pending.lock().unwrap().contains_key(request.request_id()) {continue;}
                     let Ok(text) = serde_json::to_string(&request) else {break;};
                     let Ok(records)=channel.encrypt(text.as_bytes()) else {break;};
                     let mut sent=true;
@@ -1128,6 +1200,7 @@ mod firebase_tests {
                     async_store_images_supported: true,
                     catalog_supported: true,
                     firebase_supported: supported,
+                    apple_report_config_supported: false,
                     close,
                     screenshot_wake,
                     store_upgrade: watch::channel(None).0,
@@ -1169,7 +1242,7 @@ mod firebase_tests {
                 .await
         });
         let command = old_requests.recv().await.unwrap();
-        assert!(matches!(command, NodeRequest::Store(_)));
+        assert!(matches!(command, Outbound::Existing(NodeRequest::Store(_))));
         let sender = pending
             .lock()
             .unwrap()

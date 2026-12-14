@@ -9,6 +9,7 @@ import { bindStoreUpgrades } from "./store-upgrades.mjs";
 import { nodeLabel, nodeDetails } from "./versions.mjs";
 import { bindWorkspace } from "./workspace.mjs";
 import { bindNodeOverview } from "./nodes.mjs";
+import { bindAppleReports } from "./apple-reports.mjs";
 import { createSessionActivity } from "./session-activity.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -26,11 +27,12 @@ const forwarding=bindForwarding(request,()=>$("setupForm").hidden?undefined:sess
 const screenshotSettings = bindScreenshotSettings(request, () => $("setupForm").hidden ? undefined : session);
 const accounts = bindAccounts(request, () => $("setupForm").hidden ? undefined : session, workspace, values => nodeOverview.setAccounts(values));
 const screenshotSkill = bindScreenshotSkill(request, () => $("setupForm").hidden ? undefined : session);
-const storeUpgrades = bindStoreUpgrades(request, () => $("setupForm").hidden ? undefined : session);
+const storeUpgrades = bindStoreUpgrades(request, () => $("setupForm").hidden ? undefined : session, () => nodeOverview.refresh());
+const appleReports = bindAppleReports(request, () => $("setupForm").hidden ? undefined : session, workspace);
 const nodeOverview = bindNodeOverview(request, () => $("setupForm").hidden ? undefined : session, (updated) => {
   const store = $("connector").value, screenshot = $("screenshotNode").value;
   nodes = updated; renderNodes(store); renderScreenshotNodes(screenshot);
-}, installNode, (message) => workspace.showToast(message));
+}, installNode, (message) => workspace.showToast(message), appleReports.open);
 
 function installNode(node, source) {
   if (!session || !node.enabled || creatingNode || screenshotDownloading || (selectedInstallId && $("downloadButton").disabled)) return;
@@ -142,6 +144,23 @@ async function request(active, path, { method = "GET", body, binary = false, tok
       try { code = (await response.json()).error?.code; } catch { /* Do not display arbitrary server/package text. */ }
       const messages = {invalid_screenshot_skill:"Skill ZIP 无效，请检查 SKILL.md、文件路径和包大小",screenshot_skill_not_found:"该 Skill 版本不存在，请刷新版本列表",screenshot_skill_versions_busy:"历史版本仍被运行中的任务使用，请待任务结束后再发布"};
       throw new Error(messages[code] || `Skill 操作失败（${response.status}）`);
+    }
+    if (path.endsWith("/apple-report-config")) {
+      const code = await response.json().then(body => body.error?.code).catch(() => undefined);
+      const messages = {
+        apple_report_upgrade_required: "请先升级这个商店节点，重连后再配置。",
+        apple_report_challenge_expired: "配置已过期，请重新保存。",
+        apple_report_credential_invalid: "报表 Key ID 或 .p8 文件无效。",
+        apple_report_permission_denied: "Apple 拒绝访问，请检查 Key 的团队归属和报表权限。",
+        apple_report_app_not_found: "Apple 未找到用于验证的应用，请先刷新应用列表。",
+        apple_report_config_invalid: "请确认选择了此节点的 iOS 应用，并重新选择 .p8。",
+        apple_report_ios_required: "请先为此节点配置 iOS 商店账号。",
+        apple_report_storage_unavailable: "节点无法保存凭据，请检查本机数据目录权限。",
+        apple_report_busy: "节点正在处理另一笔报表配置，请稍后再试。",
+        connector_disconnected: "节点已离线，重新连接后可继续。",
+        connector_timeout: "节点响应超时，请先重新打开配置查看保存结果。",
+      };
+      throw new Error(messages[code] || `暂时无法验证 Apple 报表（${response.status}）`);
     }
     if (binary && response.status === 503) throw new Error("所选系统的程序尚未发布，请选择其他系统");
     if (path === "accounts" || path.startsWith("accounts/") || /^apps\/[^/]+\/[^/]+\/account$/.test(path)) {

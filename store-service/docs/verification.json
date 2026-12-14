@@ -20,7 +20,7 @@
   },
   "sourceHashes": {
     "AGENTS.md": "14fef86e522a3621beaee3c9b1d33bf31a9b8329d681c6a891ea5cfe9e0adfae",
-    "Cargo.lock": "9ac5aec35b0506e58f759075dd47ad0e1e01417b1afc37d5e05cdd8af93a2b1b",
+    "Cargo.lock": "a02bd5e9abcfda4940f499bc1b79fb0543a941c93fa2bbc94a1a0f1716ef934b",
     "Cargo.toml": "097fd8d3be0d21cf4f287a0d4aa426a0c734abddf2f4e23e8bc83b3616ad81d7",
     "crates/screenshot-connector/Cargo.toml": "9f0b84cb25d324792baddadf308835e442ec37c33e5ecee47e213df1e51e0499",
     "crates/screenshot-connector/src/codex_runtime.rs": "ae7a5abb8826e1c6fb9cd5ec41afa4b947b69a68fc6837735ae31eeb72e0d3e1",
@@ -31,7 +31,7 @@
     "crates/screenshot-connector/src/skill.rs": "43d80099a23fd2dc7f5169df319df60153c1bab98f8fe4ed5a63071ccd81afff",
     "crates/screenshot-connector/src/upgrade.rs": "a97f965548273d98a9ccd01a2c7d1158baf07ee70d4a1dd23123d4c66ffb7dff",
     "crates/screenshot-connector/src/worker.rs": "269bc7430fc1b079f800f5749546f96becd5b5832383679fe806bd6b3c0291af",
-    "crates/store-api/Cargo.toml": "edd4b2400fb02cf6a51a7ab800f06ef2e7b2f74001740400ef5788af5c5d3ded",
+    "crates/store-api/Cargo.toml": "824b9992cbc64c70bf077614452b5711e1a8e0070fcf078d456fe069e3f21910",
     "crates/store-api/src/accounts.rs": "d0abb1577979330e3e3e7605bbdb216bf81a48d3e1b21dcffcc74063a171376a",
     "crates/store-api/src/api_docs.rs": "fd689d12f1be759855b11e6135559922d310abdeb6fc4efb7508cf5942bbedb2",
     "crates/store-api/src/binary.rs": "5c5028fb63674276bd1f2ad46ee6f9a0393842573bacf333819b1f0ceb26e9ea",
@@ -39,7 +39,7 @@
     "crates/store-api/src/forwarding.rs": "ab7e6affc0bdcb45279c23cad3b063d7ad1911606d8fc85d797bff0b0657e96b",
     "crates/store-api/src/installer_assets.rs": "d72bb77eae5348dea41c88b6fedb3980b512856218a7834f44dc83b481035bf4",
     "crates/store-api/src/integrations.rs": "d0e11961e2ebb95ee69b543390211640519239fe0345180269b22e1b705df834",
-    "crates/store-api/src/lib.rs": "a6a8c0cfbcdd2e58cecde4ac828cdf7f02a5d05857b24da1356620ac35464612",
+    "crates/store-api/src/lib.rs": "3ad929a5a3814dfd33452487bb818702b507a590028f25670084f8099f79ad51",
     "crates/store-api/src/logs.rs": "ae3f24b7e4356da95a595c21f3eff7a1550d5d8c77f62d6e6be921a7688c77d7",
     "crates/store-api/src/main.rs": "4e43e0aa15d09f1de3a46816ca97e667b16a1925bb0652988e0df98873232e12",
     "crates/store-api/src/node_logs.rs": "0d1de46d19ddfd3c40b8d3b0f9fa7ddb08c15da4ca2c44ae0c95b54d93fb2f8f",
@@ -55,6 +55,7 @@
     "crates/store-api/src/registry/store_upgrades.rs": "703756de0dda9cd9a34e2692b5bde72e7fc79173469884a5451432048549e80f",
     "crates/store-api/src/registry.rs": "f6b7f597340ba0eabaa04e127e451b7975e04f3c2782c6d287d3dda2098ad78e",
     "crates/store-api/src/releases.rs": "7829bab7e2938d9278f3dda702c19ccf0189a4ade8097f9800282b741539f3b3",
+    "crates/store-api/src/report_config.rs": "96e754b73047fd95352697bdda0df88372557d5ea413177c407cd1e6d2e5391d",
     "crates/store-api/src/screenshot_settings.rs": "1a0e973c5928d468f0f4e2123e831ee0265febc4344bb871442fac71e8683d74",
     "crates/store-api/src/screenshot_skill.rs": "f6bf5439ee2c577cd92d7b2926ddf1f0cf6c22a50306c815ad2199ca453ac6a0",
     "crates/store-api/src/screenshots/delivery.rs": "74b3b15fe76196c7600776040819114d43edc45d5625c677f90b0716d313ae63",
@@ -64,7 +65,8 @@
     "crates/store-api/src/screenshots.rs": "bb0a8f7591a96ad432b81b75c2d17c244af096796270d04a889a0ad4150c9772",
     "crates/store-api/src/setup/account-cache.mjs": "893d72fddaecfabb3e7adfe90a69b2c722d9872397c7ed244bedac15582bd94f",
     "crates/store-api/src/setup/accounts.mjs": "447e1d28da546da4142842125d3a7fe4c21432182c396bb5ad16c7c9ea620d23",
-    "crates/store-api/src/setup/app.mjs": "47f4075c5a81a40981cad8d540f1ef260dcea0ccab592371d45cb9b8d8a1956d",
+    "crates/store-api/src/setup/app.mjs": "7f14790744b2792d3133917d46a98b9dc9bbf9b199183f0def3cb591eee08833",
+    "crates/store-api/src/setup/apple-reports.mjs": "d18e392e620870afe3ee855f4a9559c1ca0affa34d73a2f6dbc997faafd9283f",
     "crates/store-api/src/setup/fonts/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
     "crates/store-api/src/setup/fonts/OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
     "crates/store-api/src/setup/fonts/manifest.json": "6472e0f1e19660a54f09e1216daa84ba2eceb334c9c262221de5e7b47bfcf91e",
@@ -88,29 +90,30 @@
     "crates/store-api/src/setup/icons/settings.svg": "98f10cef0571a9bbaf954c8a5d368107c247215fad68bc62a6b2c7dfc0e29642",
     "crates/store-api/src/setup/icons/stack-2.svg": "e0b93c34c3bd13fbdd0cbef9c113b2cbbe242a848b935f6ffba3efc1c9c83743",
     "crates/store-api/src/setup/icons/x.svg": "f443b1f763bd3dc0f867c0a6d721b6e1f5ef79a6886e67d937ec05c60b170e16",
-    "crates/store-api/src/setup/index.html": "4d0592d074fea56b23b049e27ad49fc0ec94350ad3b71b9f3494571d2ce493c9",
+    "crates/store-api/src/setup/index.html": "8fa596fb19027fe0b8c34f7e74eab6dcbbeb7f8dcf9fef47d1d8c78310880c7c",
     "crates/store-api/src/setup/integrations.mjs": "1e12510de9980e761afeb0b67e19d27d221d2ca19f416804f7b1fc1e66edd172",
     "crates/store-api/src/setup/logs.mjs": "31eae8e0dd23055a91b1266b0b9d8ab4a6426837cfeff920e0f451e819be4de6",
-    "crates/store-api/src/setup/nodes.mjs": "35def35fbc74cd209cc0cc61dad1ebfa824c4beffb502096eecf01a357cff98b",
+    "crates/store-api/src/setup/nodes.mjs": "90830fb6ecd36d3bcaa1defbf3145e115bb816a115ccc00bbd16d1859ee25956",
     "crates/store-api/src/setup/packager.mjs": "161d277407532d2c31b661c0b7a9ccb7cbbc3a25b3ae075c71d552aa6388bac3",
     "crates/store-api/src/setup/screenshot-settings.mjs": "2f740c44ced5c13f867bdc7754abfda218fb9dd27cf0493bc3f7f4d6ccc8ddd1",
     "crates/store-api/src/setup/session-activity.mjs": "da62fc836bce58b1e20b300a411cb7ad6d3145679d0e6391013953a959760299",
     "crates/store-api/src/setup/skills.mjs": "dfc23dbc4a492e0ffccc75c204ef7238b144f1ab5dfb183f58d6501669dd64b4",
-    "crates/store-api/src/setup/store-upgrades.mjs": "500abb781984e9b7b3557dea2abc932c2a0f697fdf96fbdfde4405e5e1b2f562",
-    "crates/store-api/src/setup/style.css": "e052cb534308e214c3af8c1ea2c88ece51afe4bf0d68b3e841a0744a65159690",
+    "crates/store-api/src/setup/store-upgrades.mjs": "df36e2917f0fdff5567d28bb18751145aa4df5179db1339e284f72ed9f63915d",
+    "crates/store-api/src/setup/style.css": "3215672c693b82aff758ace1e1e575be9a8553da3f8e42bbff14df0a4fae4ea9",
     "crates/store-api/src/setup/vendor/JSZIP-LICENSE.markdown": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4",
     "crates/store-api/src/setup/vendor/jszip.min.js": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e",
     "crates/store-api/src/setup/versions.mjs": "2b5700482a36d91d6e673ac69b3d216d08203bb6606e166da5c9ebd99dfa3dff",
-    "crates/store-api/src/setup/workspace.mjs": "0d9dd2c6e035ccace31c3624d2a6781a5b729aff2c9ec089b5672dc30faab5bc",
-    "crates/store-api/src/setup.rs": "5a7e64c7ad0cf953974fd365f1162bbac7d5cf36a1ebeadb330fed7f89f57d9f",
+    "crates/store-api/src/setup/workspace.mjs": "c0c43785be4d4bb990c97af35df545dd02c8f03bee7a0e3ffec7a960307b9fd1",
+    "crates/store-api/src/setup.rs": "0e77e3572bd1a9ea799d40d2c34ae4c8ef398579b093cd697f6bd7aa4e065ad3",
     "crates/store-api/src/store_jobs.rs": "b8abc7f373a3b3a94cbfd12e2450b49f07c39a22797b8ec7250a9ef80c00d7dc",
     "crates/store-api/src/store_upgrades.rs": "ea62353810c62116db9dc1cbe62fd95a46bc955fcbc5459ca054d46767fa376c",
-    "crates/store-api/src/transport.rs": "ecd106ad444944e7f1c08270040f2caf680e236e0fccd7223825ffe838cfeb60",
+    "crates/store-api/src/transport.rs": "a8ece8ebcd4ece53b76d1a1ba77b8c398927ec32dcf8be2f936207e001be5284",
     "crates/store-api/src/uploads.rs": "691221818b0adcff1bbecbafe661fc0bf8c006bdc435bd409991a729a68c9263",
     "crates/store-api/tests/account-cache.test.mjs": "c56575bb82bee8bd811cb21922cfe5fd8886922d0b279adaf89bb96874002143",
     "crates/store-api/tests/account_screenshot_bindings.rs": "cdf2b60ca8ebf93854757584e279c1974911926f40b353b21213cb20ecfab216",
     "crates/store-api/tests/accounts.rs": "08cc7506e4068dabba7a910891d42ce6df5629bb4eb81cef621ae2472c9dd9ac",
     "crates/store-api/tests/api_docs.rs": "eadf7506256a4491356a96d87c6f64391b8ea667f448674461c9b4dcb97f0096",
+    "crates/store-api/tests/apple-report-crypto.test.mjs": "abf60a2d39665a72c41a073b5de550d5d26d447393570c6333c1be06dcd8505d",
     "crates/store-api/tests/catalog_identity.rs": "87e4b4cf74a8004d1f9b003f96ee6e8d037ead9103066de977d38762668fc0ab",
     "crates/store-api/tests/firebase.rs": "d9a86dbcfabbff78db087f138b49e7571a88b2f13569cff2da9fa311ba333aca",
     "crates/store-api/tests/forwarding.rs": "51c5594732a0327ab8ed822c72aecff2123dc8e26f3eb2dadf1c2a65d4d19e20",
@@ -126,13 +129,14 @@
     "crates/store-api/tests/store_upgrades.rs": "b2b22e754618d18d11b2dc8e41976a189ee3beb6a5ad1e20478d83e1d092f3c1",
     "crates/store-api/tests/support/mod.rs": "4ffee413b253548e079e10e327515bfb8b52ad5adff36fac19a0b81fb553da55",
     "crates/store-api/tests/uploads.rs": "d1da903aa3fea4d6d4f9fa1a9946190a22f081e85a9fe1b0d8f922d5879eface",
-    "crates/store-connector/Cargo.toml": "118790d5b6224378a22be7b6491275cb1f831b18bededbbe21f711ca19f7d507",
+    "crates/store-connector/Cargo.toml": "67dca2a94a3081b314986a84192f65eaa743f044dbddd12a7a7f693f571093c3",
     "crates/store-connector/src/catalog.rs": "d911517f8e8af48bf085aad85c121e39ede3eaaf2d6d39827581fe1292c34d4d",
     "crates/store-connector/src/firebase.rs": "a2301d0208396e64b8f83254a267b562d8c97999d7d3e680df17d785355f50e7",
     "crates/store-connector/src/image_jobs.rs": "4255e80f4cc572693e47190c78a6712e33784fd33fbdfd7de355acfec364f8f6",
     "crates/store-connector/src/install.rs": "3b24d4ee087b555a4c88455d8b2bfc968f3c5e9cfe71aea6cbfd72c76ef00228",
-    "crates/store-connector/src/lib.rs": "9e522cd479ff6325b46c5657c94a997897deb67f05a7cb14403d1134d155b2e4",
-    "crates/store-connector/src/main.rs": "53aafd15745280701d98dd77d5c0900b4801ed596094720598a934fcd774de98",
+    "crates/store-connector/src/lib.rs": "0f71c89f40342cf0f9c1a37105fded098fed359de90c16a6f4ad0aa2875745f9",
+    "crates/store-connector/src/main.rs": "9cca38db1b742a8c56ce357fd82e90b187a3956d3f6067d7984827e99713363c",
+    "crates/store-connector/src/report_config.rs": "90f41321c273bb5109d98487d9cab4482cc36790b920b2d42d24da2d463315ef",
     "crates/store-connector/src/upgrade/manager.rs": "e64551d4af7a1922211a5d6719321dc01c471c83563794c76e5d0d8c902643d5",
     "crates/store-connector/src/upgrade.rs": "5a773efad3393aa780b2ff51b75e1b3dc7866c069754d61802e9a9a812c0f25e",
     "crates/store-connector/src/upgrade_os.rs": "a062b5b0ef19832475851a9e52ba4165b4bf0baa4e58ce2d1303e092347a9198",
@@ -182,7 +186,7 @@
     "packaging/connector/install.sh": "79758cbc8ed35f3776bfca57681c4f3eceb0a3a38490e703452f41049a677472",
     "packaging/connector/start.cmd": "8d004a7f62d2a5028b308d4c6f22d3dcece518ec4eb2f4543614718c5e8ad5e5",
     "packaging/connector/start.sh": "bddd788b816ef5345c2700a178f4db9b3b9dfdf8c81283d7e791fc6865d5bb3c",
-    "packaging/connector-versions.json": "0d8e57453e944beaa540dc4789a1e48c2159da03b3c9b208aa33ad9919551ff1",
+    "packaging/connector-versions.json": "794d937804ff11dcf878cb90d5fdaea0b290b6829a5e71da3a14578cfa65ed70",
     "packaging/screenshot-connector/README.md": "c640b5e6e4aa3bad94ba0a3064849c841769befbdbd36496dde356c6ac406daf",
     "packaging/screenshot-connector/install.sh": "21cfa63d7cdbd6fd1fc63f1c9bc2dca650bc6f96166b305057fc99a362eb5fe0",
     "packaging/screenshot-connector/run.sh": "d62065249bb26c73aa33f87ff34f239ba2345103d8bcd18f8f73d13ee7fe7531",
@@ -6348,5 +6352,140 @@
     "remainingTemporaryResources": [],
     "realDuoSimulatorExecution": "Not Run; requires configured Mac",
     "realExternalCallback": "Not Run; receiver screen adaptation remains external responsibility"
+  },
+  "appleReportRemoteConfig": {
+    "runId": "7415a5859f2a42a687ceb48706027c7d",
+    "status": "Pass",
+    "checks": [
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-connector",
+          "--lib",
+          "report_config"
+        ],
+        "exitCode": 0,
+        "outputTail": "Compiling errno v0.3.14\n   Compiling futures-core v0.3.34\n   Compiling once_cell v1.21.4\n   Compiling log v0.4.34\n   Compiling parking_lot_core v0.9.12\n   Compiling synstructure v0.14.0\n   Compiling ring v0.17.14\n   Compiling zerofrom-derive v0.1.8\n   Compiling yoke-derive v0.8.4\n   Compiling zerovec-derive v0.11.7\n   Compiling displaydoc v0.2.7\n   Compiling zerofrom v0.1.8\n   Compiling http v1.5.0\n   Compiling scopeguard v1.2.0\n   Compiling zerocopy v0.8.63\n   Compiling yoke v0.8.4\n   Compiling lock_api v0.4.14\n   Compiling getrandom v0.3.4\n   Compiling serde_core v1.0.229\n   Compiling zerovec v0.11.9\n   Compiling parking_lot v0.12.5\n   Compiling tokio-macros v2.7.2\n   Compiling signal-hook-registry v1.4.8\n   Compiling mio v1.2.4\n   Compiling socket2 v0.6.5\n   Compiling base64ct v1.8.3\n   Compiling httparse v1.10.1\n   Compiling untrusted v0.9.0\n   Compiling tinystr v0.8.5\n   Compiling ppv-lite86 v0.2.21\n   Compiling pem-rfc7468 v0.7.0\n   Compiling tokio v1.54.1\n   Compiling writeable v0.6.4\n   Compiling utf_types v1.0.0\n   Compiling thiserror v2.0.21\n   Compiling litemap v0.8.3\n   Compiling icu_locale_core v2.4.0\n   Compiling utf8_iter v1.1.0\n   Compiling der v0.7.10\n   Compiling potential_utf v0.1.6\n   Compiling zerotrie v0.2.5\n   Compiling futures-macro v0.3.34\n   Compiling thiserror-impl v2.0.21\n   Compiling rustls-pki-types v1.15.1\n   Compiling icu_properties_data v2.4.0\n   Compiling icu_normalizer_data v2.4.0\n   Compiling futures-sink v0.3.34\n   Compiling bitflags v2.13.2\n   Compiling slab v0.4.12\n   Compiling futures-task v0.3.34\n   Compiling percent-encoding v2.3.2\n   Compiling futures-util v0.3.34\n   Compiling spki v0.7.3\n   Compiling icu_provider v2.4.0\n   Compiling icu_collections v2.4.0\n   Compiling http-body v1.1.0\n   Compiling tracing-core v0.1.36\n   Compiling inout v0.1.4\n   Compiling serde v1.0.229\n   Compiling simd-adler32 v0.3.10\n   Compiling zmij v1.0.23\n   Compiling core-foundation-sys v0.8.7\n   Compiling semver v1.0.28\n   Compiling rustc_version v0.4.1\n   Compiling tracing v0.1.44\n   Compiling cipher v0.4.4\n   Compiling pkcs8 v0.10.2\n   Compiling num-integer v0.1.47\n   Compiling serde_derive v1.0.229\n   Compiling universal-hash v0.5.1\n   Compiling rustls v0.23.46\n   Compiling serde_json v1.0.154\n   Compiling crc32fast v1.5.3\n   Compiling tower-service v0.3.3\n   Compiling opaque-debug v0.3.1\n   Compiling memchr v2.8.3\n   Compiling icu_normalizer v2.4.0\n   Compiling icu_properties v2.4.0\n   Compiling form_urlencoded v1.2.2\n   Compiling rustls-webpki v0.103.16\n   Compiling rand_core v0.9.5\n   Compiling try-lock v0.2.5\n   Compiling adler2 v2.0.1\n   Compiling idna_adapter v1.2.2\n   Compiling want v0.3.2\n   Compiling rand_chacha v0.9.0\n   Compiling sync_wrapper v1.0.2\n   Compiling hmac v0.12.1\n   Compiling ff v0.13.1\n   Compiling base16ct v0.2.0\n   Compiling base64 v0.22.1\n   Compiling time-core v0.1.9\n   Compiling httpdate v1.0.3\n   Compiling getrandom v0.4.3\n   Compiling atomic-waker v1.1.2\n   Compiling tower-layer v0.3.3\n   Compiling num-conv v0.2.2\n   Compiling time-macros v0.2.32\n   Compiling hyper v1.12.0\n   Compiling sec1 v0.7.3\n   Compiling group v0.13.0\n   Compiling rand v0.9.5\n   Compiling idna v1.1.0\n   Compiling miniz_oxide v0.9.1\n   Compiling polyval v0.6.2\n   Compiling curve25519-dalek v4.1.3\n   Compiling futures-channel v0.3.34\n   Compiling sha2 v0.10.9\n   Compiling sha1 v0.10.7\n   Compiling aead v0.5.2\n   Compiling crypto-bigint v0.5.5\n   Compiling powerfmt v0.2.1\n   Compiling data-encoding v2.11.1\n   Compiling ipnet v2.12.2\n   Compiling mime v0.3.17\n   Compiling base64 v0.23.1\n   Compiling unicase v2.10.0\n   Compiling deranged v0.5.9\n   Compiling hyper-util v0.1.21\n   Compiling elliptic-curve v0.13.8\n   Compiling mime_guess v2.0.5\n   Compiling flate2 v1.1.10\n   Compiling time v0.3.55\n   Compiling ghash v0.5.1\n   Compiling tokio-rustls v0.26.6\n   Compiling url v2.5.8\n   Compiling tower v0.5.3\n   Compiling poly1305 v0.8.0\n   Compiling num-bigint v0.4.8\n   Compiling aes v0.8.4\n   Compiling ctr v0.9.2\n   Compiling chacha20 v0.9.1\n   Compiling snow v0.10.0\n   Compiling http-body-util v0.1.5\n   Compiling signature v2.2.0\n   Compiling rustix v1.1.6\n   Compiling ryu v1.0.23\n   Compiling siphasher v1.0.4\n   Compiling phf_shared v0.12.1\n   Compiling serde_urlencoded v0.7.1\n   Compiling chacha20poly1305 v0.10.1\n   Compiling aes-gcm v0.10.3\n   Compiling simple_asn1 v0.6.4\n   Compiling pem v3.0.6\n   Compiling rfc6979 v0.4.0\n   Compiling miniz_oxide v0.8.9\n   Compiling core-foundation v0.10.1\n   Compiling iana-time-zone v0.1.65\n   Compiling security-framework-sys v2.17.0\n   Compiling fdeflate v0.3.7\n   Compiling webpki-roots v1.0.11\n   Compiling rand_chacha v0.3.1\n   Compiling blake2 v0.10.6\n   Compiling chrono-tz v0.10.4\n   Compiling hex v0.4.3\n   Compiling spin v0.9.9\n   Compiling zune-core v0.5.3\n   Compiling pxfm v0.1.30\n   Compiling num-bigint-dig v0.8.6\n   Compiling lazy_static v1.5.1\n   Compiling zune-jpeg v0.5.15\n   Compiling png v0.18.1\n   Compiling rand v0.8.8\n   Compiling hyper-rustls v0.27.10\n   Compiling moxcms v0.8.1\n   Compiling security-framework v3.7.0\n   Compiling chrono v0.4.45\n   Compiling ecdsa v0.16.9\n   Compiling jsonwebtoken v9.3.1\n   Compiling phf v0.12.1\n   Compiling tower-http v0.6.11\n   Compiling uuid v1.29.0\n   Compiling primeorder v0.13.6\n   Compiling tungstenite v0.29.0\n   Compiling num-iter v0.1.46\n   Compiling bumpalo v3.20.3\n   Compiling zip v2.6.1\n   Compiling fastrand v2.5.0\n   Compiling bytemuck v1.25.2\n   Compiling hashbrown v0.17.1\n   Compiling byteorder-lite v0.1.0\n   Compiling equivalent v1.0.3\n   Compiling utf-8 v0.7.6\n   Compiling image v0.25.10\n   Compiling indexmap v2.14.2\n   Compiling tungstenite v0.28.0\n   Compiling tokio-tungstenite v0.29.0\n   Compiling tempfile v3.27.0\n   Compiling zopfli v0.8.4\n   Compiling store-protocol v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-protocol)\n   Compiling p256 v0.13.2\n   Compiling reqwest v0.12.28\n   Compiling rustls-native-certs v0.8.5\n   Compiling axum-core v0.5.6\n   Compiling pkcs1 v0.7.5\n   Compiling serde_path_to_error v0.1.20\n   Compiling fs2 v0.4.3\n   Compiling md5 v0.7.0\n   Compiling matchit v0.8.4\n   Compiling rsa v0.9.10\n   Compiling tokio-tungstenite v0.28.0\n   Compiling axum v0.8.9\n   Compiling store-update v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-update)\n   Compiling store-provider v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-provider)\n   Compiling store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\n    Finished `test` profile [unoptimized] target(s) in 1m 00s\n     Running unittests src/lib.rs (/private/tmp/codex-artifacts/7415a5859f2a42a687ceb48706027c7d/tmp/target/debug/deps/store_connector-3b0c893ab865c9c4)\n\nrunning 1 test\ntest report_config::tests::credential_is_bound_to_node_and_app_and_cannot_be_replayed ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 1.25s\n\n"
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-api",
+          "--lib",
+          "transport"
+        ],
+        "exitCode": 0,
+        "outputTail": " Downloading crates ...\n  Downloaded fallible-streaming-iterator v0.1.9\n  Downloaded fallible-iterator v0.3.0\n  Downloaded pkg-config v0.3.34\n  Downloaded hashlink v0.11.1\n  Downloaded foldhash v0.2.0\n  Downloaded hashbrown v0.16.1\n  Downloaded rusqlite v0.38.0\n  Downloaded vcpkg v0.2.15\n  Downloaded libsqlite3-sys v0.36.0\n   Compiling pkg-config v0.3.34\n   Compiling vcpkg v0.2.15\n   Compiling foldhash v0.2.0\n   Compiling fallible-iterator v0.3.0\n   Compiling hashbrown v0.16.1\n   Compiling fallible-streaming-iterator v0.1.9\n   Compiling store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\n   Compiling libsqlite3-sys v0.36.0\n   Compiling hashlink v0.11.1\n   Compiling rusqlite v0.38.0\n   Compiling store-api v0.1.14 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-api)\n    Finished `test` profile [unoptimized] target(s) in 13.91s\n     Running unittests src/lib.rs (/private/tmp/codex-artifacts/7415a5859f2a42a687ceb48706027c7d/tmp/target/debug/deps/store_api-935b8f43a8b0fb57)\n\nrunning 6 tests\ntest transport::stalled_writer_tests::stalled_socket_write_has_a_deadline ... ok\ntest transport::firebase_tests::replacement_connection_rechecks_capability_atomically_and_remains_usable ... ok\ntest screenshots::notification::tests::http_transport_retries_exact_body_and_reconciles_without_coverage_shortcut ... ok\ntest transport::firebase_tests::wrong_kind_disabled_and_offline_fail_before_dispatch ... ok\ntest transport::image_status_tests::image_admission_and_status_bypass_business_lock_and_health_negotiates_http_capability ... ok\ntest transport::firebase_tests::replies_reject_secrets_mismatch_status_size_and_mask_arbitrary_errors ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 0.06s\n\n"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "crates/store-api/src/setup/apple-reports.mjs"
+        ],
+        "exitCode": 0,
+        "outputTail": ""
+      },
+      {
+        "command": [
+          "node",
+          "--test",
+          "crates/store-api/tests/setup-package.test.mjs",
+          "crates/store-api/tests/apple-report-crypto.test.mjs"
+        ],
+        "exitCode": 0,
+        "outputTail": "✔ only the addressed node and app can decrypt the submitted report credential (79.437916ms)\n✔ one Windows node contains both accounts, safe relative paths and unchanged executable (29.349625ms)\n✔ Apple-only configuration does not bundle or retain Google credentials (4.511417ms)\n✔ Google-only Unix package uses the same identity and a working-directory-aware launcher (7.1055ms)\n✔ program-only upgrades leave configuration and shop credentials out of the ZIP (8.826916ms)\n✔ upgrade trust rejects node, target, protocol, HTTPS and public-key mismatches (11.013917ms)\n✔ invalid or oversized credentials fail before any installation work (0.354292ms)\n✔ archive rejects injected files, unsafe paths and invalid center identity (2.19275ms)\n✔ missing launch assets or unsupported targets never produce a misleading package (2.953ms)\nℹ tests 9\nℹ suites 0\nℹ pass 9\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 191.533083\n"
+      },
+      {
+        "command": [
+          "cargo",
+          "clippy",
+          "--locked",
+          "-p",
+          "store-connector",
+          "-p",
+          "store-api",
+          "--lib",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exitCode": 0,
+        "outputTail": "\n    Checking itoa v1.0.18\n    Checking bytes v1.12.1\n    Checking zerofrom v0.1.8\n    Checking stable_deref_trait v1.2.1\n    Checking yoke v0.8.4\n    Checking pin-project-lite v0.2.17\n    Checking generic-array v0.14.9\n    Checking log v0.4.34\n    Checking getrandom v0.2.17\n    Checking cpufeatures v0.2.17\n    Checking errno v0.3.14\n    Checking futures-core v0.3.34\n    Checking rand_core v0.6.4\n    Checking once_cell v1.21.4\n    Checking http v1.5.0\n    Checking zerovec v0.11.9\n    Checking libm v0.2.16\n    Checking crypto-common v0.1.6\n    Checking block-buffer v0.10.4\n    Checking digest v0.10.7\n    Checking scopeguard v1.2.0\n    Checking parking_lot_core v0.9.12\n    Checking lock_api v0.4.14\n    Checking zerocopy v0.8.63\n    Checking signal-hook-registry v1.4.8\n    Checking parking_lot v0.12.5\n    Checking socket2 v0.6.5\n    Checking num-traits v0.2.19\n    Checking mio v1.2.4\n    Checking base64ct v1.8.3\n    Checking untrusted v0.9.0\n    Checking pem-rfc7468 v0.7.0\n    Checking ring v0.17.14\n    Checking tokio v1.54.1\n    Checking serde_core v1.0.229\n    Checking getrandom v0.3.4\n    Checking tinystr v0.8.5\n    Checking writeable v0.6.4\n    Checking litemap v0.8.3\n    Checking bitflags v2.13.2\n    Checking utf_types v1.0.0\n    Checking icu_locale_core v2.4.0\n    Checking utf8_iter v1.1.0\n    Checking httparse v1.10.1\n    Checking der v0.7.10\n    Checking ppv-lite86 v0.2.21\n    Checking zerotrie v0.2.5\n    Checking potential_utf v0.1.6\n    Checking rustls-pki-types v1.15.1\n    Checking futures-sink v0.3.34\n    Checking percent-encoding v2.3.2\n    Checking futures-task v0.3.34\n    Checking slab v0.4.12\n    Checking spki v0.7.3\n    Checking thiserror v2.0.21\n    Checking futures-util v0.3.34\n    Checking icu_collections v2.4.0\n    Checking icu_provider v2.4.0\n    Checking http-body v1.1.0\n    Checking inout v0.1.4\n    Checking tracing-core v0.1.36\n    Checking core-foundation-sys v0.8.7\n    Checking simd-adler32 v0.3.10\n    Checking cipher v0.4.4\n    Checking pkcs8 v0.10.2\n    Checking tracing v0.1.44\n    Checking icu_properties_data v2.4.0\n    Checking icu_normalizer_data v2.4.0\n    Checking num-integer v0.1.47\n    Checking universal-hash v0.5.1\n    Checking memchr v2.8.3\n    Checking opaque-debug v0.3.1\n    Checking tower-service v0.3.3\n    Checking serde v1.0.229\n    Checking icu_properties v2.4.0\n    Checking icu_normalizer v2.4.0\n    Checking zmij v1.0.23\n    Checking rustls-webpki v0.103.16\n    Checking form_urlencoded v1.2.2\n    Checking rand_core v0.9.5\n    Checking adler2 v2.0.1\n    Checking try-lock v0.2.5\n    Checking rand_chacha v0.9.0\n    Checking rustls v0.23.46\n    Checking want v0.3.2\n    Checking idna_adapter v1.2.2\n    Checking serde_json v1.0.154\n    Checking crc32fast v1.5.3\n    Checking hmac v0.12.1\n    Checking ff v0.13.1\n    Checking sync_wrapper v1.0.2\n    Checking tower-layer v0.3.3\n    Checking base64 v0.22.1\n    Checking httpdate v1.0.3\n    Checking atomic-waker v1.1.2\n    Checking base16ct v0.2.0\n    Checking hyper v1.12.0\n    Checking sec1 v0.7.3\n    Checking group v0.13.0\n    Checking idna v1.1.0\n    Checking rand v0.9.5\n    Checking miniz_oxide v0.9.1\n    Checking polyval v0.6.2\n    Checking sha2 v0.10.9\n    Checking sha1 v0.10.7\n    Checking aead v0.5.2\n    Checking crypto-bigint v0.5.5\n    Checking futures-channel v0.3.34\n    Checking time-core v0.1.9\n    Checking data-encoding v2.11.1\n    Checking deranged v0.5.9\n    Checking ipnet v2.12.2\n    Checking mime v0.3.17\n    Checking num-conv v0.2.2\n    Checking powerfmt v0.2.1\n    Checking base64 v0.23.1\n    Checking elliptic-curve v0.13.8\n    Checking tokio-rustls v0.26.6\n    Checking time v0.3.55\n    Checking hyper-util v0.1.21\n    Checking flate2 v1.1.10\n    Checking ghash v0.5.1\n    Checking url v2.5.8\n    Checking getrandom v0.4.3\n    Checking tower v0.5.3\n    Checking num-bigint v0.4.8\n    Checking poly1305 v0.8.0\n    Checking aes v0.8.4\n    Checking ctr v0.9.2\n    Checking chacha20 v0.9.1\n    Checking http-body-util v0.1.5\n    Checking signature v2.2.0\n    Checking ryu v1.0.23\n    Checking siphasher v1.0.4\n    Checking chacha20poly1305 v0.10.1\n    Checking serde_urlencoded v0.7.1\n    Checking aes-gcm v0.10.3\n    Checking phf_shared v0.12.1\n    Checking simple_asn1 v0.6.4\n    Checking curve25519-dalek v4.1.3\n    Checking pem v3.0.6\n    Checking rfc6979 v0.4.0\n    Checking miniz_oxide v0.8.9\n    Checking fdeflate v0.3.7\n    Checking iana-time-zone v0.1.65\n    Checking webpki-roots v1.0.11\n    Checking blake2 v0.10.6\n    Checking pxfm v0.1.30\n    Checking hex v0.4.3\n    Checking unicase v2.10.0\n    Checking zune-core v0.5.3\n    Checking snow v0.10.0\n    Checking mime_guess v2.0.5\n    Checking zune-jpeg v0.5.15\n    Checking png v0.18.1\n    Checking hyper-rustls v0.27.10\n    Checking chrono v0.4.45\n    Checking jsonwebtoken v9.3.1\n    Checking ecdsa v0.16.9\n    Checking phf v0.12.1\n    Checking rustix v1.1.6\n    Checking tower-http v0.6.11\n    Checking uuid v1.29.0\n    Checking primeorder v0.13.6\n    Checking tungstenite v0.29.0\n    Checking moxcms v0.8.1\n    Checking security-framework-sys v2.17.0\n    Checking core-foundation v0.10.1\n    Checking rand_chacha v0.3.1\n    Checking fastrand v2.5.0\n    Checking foldhash v0.2.0\n    Checking bumpalo v3.20.3\n    Checking equivalent v1.0.3\n    Checking spin v0.9.9\n    Checking hashbrown v0.17.1\n    Checking bytemuck v1.25.2\n    Checking byteorder-lite v0.1.0\n    Checking zopfli v0.8.4\n    Checking lazy_static v1.5.1\n    Checking hashbrown v0.16.1\n    Checking indexmap v2.14.2\n    Checking tempfile v3.27.0\n    Checking security-framework v3.7.0\n    Checking rand v0.8.8\n    Checking tokio-tungstenite v0.29.0\n    Checking p256 v0.13.2\n    Checking store-protocol v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-protocol)\n    Checking reqwest v0.12.28\n    Checking chrono-tz v0.10.4\n    Checking axum-core v0.5.6\n    Checking image v0.25.10\n    Checking num-iter v0.1.46\n    Checking serde_path_to_error v0.1.20\n    Checking fs2 v0.4.3\n    Checking md5 v0.7.0\n    Checking utf-8 v0.7.6\n    Checking matchit v0.8.4\n    Checking tungstenite v0.28.0\n    Checking axum v0.8.9\n    Checking num-bigint-dig v0.8.6\n    Checking libsqlite3-sys v0.36.0\n    Checking rustls-native-certs v0.8.5\n    Checking store-update v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-update)\n    Checking zip v2.6.1\n    Checking hashlink v0.11.1\n    Checking pkcs1 v0.7.5\n    Checking fallible-streaming-iterator v0.1.9\n    Checking fallible-iterator v0.3.0\n    Checking rsa v0.9.10\n    Checking rusqlite v0.38.0\n    Checking tokio-tungstenite v0.28.0\n    Checking store-provider v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-provider)\n    Checking store-api v0.1.14 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-api)\n    Checking store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\n    Finished `dev` profile [unoptimized] target(s) in 15.99s\n"
+      }
+    ]
+  },
+  "appleReportRemoteConfigPrevious": {
+    "runId": "647b4cccd0494d109c627b6e990f1398",
+    "status": "Fail",
+    "checks": [
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-connector",
+          "--lib",
+          "report_config"
+        ],
+        "exitCode": 0,
+        "outputTail": "   Compiling mio v1.2.4\n   Compiling socket2 v0.6.5\n   Compiling base64ct v1.8.3\n   Compiling untrusted v0.9.0\n   Compiling httparse v1.10.1\n   Compiling pem-rfc7468 v0.7.0\n   Compiling tinystr v0.8.5\n   Compiling ppv-lite86 v0.2.21\n   Compiling tokio v1.54.1\n   Compiling thiserror v2.0.21\n   Compiling litemap v0.8.3\n   Compiling writeable v0.6.4\n   Compiling utf_types v1.0.0\n   Compiling icu_locale_core v2.4.0\n   Compiling utf8_iter v1.1.0\n   Compiling potential_utf v0.1.6\n   Compiling der v0.7.10\n   Compiling zerotrie v0.2.5\n   Compiling futures-macro v0.3.34\n   Compiling thiserror-impl v2.0.21\n   Compiling rustls-pki-types v1.15.1\n   Compiling slab v0.4.12\n   Compiling futures-task v0.3.34\n   Compiling icu_properties_data v2.4.0\n   Compiling icu_normalizer_data v2.4.0\n   Compiling percent-encoding v2.3.2\n   Compiling bitflags v2.13.2\n   Compiling futures-sink v0.3.34\n   Compiling futures-util v0.3.34\n   Compiling spki v0.7.3\n   Compiling icu_provider v2.4.0\n   Compiling icu_collections v2.4.0\n   Compiling http-body v1.1.0\n   Compiling tracing-core v0.1.36\n   Compiling inout v0.1.4\n   Compiling zmij v1.0.23\n   Compiling core-foundation-sys v0.8.7\n   Compiling semver v1.0.28\n   Compiling simd-adler32 v0.3.10\n   Compiling serde v1.0.229\n   Compiling rustc_version v0.4.1\n   Compiling tracing v0.1.44\n   Compiling cipher v0.4.4\n   Compiling pkcs8 v0.10.2\n   Compiling num-integer v0.1.47\n   Compiling serde_derive v1.0.229\n   Compiling universal-hash v0.5.1\n   Compiling opaque-debug v0.3.1\n   Compiling tower-service v0.3.3\n   Compiling crc32fast v1.5.3\n   Compiling serde_json v1.0.154\n   Compiling memchr v2.8.3\n   Compiling rustls v0.23.46\n   Compiling icu_normalizer v2.4.0\n   Compiling icu_properties v2.4.0\n   Compiling form_urlencoded v1.2.2\n   Compiling rustls-webpki v0.103.16\n   Compiling rand_core v0.9.5\n   Compiling adler2 v2.0.1\n   Compiling try-lock v0.2.5\n   Compiling idna_adapter v1.2.2\n   Compiling want v0.3.2\n   Compiling rand_chacha v0.9.0\n   Compiling sync_wrapper v1.0.2\n   Compiling hmac v0.12.1\n   Compiling ff v0.13.1\n   Compiling atomic-waker v1.1.2\n   Compiling time-core v0.1.9\n   Compiling base16ct v0.2.0\n   Compiling httpdate v1.0.3\n   Compiling tower-layer v0.3.3\n   Compiling base64 v0.22.1\n   Compiling num-conv v0.2.2\n   Compiling getrandom v0.4.3\n   Compiling time-macros v0.2.32\n   Compiling hyper v1.12.0\n   Compiling sec1 v0.7.3\n   Compiling group v0.13.0\n   Compiling rand v0.9.5\n   Compiling idna v1.1.0\n   Compiling miniz_oxide v0.9.1\n   Compiling polyval v0.6.2\n   Compiling curve25519-dalek v4.1.3\n   Compiling futures-channel v0.3.34\n   Compiling sha1 v0.10.7\n   Compiling sha2 v0.10.9\n   Compiling aead v0.5.2\n   Compiling crypto-bigint v0.5.5\n   Compiling unicase v2.10.0\n   Compiling deranged v0.5.9\n   Compiling base64 v0.23.1\n   Compiling powerfmt v0.2.1\n   Compiling mime v0.3.17\n   Compiling data-encoding v2.11.1\n   Compiling ipnet v2.12.2\n   Compiling hyper-util v0.1.21\n   Compiling elliptic-curve v0.13.8\n   Compiling time v0.3.55\n   Compiling mime_guess v2.0.5\n   Compiling ghash v0.5.1\n   Compiling flate2 v1.1.10\n   Compiling tokio-rustls v0.26.6\n   Compiling url v2.5.8\n   Compiling tower v0.5.3\n   Compiling poly1305 v0.8.0\n   Compiling num-bigint v0.4.8\n   Compiling aes v0.8.4\n   Compiling ctr v0.9.2\n   Compiling chacha20 v0.9.1\n   Compiling snow v0.10.0\n   Compiling http-body-util v0.1.5\n   Compiling signature v2.2.0\n   Compiling siphasher v1.0.4\n   Compiling rustix v1.1.6\n   Compiling ryu v1.0.23\n   Compiling phf_shared v0.12.1\n   Compiling serde_urlencoded v0.7.1\n   Compiling simple_asn1 v0.6.4\n   Compiling chacha20poly1305 v0.10.1\n   Compiling aes-gcm v0.10.3\n   Compiling pem v3.0.6\n   Compiling rfc6979 v0.4.0\n   Compiling miniz_oxide v0.8.9\n   Compiling fdeflate v0.3.7\n   Compiling iana-time-zone v0.1.65\n   Compiling core-foundation v0.10.1\n   Compiling security-framework-sys v2.17.0\n   Compiling webpki-roots v1.0.11\n   Compiling rand_chacha v0.3.1\n   Compiling blake2 v0.10.6\n   Compiling pxfm v0.1.30\n   Compiling hex v0.4.3\n   Compiling zune-core v0.5.3\n   Compiling num-bigint-dig v0.8.6\n   Compiling chrono-tz v0.10.4\n   Compiling spin v0.9.9\n   Compiling lazy_static v1.5.1\n   Compiling zune-jpeg v0.5.15\n   Compiling moxcms v0.8.1\n   Compiling rand v0.8.8\n   Compiling security-framework v3.7.0\n   Compiling hyper-rustls v0.27.10\n   Compiling chrono v0.4.45\n   Compiling png v0.18.1\n   Compiling jsonwebtoken v9.3.1\n   Compiling ecdsa v0.16.9\n   Compiling phf v0.12.1\n   Compiling tower-http v0.6.11\n   Compiling uuid v1.29.0\n   Compiling primeorder v0.13.6\n   Compiling tungstenite v0.29.0\n   Compiling num-iter v0.1.46\n   Compiling hashbrown v0.17.1\n   Compiling bytemuck v1.25.2\n   Compiling zip v2.6.1\n   Compiling equivalent v1.0.3\n   Compiling byteorder-lite v0.1.0\n   Compiling bumpalo v3.20.3\n   Compiling fastrand v2.5.0\n   Compiling utf-8 v0.7.6\n   Compiling tempfile v3.27.0\n   Compiling image v0.25.10\n   Compiling tungstenite v0.28.0\n   Compiling zopfli v0.8.4\n   Compiling indexmap v2.14.2\n   Compiling tokio-tungstenite v0.29.0\n   Compiling p256 v0.13.2\n   Compiling store-protocol v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-protocol)\n   Compiling reqwest v0.12.28\n   Compiling rustls-native-certs v0.8.5\n   Compiling axum-core v0.5.6\n   Compiling pkcs1 v0.7.5\n   Compiling serde_path_to_error v0.1.20\n   Compiling fs2 v0.4.3\n   Compiling matchit v0.8.4\n   Compiling md5 v0.7.0\n   Compiling rsa v0.9.10\n   Compiling axum v0.8.9\n   Compiling tokio-tungstenite v0.28.0\n   Compiling store-update v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-update)\n   Compiling store-provider v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-provider)\n   Compiling store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\nwarning: use of deprecated associated function `sha2::digest::generic_array::GenericArray::<T, N>::from_slice`: please upgrade to generic-array 1.x\n   --> crates/store-connector/src/report_config.rs:265:24\n    |\n265 |                 Nonce::from_slice(&nonce),\n    |                        ^^^^^^^^^^\n    |\n    = note: `#[warn(deprecated)]` on by default\n\nwarning: use of deprecated associated function `sha2::digest::generic_array::GenericArray::<T, N>::from_slice`: please upgrade to generic-array 1.x\n   --> crates/store-connector/src/report_config.rs:325:24\n    |\n325 |                 Nonce::from_slice(&nonce),\n    |                        ^^^^^^^^^^\n\nwarning: `store-connector` (lib test) generated 2 warnings\n    Finished `test` profile [unoptimized] target(s) in 1m 01s\n     Running unittests src/lib.rs (/private/tmp/codex-artifacts/647b4cccd0494d109c627b6e990f1398/tmp/target/debug/deps/store_connector-3b0c893ab865c9c4)\n\nrunning 1 test\ntest report_config::tests::credential_is_bound_to_node_and_app_and_cannot_be_replayed ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 31 filtered out; finished in 2.27s\n\n"
+      },
+      {
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "-p",
+          "store-api",
+          "--lib",
+          "transport"
+        ],
+        "exitCode": 0,
+        "outputTail": " Downloading crates ...\n  Downloaded fallible-iterator v0.3.0\n  Downloaded fallible-streaming-iterator v0.1.9\n  Downloaded hashlink v0.11.1\n  Downloaded foldhash v0.2.0\n  Downloaded pkg-config v0.3.34\n  Downloaded hashbrown v0.16.1\n  Downloaded rusqlite v0.38.0\n  Downloaded vcpkg v0.2.15\n  Downloaded libsqlite3-sys v0.36.0\n   Compiling pkg-config v0.3.34\n   Compiling vcpkg v0.2.15\n   Compiling foldhash v0.2.0\n   Compiling fallible-iterator v0.3.0\n   Compiling hashbrown v0.16.1\n   Compiling fallible-streaming-iterator v0.1.9\n   Compiling store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\n   Compiling libsqlite3-sys v0.36.0\n   Compiling hashlink v0.11.1\nwarning: use of deprecated associated function `sha2::digest::generic_array::GenericArray::<T, N>::from_slice`: please upgrade to generic-array 1.x\n   --> crates/store-connector/src/report_config.rs:265:24\n    |\n265 |                 Nonce::from_slice(&nonce),\n    |                        ^^^^^^^^^^\n    |\n    = note: `#[warn(deprecated)]` on by default\n\nwarning: `store-connector` (lib) generated 1 warning\n   Compiling rusqlite v0.38.0\n   Compiling store-api v0.1.14 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-api)\n    Finished `test` profile [unoptimized] target(s) in 14.58s\n     Running unittests src/lib.rs (/private/tmp/codex-artifacts/647b4cccd0494d109c627b6e990f1398/tmp/target/debug/deps/store_api-935b8f43a8b0fb57)\n\nrunning 6 tests\ntest transport::stalled_writer_tests::stalled_socket_write_has_a_deadline ... ok\ntest transport::firebase_tests::replacement_connection_rechecks_capability_atomically_and_remains_usable ... ok\ntest screenshots::notification::tests::http_transport_retries_exact_body_and_reconciles_without_coverage_shortcut ... ok\ntest transport::firebase_tests::wrong_kind_disabled_and_offline_fail_before_dispatch ... ok\ntest transport::image_status_tests::image_admission_and_status_bypass_business_lock_and_health_negotiates_http_capability ... ok\ntest transport::firebase_tests::replies_reject_secrets_mismatch_status_size_and_mask_arbitrary_errors ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 76 filtered out; finished in 0.06s\n\n"
+      },
+      {
+        "command": [
+          "node",
+          "--check",
+          "crates/store-api/src/setup/apple-reports.mjs"
+        ],
+        "exitCode": 0,
+        "outputTail": ""
+      },
+      {
+        "command": [
+          "node",
+          "--test",
+          "crates/store-api/tests/setup-package.test.mjs"
+        ],
+        "exitCode": 0,
+        "outputTail": "✔ one Windows node contains both accounts, safe relative paths and unchanged executable (30.706709ms)\n✔ Apple-only configuration does not bundle or retain Google credentials (4.842625ms)\n✔ Google-only Unix package uses the same identity and a working-directory-aware launcher (7.6895ms)\n✔ program-only upgrades leave configuration and shop credentials out of the ZIP (9.008916ms)\n✔ upgrade trust rejects node, target, protocol, HTTPS and public-key mismatches (11.002958ms)\n✔ invalid or oversized credentials fail before any installation work (0.416959ms)\n✔ archive rejects injected files, unsafe paths and invalid center identity (1.690875ms)\n✔ missing launch assets or unsupported targets never produce a misleading package (2.632625ms)\nℹ tests 8\nℹ suites 0\nℹ pass 8\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 298.873875\n"
+      },
+      {
+        "command": [
+          "cargo",
+          "clippy",
+          "--locked",
+          "-p",
+          "store-connector",
+          "-p",
+          "store-api",
+          "--lib",
+          "--",
+          "-D",
+          "warnings"
+        ],
+        "exitCode": 101,
+        "outputTail": "ng libm v0.2.16\n    Checking crypto-common v0.1.6\n    Checking block-buffer v0.10.4\n    Checking digest v0.10.7\n    Checking scopeguard v1.2.0\n    Checking lock_api v0.4.14\n    Checking parking_lot_core v0.9.12\n    Checking zerocopy v0.8.63\n    Checking signal-hook-registry v1.4.8\n    Checking parking_lot v0.12.5\n    Checking mio v1.2.4\n    Checking socket2 v0.6.5\n    Checking num-traits v0.2.19\n    Checking untrusted v0.9.0\n    Checking base64ct v1.8.3\n    Checking ring v0.17.14\n    Checking pem-rfc7468 v0.7.0\n    Checking tokio v1.54.1\n    Checking getrandom v0.3.4\n    Checking serde_core v1.0.229\n    Checking tinystr v0.8.5\n    Checking bitflags v2.13.2\n    Checking writeable v0.6.4\n    Checking litemap v0.8.3\n    Checking utf_types v1.0.0\n    Checking utf8_iter v1.1.0\n    Checking icu_locale_core v2.4.0\n    Checking httparse v1.10.1\n    Checking der v0.7.10\n    Checking zerotrie v0.2.5\n    Checking ppv-lite86 v0.2.21\n    Checking potential_utf v0.1.6\n    Checking rustls-pki-types v1.15.1\n    Checking percent-encoding v2.3.2\n    Checking slab v0.4.12\n    Checking futures-sink v0.3.34\n    Checking futures-task v0.3.34\n    Checking spki v0.7.3\n    Checking thiserror v2.0.21\n    Checking icu_collections v2.4.0\n    Checking futures-util v0.3.34\n    Checking icu_provider v2.4.0\n    Checking http-body v1.1.0\n    Checking inout v0.1.4\n    Checking tracing-core v0.1.36\n    Checking simd-adler32 v0.3.10\n    Checking core-foundation-sys v0.8.7\n    Checking tracing v0.1.44\n    Checking cipher v0.4.4\n    Checking pkcs8 v0.10.2\n    Checking icu_properties_data v2.4.0\n    Checking icu_normalizer_data v2.4.0\n    Checking num-integer v0.1.47\n    Checking universal-hash v0.5.1\n    Checking opaque-debug v0.3.1\n    Checking memchr v2.8.3\n    Checking tower-service v0.3.3\n    Checking serde v1.0.229\n    Checking icu_properties v2.4.0\n    Checking icu_normalizer v2.4.0\n    Checking zmij v1.0.23\n    Checking rustls-webpki v0.103.16\n    Checking form_urlencoded v1.2.2\n    Checking rand_core v0.9.5\n    Checking try-lock v0.2.5\n    Checking adler2 v2.0.1\n    Checking rand_chacha v0.9.0\n    Checking want v0.3.2\n    Checking rustls v0.23.46\n    Checking idna_adapter v1.2.2\n    Checking serde_json v1.0.154\n    Checking crc32fast v1.5.3\n    Checking hmac v0.12.1\n    Checking ff v0.13.1\n    Checking sync_wrapper v1.0.2\n    Checking atomic-waker v1.1.2\n    Checking base16ct v0.2.0\n    Checking tower-layer v0.3.3\n    Checking httpdate v1.0.3\n    Checking base64 v0.22.1\n    Checking hyper v1.12.0\n    Checking sec1 v0.7.3\n    Checking group v0.13.0\n    Checking idna v1.1.0\n    Checking rand v0.9.5\n    Checking miniz_oxide v0.9.1\n    Checking polyval v0.6.2\n    Checking sha1 v0.10.7\n    Checking sha2 v0.10.9\n    Checking aead v0.5.2\n    Checking crypto-bigint v0.5.5\n    Checking futures-channel v0.3.34\n    Checking mime v0.3.17\n    Checking num-conv v0.2.2\n    Checking time-core v0.1.9\n    Checking ipnet v2.12.2\n    Checking deranged v0.5.9\n    Checking data-encoding v2.11.1\n    Checking base64 v0.23.1\n    Checking powerfmt v0.2.1\n    Checking tokio-rustls v0.26.6\n    Checking elliptic-curve v0.13.8\n    Checking hyper-util v0.1.21\n    Checking flate2 v1.1.10\n    Checking time v0.3.55\n    Checking ghash v0.5.1\n    Checking url v2.5.8\n    Checking getrandom v0.4.3\n    Checking tower v0.5.3\n    Checking num-bigint v0.4.8\n    Checking poly1305 v0.8.0\n    Checking aes v0.8.4\n    Checking chacha20 v0.9.1\n    Checking ctr v0.9.2\n    Checking http-body-util v0.1.5\n    Checking signature v2.2.0\n    Checking ryu v1.0.23\n    Checking siphasher v1.0.4\n    Checking serde_urlencoded v0.7.1\n    Checking aes-gcm v0.10.3\n    Checking phf_shared v0.12.1\n    Checking chacha20poly1305 v0.10.1\n    Checking curve25519-dalek v4.1.3\n    Checking pem v3.0.6\n    Checking rfc6979 v0.4.0\n    Checking miniz_oxide v0.8.9\n    Checking iana-time-zone v0.1.65\n    Checking simple_asn1 v0.6.4\n    Checking fdeflate v0.3.7\n    Checking webpki-roots v1.0.11\n    Checking blake2 v0.10.6\n    Checking unicase v2.10.0\n    Checking zune-core v0.5.3\n    Checking pxfm v0.1.30\n    Checking hex v0.4.3\n    Checking snow v0.10.0\n    Checking zune-jpeg v0.5.15\n    Checking mime_guess v2.0.5\n    Checking png v0.18.1\n    Checking hyper-rustls v0.27.10\n    Checking jsonwebtoken v9.3.1\n    Checking chrono v0.4.45\n    Checking ecdsa v0.16.9\n    Checking phf v0.12.1\n    Checking rustix v1.1.6\n    Checking tower-http v0.6.11\n    Checking uuid v1.29.0\n    Checking primeorder v0.13.6\n    Checking tungstenite v0.29.0\n    Checking core-foundation v0.10.1\n    Checking moxcms v0.8.1\n    Checking security-framework-sys v2.17.0\n    Checking rand_chacha v0.3.1\n    Checking foldhash v0.2.0\n    Checking bumpalo v3.20.3\n    Checking fastrand v2.5.0\n    Checking equivalent v1.0.3\n    Checking spin v0.9.9\n    Checking hashbrown v0.17.1\n    Checking byteorder-lite v0.1.0\n    Checking bytemuck v1.25.2\n    Checking tempfile v3.27.0\n    Checking lazy_static v1.5.1\n    Checking zopfli v0.8.4\n    Checking hashbrown v0.16.1\n    Checking indexmap v2.14.2\n    Checking rand v0.8.8\n    Checking security-framework v3.7.0\n    Checking tokio-tungstenite v0.29.0\n    Checking p256 v0.13.2\n    Checking store-protocol v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-protocol)\n    Checking reqwest v0.12.28\n    Checking chrono-tz v0.10.4\n    Checking axum-core v0.5.6\n    Checking num-iter v0.1.46\n    Checking serde_path_to_error v0.1.20\n    Checking image v0.25.10\n    Checking fs2 v0.4.3\n    Checking utf-8 v0.7.6\n    Checking matchit v0.8.4\n    Checking md5 v0.7.0\n    Checking tungstenite v0.28.0\n    Checking axum v0.8.9\n    Checking num-bigint-dig v0.8.6\n    Checking libsqlite3-sys v0.36.0\n    Checking rustls-native-certs v0.8.5\n    Checking store-update v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-update)\n    Checking zip v2.6.1\n    Checking hashlink v0.11.1\n    Checking pkcs1 v0.7.5\n    Checking fallible-iterator v0.3.0\n    Checking fallible-streaming-iterator v0.1.9\n    Checking rsa v0.9.10\n    Checking rusqlite v0.38.0\n    Checking tokio-tungstenite v0.28.0\n    Checking store-provider v0.1.0 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-provider)\n    Checking store-connector v0.2.13 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-connector)\n    Checking store-api v0.1.14 (/Users/admin/ai_project/apps/testflying/store-service/crates/store-api)\nerror: use of deprecated associated function `sha2::digest::generic_array::GenericArray::<T, N>::from_slice`: please upgrade to generic-array 1.x\n   --> crates/store-connector/src/report_config.rs:265:24\n    |\n265 |                 Nonce::from_slice(&nonce),\n    |                        ^^^^^^^^^^\n    |\n    = note: `-D deprecated` implied by `-D warnings`\n    = help: to override `-D warnings` add `#[allow(deprecated)]`\n\nerror: could not compile `store-connector` (lib) due to 1 previous error\nwarning: build failed, waiting for other jobs to finish...\n"
+      }
+    ]
   }
 }

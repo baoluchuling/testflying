@@ -9,6 +9,7 @@ pub mod logs;
 mod node_logs;
 pub mod registry;
 pub mod releases;
+mod report_config;
 mod screenshot_settings;
 mod screenshot_skill;
 mod screenshots;
@@ -322,6 +323,9 @@ fn node_view(state: &ApiState, node: Connector) -> Value {
     let mut value = serde_json::to_value(node).expect("Connector serialization");
     value["connected"] = json!(connected);
     value["logsAvailable"] = json!(logs_available);
+    value["appleReportConfigSupported"] = json!(state
+        .transport
+        .apple_report_config_supported(value["connectorId"].as_str().unwrap_or_default()));
     value["latestConnectorVersion"] = json!(latest);
     value["versionStatus"] = json!(version_status);
     value
@@ -334,6 +338,7 @@ fn business_node_view(state: &ApiState, node: Connector) -> Value {
             "connectorVersion",
             "latestConnectorVersion",
             "versionStatus",
+            "appleReportConfigSupported",
         ] {
             fields.remove(field);
         }
@@ -471,6 +476,11 @@ async fn connect_ws(
     let firebase_supported = headers
         .get("x-firebase-protocol")
         .is_some_and(|v| v.as_bytes() == b"1");
+    let apple_report_config_supported = !screenshot
+        && integrations::require_https_headers(&headers).is_ok()
+        && headers
+            .get("x-apple-report-config-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     if screenshot {
         integrations::require_https_headers(&headers)?;
     }
@@ -512,6 +522,7 @@ async fn connect_ws(
                         key,
                         transport::RegistrationContext {
                             firebase_supported,
+                            apple_report_config_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),
                             upgrade_state: Some(state.as_ref()),

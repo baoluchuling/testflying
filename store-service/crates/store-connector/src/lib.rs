@@ -1,6 +1,7 @@
 mod catalog;
 mod firebase;
 mod image_jobs;
+mod report_config;
 pub mod upgrade;
 pub mod upgrade_os;
 /// This program's release version, independent of the legacy protocol fallback.
@@ -78,6 +79,7 @@ fn request_timeout() -> u64 {
 
 pub struct Executor {
     pub upgrade: upgrade::State,
+    pub report_config: report_config::State,
     log: Option<Arc<Log>>,
     config: ConnectorConfig,
     gateway: Gateway,
@@ -167,6 +169,7 @@ impl Executor {
             .with_binary_assets(binary_assets.clone());
         Ok(Arc::new(Self {
             upgrade: upgrade::State::default(),
+            report_config: report_config::State::default(),
             catalog: tokio::sync::Mutex::new(catalog::CatalogCache::default()),
             log,
             config,
@@ -573,6 +576,12 @@ async fn connection(
         "x-firebase-protocol",
         "1".parse().expect("Firebase protocol header"),
     );
+    if executor.config.platform_mode != PlatformMode::Android && url.scheme() == "wss" {
+        request.headers_mut().insert(
+            "x-apple-report-config-protocol",
+            header::HeaderValue::from_static("1"),
+        );
+    }
     let socket_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(crypto::MAX_RECORD_BYTES))
         .max_frame_size(Some(crypto::MAX_RECORD_BYTES));
@@ -656,6 +665,11 @@ async fn connection(
                 match message {
                     Message::Binary(bytes) => {
                         let Some(plain)=channel.decrypt(&bytes)? else {continue;};
+                        if let Ok(request)=serde_json::from_slice::<report_config::Request>(&plain) {
+                            let executor=executor.clone();let sender=results.clone();
+                            tokio::spawn(async move {let _=sender.send(executor.execute_report_config(request).await).await;});
+                            continue;
+                        }
                         if let Some(value)=serde_json::from_slice::<serde_json::Value>(&plain).ok().and_then(|v|v.get("storeUpgrade").cloned()) {
                             let command:store_update::SignedCommand=serde_json::from_value(value).map_err(|_|crypto::error())?;
                             let request_id=command.request.request_id.clone();

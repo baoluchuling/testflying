@@ -39,7 +39,7 @@ function cell(label, text, className = "") {
   return value;
 }
 
-export function bindStoreUpgrades(request, getSession) {
+export function bindStoreUpgrades(request, getSession, onBatchEnded = () => {}) {
   const $ = (id) => document.getElementById(id);
   let overview, batch, busy = false, loadError = false, epoch = 0, timer;
   let kind = "store";
@@ -139,6 +139,7 @@ export function bindStoreUpgrades(request, getSession) {
         const refreshed = await request(active, endpoint());
         if (current !== epoch || active.signal.aborted || getSession() !== active) return;
         overview = refreshed;
+        onBatchEnded();
       }
       cached.set(kind,{overview,batch,loadError:false});
       render();

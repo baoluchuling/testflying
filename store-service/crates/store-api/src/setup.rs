@@ -168,6 +168,10 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
             get(super::node_logs::latest),
         )
         .route(
+            "/connector-setup/api/connectors/{id}/apple-report-config",
+            get(super::report_config::status).post(super::report_config::command),
+        )
+        .route(
             "/connector-setup/api/connectors",
             get(cached_inventory).post(super::create_connector),
         )
@@ -279,6 +283,10 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
         "nodes.mjs" => (
             "text/javascript; charset=utf-8",
             include_bytes!("setup/nodes.mjs"),
+        ),
+        "apple-reports.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("setup/apple-reports.mjs"),
         ),
         "icon-send.svg" => (
             "image/svg+xml; charset=utf-8",

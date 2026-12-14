@@ -2136,7 +2136,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "store-api"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -2169,16 +2169,20 @@ dependencies = [
 
 [[package]]
 name = "store-connector"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
+ "aes-gcm",
  "axum",
  "futures-util",
  "hex",
  "image",
+ "jsonwebtoken",
  "libc",
  "md5",
  "p256",
+ "rand 0.8.8",
  "reqwest",
+ "rsa",
  "serde",
  "serde_json",
  "sha2",
@@ -2190,6 +2194,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.28.0",
  "uuid",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

@@ -1,4 +1,4 @@
-export function bindNodeOverview(request, getSession, onNodes, onInstall, notify) {
+export function bindNodeOverview(request, getSession, onNodes, onInstall, notify, onAppleReports) {
   const $ = (id) => document.getElementById(id);
   let nodes = [], filter = "all", busy = false, creationPending = false, epoch = 0;
   const installing = new Set();
@@ -50,6 +50,16 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
       if (status === "failed") value.title = "已配置，应用列表读取失败";
       if (status === "identity_changed") value.title = "账号身份已变化，请确认配置";
       line.append(value); configuration.append(line);
+    }
+    if (node.kind !== "screenshot" && onAppleReports && accounts?.some(account => account.storeConnectorId === node.connectorId && account.platform === "ios" && account.catalogStatus !== "not_configured")) {
+      const report = element("button", "quiet node-report-action", "Apple 报表");
+      report.id = `node-report-${node.connectorId}`;
+      report.type = "button";
+      report.disabled = !node.enabled || !node.connected;
+      report.setAttribute("aria-haspopup","dialog");
+      report.setAttribute("aria-controls","appleReportsDialog");
+      report.addEventListener("click", () => onAppleReports(node, report));
+      configuration.append(report);
     }
     const version = cell("上报版本", node.connectorVersion || "未上报", "node-version");
     const latest = cell("最新版本", node.latestConnectorVersion || "未知", "node-version");

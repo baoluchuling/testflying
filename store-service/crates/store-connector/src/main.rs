@@ -63,6 +63,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     executor.upgrade.configure(std::path::Path::new(&path));
+    executor
+        .report_config
+        .configure(std::path::Path::new(&path), &config.connector_id);
     let maintenance = log.clone().map(|log| {
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(diagnostics::maintenance_interval());

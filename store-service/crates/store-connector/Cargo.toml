@@ -1,6 +1,6 @@
 [package]
 name = "store-connector"
-version = "0.2.12"
+version = "0.2.13"
 edition.workspace = true
 
 [dependencies]
@@ -20,11 +20,18 @@ subtle = "2"
 hex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
+aes-gcm = "0.10"
+jsonwebtoken = "9"
+rand = "0.8"
+rsa = "0.9"
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_System_Com"] }
 
 [dev-dependencies]
 p256 = { version = "0.13", features = ["pkcs8", "pem"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 md5 = "0.7"
 libc = "0.2"
-tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
