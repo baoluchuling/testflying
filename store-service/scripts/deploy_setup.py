@@ -58,7 +58,8 @@ def main() -> None:
     integrations_only = True
     tmp = root / "tmp"
     tmp.mkdir(exist_ok=True)
-    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o",
+    ssh = ["ssh", "-F", os.path.expanduser("~/.ssh/servers/testflying-prod/config"),
+           "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o",
            "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR", "testflying-prod"]
 
     def remote(code: str, data: bytes | None = None) -> bytes:

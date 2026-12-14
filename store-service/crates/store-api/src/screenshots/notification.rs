@@ -47,6 +47,7 @@ fn valid_snapshot(value: &Value, body: &Value, reconcile: bool, allow_rejected: 
                     r["index"].as_u64() == Some(i as u64)
                         && r["slot"] == item["slot"]
                         && r["language"] == item["language"]
+                        && r["screen"] == item["screen"]
                         && (matches!(r["result"].as_str(), Some("created" | "skipped"))
                             || (allow_rejected && r["result"] == "rejected"))
                 })
@@ -194,6 +195,28 @@ mod tests {
     use super::*;
     use std::future::IntoFuture;
     const JOB: &str = "22222222-2222-4222-8222-222222222222";
+    #[test]
+    fn duo_acceptance_requires_matching_screen_in_post_and_reconciliation() {
+        let body = json!({"upstream_job_id":JOB,"revision":1,"status":"done","items":[
+            {"slot":"home","language":"en","screen":"inner"},
+            {"slot":"home","language":"en","screen":"outer"}
+        ]});
+        let mut reply = json!({"ok":true,"job":{"upstream_job_id":JOB,"callback_revision":1},"items":[
+            {"index":0,"slot":"home","language":"en","screen":"inner","result":"created"},
+            {"index":1,"slot":"home","language":"en","screen":"outer","result":"skipped"}
+        ]});
+        assert!(accepted(&reply, &body, false));
+        reply["items"][1]["screen"] = json!("inner");
+        assert!(!accepted(&reply, &body, false));
+        reply["items"][1].as_object_mut().unwrap().remove("screen");
+        assert!(!accepted(&reply, &body, false));
+        reply["items"][1]["screen"] = json!("outer");
+        let mut lookup = json!({"upstream_job_id":JOB,"callback_revision":1,"callback_status":"done","callback_results":reply["items"]});
+        assert!(accepted(&lookup, &body, true));
+        lookup["callback_results"][0]["screen"] = json!("outer");
+        assert!(!accepted(&lookup, &body, true));
+    }
+
     #[test]
     fn acceptance_requires_each_item_not_coverage() {
         let body = json!({"upstream_job_id":JOB,"revision":1,"status":"partial","items":[{"slot":"details","language":"en"}]});

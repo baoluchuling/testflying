@@ -1283,6 +1283,75 @@ async fn screenshot_json(
 }
 
 #[tokio::test]
+async fn duo_public_input_selects_screens_and_other_devices_ignore_screen() {
+    for (device, screen, expected) in [
+        ("foldable", None, vec!["inner", "outer"]),
+        ("foldable", Some("inner"), vec!["inner"]),
+        ("foldable", Some("outer"), vec!["outer"]),
+        ("phone", Some("anything"), vec![]),
+        ("tablet", Some("inner"), vec![]),
+    ] {
+        let state = state();
+        let app = store_api::router(state.clone());
+        let (mac, worker) = node(&app, "Duo fixture", "screenshot").await;
+        let client = integration(&app, "Duo client", &[]).await;
+        bind_app(&state.registry, &app, &client, &mac).await;
+        let mut target = json!({"locale":"en","page":"home","device":device});
+        if let Some(screen) = screen {
+            target["screen"] = json!(screen);
+        }
+        let payload = json!({"platform":"ios","bundleIdentifier":"com.example.app","prompt":"Capture home","target":[target]});
+        let response = send(&app, "POST", "/v1/screenshot-jobs", &client, payload).await;
+        assert_eq!(response.status(), 202);
+        let job = value(response).await;
+        let id = job["jobId"].as_str().unwrap();
+        let status = value(
+            send(
+                &app,
+                "GET",
+                &format!("/v1/screenshot-jobs/{id}"),
+                &client,
+                Value::Null,
+            )
+            .await,
+        )
+        .await;
+        let screens: Vec<_> = status["target"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["screen"].as_str())
+            .collect();
+        assert_eq!(screens, expected);
+        let claim = value(
+            app.clone()
+                .oneshot(
+                    Request::post(format!("/v1/connectors/{mac}/screenshot-jobs/claim"))
+                        .header("x-forwarded-proto", "https")
+                        .header("x-screenshot-protocol", "3")
+                        .header("x-screenshot-timing-protocol", "1")
+                        .header(header::AUTHORIZATION, format!("Bearer {worker}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        let node_targets: Vec<store_protocol::screenshot::ScreenshotTarget> =
+            serde_json::from_value(claim["target"].clone()).unwrap();
+        assert_eq!(node_targets.len(), expected.len().max(1));
+        assert_eq!(
+            claim["executionTimeoutSeconds"],
+            (30 + 15 * node_targets.len()) * 60
+        );
+        if device != "foldable" {
+            assert_eq!(claim["prompt"], "Capture home");
+        }
+    }
+}
+
+#[tokio::test]
 async fn structured_submission_generates_one_scoped_uuid_and_rejects_caller_ids() {
     let state = state();
     let app = store_api::router(state.clone());

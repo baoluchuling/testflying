@@ -322,7 +322,7 @@ fn installer_archive(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Submit {
-    target: Vec<store_protocol::screenshot::ScreenshotTarget>,
+    target: Vec<registry::screenshots::ScreenshotTargetInput>,
     platform: Platform,
     bundle_identifier: String,
     profile: Option<String>,
@@ -362,7 +362,6 @@ async fn submit(
         )
         .into());
     }
-    store_protocol::screenshot::validate_targets(&input.target)?;
     let job = state.registry.enqueue_screenshot_v2(
         &access,
         input.platform,

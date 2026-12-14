@@ -43,7 +43,11 @@ pub(super) fn enqueue(db: &Connection, id: &str, time: i64) -> Result<()> {
                 image["imageUrl"].as_str(),
                 image["sha256"].as_str(),
             ) {
-                items.push(json!({"slot":slot,"language":language,"url":url,"version":version}));
+                let mut item = json!({"slot":slot,"language":language,"url":url,"version":version});
+                if let Some(screen @ ("inner" | "outer")) = image["target"]["screen"].as_str() {
+                    item["screen"] = json!(screen);
+                }
+                items.push(item);
             }
         }
     }

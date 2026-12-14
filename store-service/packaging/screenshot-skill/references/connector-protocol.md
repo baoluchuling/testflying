@@ -4,7 +4,7 @@
 
 先调用 `get_capture_task({})`，核对平台、包名、原始提示词、目标顺序及 `requiresFinalization`。每个 target 是独立目标，不能按设备、语言和页面另行展开组合。原始提示词规定画面要求；任务身份和目标索引以工具返回为准。
 
-`platform=ios` 且 `target.device=foldable` 时走 [iPhone Duo 分支](iphone-duo.md)，不走普通 iPhone / iPad 默认预设。同一页同一语言默认内屏与外屏都采集，内屏完全展开横屏、外屏关闭竖屏；明确其他方向时遵循实际要求。中心下发的目标与已确认的外部映射必须能分别识别两屏，Codex 不修改 `page`／`locale`／`targetIndex`、不复用同一索引覆盖另一屏，也不把只交付一屏当成双屏完成。缺少第二屏交付映射时报告具体协议缺口，不能自行创造键或字段。仍调用已有 `validate_simulator`、`capture_screenshot`、`upload_screenshot` 和最终提交工具；不能发明 `display`、`pose` 等节点工具参数。
+`platform=ios` 且 `target.device=foldable` 时走 [iPhone Duo 分支](iphone-duo.md)，不走普通 iPhone / iPad 默认预设。中心按外部 screen 选择生成独立目标；未指定才两屏都截。`get_capture_task.prompt` 中的中心屏幕映射给出每个 `targetIndex` 的 `screen=inner|outer`，它是实际范围，只有一屏时不补另一屏。同 page/locale 的两项目标不能去重，不能自行再次展开。默认内屏完全展开横屏、外屏关闭竖屏；明确其他方向时遵循实际要求。不修改 `page`／`locale`／`targetIndex`、不复用同一索引覆盖另一屏。中心负责将 screen 写入外部回传，Codex 仍调用已有 `validate_simulator`、`capture_screenshot`、`upload_screenshot` 和最终提交工具；不能发明 `display`、`pose` 或 `screen` 工具参数。旧任务缺少屏幕映射时报告具体协议缺口。
 
 ## 以目标画面决定操作范围
 

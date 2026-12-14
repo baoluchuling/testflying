@@ -1177,18 +1177,21 @@ Content-Type: application/json
 |---|---|
 | platform | ios 或 android。 |
 | bundleIdentifier | iOS Bundle ID / Android 包名，与截图绑定大小写精确匹配。 |
-| prompt | 调用方截图要求，非空、最多 16 KiB UTF-8 字节，原文转发，不拼接平台、包名或目标。 |
-| target | 1–256 项的数组，序列化 JSON 最多 64 KiB；每项是一张图的明确组合，不自动展开语言、页面和设备的笛卡尔积。同一任务只允许一种 device，(page,locale) 不得重复；不同设备请分别提交，否则返回 422。 |
+| prompt | 调用方截图要求，非空、最多 16 KiB UTF-8 字节。普通设备原文转发；iOS foldable 任务在末尾附加中心生成的内外屏目标索引映射，调用方无需拼接。 |
+| target | 1–256 项的数组，序列化 JSON 最多 64 KiB；不展开语言、页面和设备的笛卡尔积。同一任务只允许一种 device，(page,locale) 不得重复。iOS foldable 按 screen 选择展开后最多256张图片（全双屏最多128项，全单屏最多256项）；不同设备请分别提交，超限或混用返回422。 |
 
-每个 target 项须提供 `locale`、`page`、`device`；不接受其他字段，包括 theme。
+每个 target 项须提供 `locale`、`page`、`device`，可选 `screen`；不接受其他字段，包括 theme。
 
 | 目标字段 | 取值 |
 |---|---|
 | locale | 非空 ASCII 语言标识，最多 80 字节，例如 en-US、ja-JP；原样保留，不自动转换或回退语言。 |
 | page | 调用方页面标识，最多 128 个 UTF-8 字节，例如 home、detail；非空，不含控制字符或首尾空白。由提示词说明需要的页面内容。 |
 | device | phone（手机）、tablet（平板）、foldable（折叠屏）；不是固定模拟器 ID，不传 duo 或 all。 |
+| screen | 可选，仅 iOS foldable 生效：inner 只截内屏，outer 只截外屏；省略或 null 两屏都截。其他设备忽略该字符串字段，不影响原流程。Duo 的其他值返回422。 |
 
 同一设备的多页面、多语言分别列项，手机、平板、折叠屏分别创建任务并分别保存 jobId。没有主题参数。page 必须与 Studio 本单的槽位 key 一致（如 details、ranking），locale 必须与期望语言完全一致（如 en）；不要把 en 自动转换为 en-US。平台、包名、中心生成的 jobId 和 target 通过节点的 `get_capture_task` 工具结构化提供给 Codex；本机 Codex 自行发现项目、选择或创建模拟器、决定构建和页面操作。可选 `profile` 仅为任务提示，可省略或 null；字符串须为 1–64 个 ASCII 字母、数字、下划线或短横线，不要求固定 profiles。
+
+**iPhone Duo：** `{"platform":"ios","bundleIdentifier":"com.example.app","prompt":"截取英语首页","target":[{"locale":"en","page":"home","device":"foldable"}]}`。不传 screen 时中心保留 page/locale/device，每项按 inner、outer 顺序展开为两个零基 targetIndex；指定 `"screen":"inner"` 或 `"screen":"outer"` 则只生成对应一项。查询 `target` 和 `result.images[].target` 带实际 `screen`。默认内屏完全展开横屏、外屏关闭竖屏，各屏独立审核、重拍、上传，预算按实际图片数计算。不接受 device=duo；已有运行任务不追补第二屏。已支持多目标及 Skill 自动更新的截图节点无需重装，但 Mac 必须具备支持 Duo 的开发环境。
 
 成功返回 HTTP 202：
 
@@ -1333,7 +1336,16 @@ Content-Type: application/json
 }
 ```
 
-upstream_job_id 就是原中心 jobId；slot、language 分别原样取 target.page、target.locale，version 使用 PNG 的 SHA256。每批只含表中字段，不传 platform/device/app/theme；同一任务只使用一个设备，因此 (slot,language) 不重复。图片 URL 独立于任务 ID，不在原地址覆盖内容。审阅任务最终提交确认为 done；提交前失败为 failed 且 items 为空。旧协议部分图片成功后失败仍为 partial，没有可用图片为 failed。新失败回调的 error 是最长 2000 字符的脱敏详细说明，errorCode 是原稳定错误码；成功回调省略两者。已生成的历史回调快照保持原正文，重试不改字段或内容。未采集条目省略。每次发送完整快照，正文最多 2 MiB，不拆成增量。status 是采集方交付情况，与 Studio 的 coverage_status 相互独立。
+upstream_job_id 就是原中心 jobId；slot、language 分别原样取 target.page、target.locale，version 使用 PNG 的 SHA256。不传 platform/device/app/theme。**iPhone Duo 条目额外传 `screen`，值为 `inner`（内屏）或 `outer`（外屏）**，同页同语言两条按 `(slot,language,screen)` 区分；普通设备省略 screen，沿用 (slot,language)。外部 POST 响应 items 及 GET 查询的 callback_results 须在对应索引原样返回 screen；缺失或错屏不会确认回传成功。图片 URL 独立于任务 ID，不在原地址覆盖内容。审阅任务最终提交确认为 done；提交前失败为 failed 且 items 为空。旧协议部分图片成功后失败仍为 partial，没有可用图片为 failed。新失败回调的 error 是最长 2000 字符的脱敏详细说明，errorCode 是原稳定错误码；成功回调省略两者。已生成的历史回调快照保持原正文，重试不改字段或内容。未采集条目省略。每次发送完整快照，正文最多 2 MiB，不拆成增量。status 是采集方交付情况，与 Studio 的 coverage_status 相互独立。
+
+Duo 的 `items` 示例（其他外层字段不变）：
+
+```json
+[
+  {"slot":"home","language":"en","screen":"inner","url":"https://assets.example.com/inner.png","version":"PNG_SHA256_INNER"},
+  {"slot":"home","language":"en","screen":"outer","url":"https://assets.example.com/outer.png","version":"PNG_SHA256_OUTER"}
+]
+```
 
 中心把通知意图和终态一并持久保存，revision 从 1 开始；同一次交付的重试复用完全相同正文。通知缺失或失败不改变截图 status。`result.notificationStatus` 单独显示通知进度，只有 Studio 确认全部条目 created／skipped 才记为 delivered；HTTP 200 中出现 rejected 不能当作全部成功。不要仅凭 coverage_status 或 received_at 判断单项是否入库。
 

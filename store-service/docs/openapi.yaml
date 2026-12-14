@@ -272,7 +272,17 @@ components:
         locale: {type: string, minLength: 1, maxLength: 80, pattern: '^[A-Za-z0-9_-]+$', description: 'Explicit ASCII language identifier, preserved verbatim without trimming.'}
         page: {type: string, minLength: 1, maxLength: 128, description: 'Caller page identifier, at most 128 UTF-8 bytes; no control characters or surrounding whitespace.'}
         device: {type: string, enum: [phone, tablet, foldable]}
-      description: One explicit screenshot combination; no Cartesian expansion. Device is a form factor, not a fixed simulator ID. Codex manages the local project and simulator.
+        screen: {type: [string, 'null'], description: 'For iOS foldable only: inner or outer selects one screen; omitted/null captures both. Ignored on other devices.'}
+      description: One page/language/device combination; no Cartesian expansion. iOS foldable (iPhone Duo) captures selected screens, both by default. Device is a form factor, not a simulator ID.
+    ScreenshotExecutionTarget:
+      type: object
+      additionalProperties: false
+      required: [locale, page, device]
+      properties:
+        locale: {type: string}
+        page: {type: string}
+        device: {type: string, enum: [phone, tablet, foldable]}
+        screen: {type: string, enum: [inner, outer], description: Only present on iOS Duo execution targets.}
     ScreenshotJobInput:
       type: object
       additionalProperties: false
@@ -280,21 +290,21 @@ components:
       properties:
         platform: {type: string, enum: [ios, android]}
         bundleIdentifier: {type: string, minLength: 1, maxLength: 180, pattern: '^[A-Za-z0-9_.-]+$', description: 'Exact case-sensitive Bundle ID or package; resolves account ownership then its screenshot node and per-app suppression.'}
-        prompt: {type: string, minLength: 1, maxLength: 16384, description: 'At most 16 KiB UTF-8 bytes; forwarded verbatim. App identity and targets are supplied separately through get_capture_task.'}
+        prompt: {type: string, minLength: 1, maxLength: 16384, description: 'At most 16 KiB UTF-8 bytes. Forwarded verbatim except iOS foldable tasks append a center-generated targetIndex to screen mapping. App identity and targets are supplied through get_capture_task.'}
         target:
           type: array
           minItems: 1
           maxItems: 256
           uniqueItems: true
           items: {$ref: '#/components/schemas/ScreenshotTarget'}
-          description: 'Explicit locale/page/device combinations, at most 64 KiB serialized JSON. All items must use the same device and have unique (page, locale). Submit separate jobs for different devices. No theme field.'
+          description: 'Explicit combinations, at most 64 KiB JSON. Same device and unique (page, locale) required. At most 256 actual images after iOS foldable screen expansion (128 items if all capture both, 256 if all select one). No theme field.'
         profile: {type: [string, 'null'], minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: Optional task hint; no fixed profiles required.}
       description: 'The center creates and returns a UUID jobId. Do not supply jobId, taskId, connectorId, accountId, clientRequestId or callback. Verified account ownership and an available account screenshot route are required; no separate legacy store binding or credentials in the request. Updated screenshot worker with task protocol 3 is required.'
     ScreenshotImage:
       type: object
       properties:
-        targetIndex: {type: integer, minimum: 0, description: Zero-based position in the submitted target array.}
-        target: {$ref: '#/components/schemas/ScreenshotTarget'}
+        targetIndex: {type: integer, minimum: 0, description: 'Zero-based position in the execution targets; iOS foldable expands each submitted item into inner then outer.'}
+        target: {$ref: '#/components/schemas/ScreenshotExecutionTarget'}
         imageUrl: {type: string, format: uri, description: 'Stable unsigned HTTPS PNG direct URL. Object path is prefix/materials/first2/32lowerhexImageId.png and never contains jobId; bucket/CDN must allow public reading.'}
         objectKey: {type: string}
         sizeBytes: {type: integer}
@@ -307,7 +317,7 @@ components:
         platform: {type: string, enum: [ios, android]}
         bundleIdentifier: {type: string}
         profile: {type: [string, 'null']}
-        target: {type: array, items: {$ref: '#/components/schemas/ScreenshotTarget'}, description: Original target order.}
+        target: {type: array, items: {$ref: '#/components/schemas/ScreenshotExecutionTarget'}, description: 'Execution order; iOS Duo expands each submitted item into inner then outer.'}
         status: {type: string, enum: [queued, running, uploading, succeeded, failed]}
         result:
           type: [object, 'null']

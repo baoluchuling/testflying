@@ -2,6 +2,100 @@ use super::*;
 use serde_json::{json, Value};
 use store_protocol::upload::now;
 
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ScreenshotTargetInput {
+    pub locale: String,
+    pub page: String,
+    pub device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<String>,
+}
+
+impl ScreenshotTargetInput {
+    fn node_target(&self) -> store_protocol::screenshot::ScreenshotTarget {
+        store_protocol::screenshot::ScreenshotTarget {
+            locale: self.locale.clone(),
+            page: self.page.clone(),
+            device: self.device.clone(),
+        }
+    }
+}
+
+// Screen identity belongs to the center. Keep the node's strict three-field
+// target schema unchanged and convey the index mapping in its task prompt.
+fn expand_targets(platform: Platform, targets: &[ScreenshotTargetInput]) -> Result<Vec<Value>> {
+    if serde_json::to_vec(targets).map_or(true, |value| value.len() > 64 * 1024) {
+        return Err(StoreError::new(
+            422,
+            "invalid_screenshot_target",
+            "Provide screenshot targets within 64 KiB",
+        ));
+    }
+    let common: Vec<_> = targets
+        .iter()
+        .map(ScreenshotTargetInput::node_target)
+        .collect();
+    store_protocol::screenshot::validate_targets(&common)?;
+    let duo = platform == Platform::Ios && targets[0].device == "foldable";
+    let mut expanded = Vec::new();
+    for target in targets {
+        let value = serde_json::to_value(target.node_target())
+            .map_err(|_| database_error(rusqlite::Error::InvalidQuery))?;
+        if duo {
+            let screens: &[&str] = match target.screen.as_deref() {
+                None => &["inner", "outer"],
+                Some("inner") => &["inner"],
+                Some("outer") => &["outer"],
+                _ => {
+                    return Err(StoreError::new(
+                        422,
+                        "invalid_screenshot_target",
+                        "iPhone Duo screen must be inner or outer; omit it to capture both",
+                    ))
+                }
+            };
+            for screen in screens {
+                let mut value = value.clone();
+                value["screen"] = json!(screen);
+                expanded.push(value);
+            }
+        } else {
+            expanded.push(value);
+        }
+    }
+    if expanded.len() > 256 {
+        return Err(StoreError::new(
+            422,
+            "invalid_screenshot_target",
+            "Provide at most 256 screen images after Duo expansion",
+        ));
+    }
+    Ok(expanded)
+}
+
+fn node_targets(targets: Option<&str>, prompt: String) -> Result<(Value, String)> {
+    let mut targets: Value = targets
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|_| database_error(rusqlite::Error::InvalidQuery))?
+        .unwrap_or(Value::Null);
+    let mut screens = Vec::new();
+    if let Some(values) = targets.as_array_mut() {
+        for (index, target) in values.iter_mut().enumerate() {
+            if let Some(screen) = target.as_object_mut().and_then(|v| v.remove("screen")) {
+                screens.push(json!({"targetIndex":index,"screen":screen}));
+            }
+        }
+    }
+    let prompt = if screens.is_empty() {
+        prompt
+    } else {
+        format!("{prompt}\n\n中心分配的 iPhone Duo 双屏目标映射（同一 page/locale 的重复项是不同屏幕，必须分别完成；不修改目标字段）：\n{}\ninner=内屏完全展开，默认横屏；outer=外屏关闭，默认竖屏。按以下 targetIndex 分别截图、上传和审核；原需求明确其他方向时遵循原需求。", json!(screens))
+    };
+    Ok((targets, prompt))
+}
+
 pub(super) fn create_schema(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS screenshot_jobs (
@@ -667,9 +761,9 @@ impl Registry {
         identifier: &str,
         profile: &str,
         prompt: &str,
-        targets: &[store_protocol::screenshot::ScreenshotTarget],
+        targets: &[ScreenshotTargetInput],
     ) -> Result<Value> {
-        store_protocol::screenshot::validate_targets(targets)?;
+        let targets = expand_targets(platform, targets)?;
         self.enqueue_screenshot_inner(
             access,
             platform,
@@ -677,7 +771,7 @@ impl Registry {
             profile,
             prompt,
             Some(
-                serde_json::to_string(targets)
+                serde_json::to_string(&targets)
                     .map_err(|_| database_error(rusqlite::Error::InvalidQuery))?,
             ),
         )
@@ -928,7 +1022,8 @@ impl Registry {
                 }
                 _ => prompt,
             };
-            let mut reply = json!({"jobId":id,"target":targets.and_then(|v| serde_json::from_str::<Value>(&v).ok()),"platform":platform,"bundleIdentifier":identifier,"profile":profile,"prompt":prompt,"lease":lease,"skill":skill});
+            let (targets, prompt) = node_targets(targets.as_deref(), prompt)?;
+            let mut reply = json!({"jobId":id,"target":targets,"platform":platform,"bundleIdentifier":identifier,"profile":profile,"prompt":prompt,"lease":lease,"skill":skill});
             if let Some(seconds) = execution_seconds {
                 reply["executionTimeoutSeconds"] = json!(seconds);
             }
@@ -1077,10 +1172,11 @@ mod direct_delivery_tests {
             .bind_screenshot(Platform::Ios, "com.example.budget", &node)
             .unwrap();
         let targets = (0..target_count)
-            .map(|i| store_protocol::screenshot::ScreenshotTarget {
+            .map(|i| ScreenshotTargetInput {
                 locale: "en".into(),
                 page: format!("page{i}"),
                 device: "phone".into(),
+                screen: None,
             })
             .collect::<Vec<_>>();
         let job = registry
@@ -1598,12 +1694,11 @@ mod direct_delivery_tests {
         registry
             .bind_screenshot(Platform::Ios, "com.example.persisted", &node)
             .unwrap();
-        let targets =
-            serde_json::from_value::<Vec<store_protocol::screenshot::ScreenshotTarget>>(json!([
-                {"locale":"en-US","page":"first","device":"phone"},
-                {"locale":"en-US","page":"second","device":"phone"}
-            ]))
-            .unwrap();
+        let targets = serde_json::from_value::<Vec<ScreenshotTargetInput>>(json!([
+            {"locale":"en-US","page":"first","device":"phone"},
+            {"locale":"en-US","page":"second","device":"phone"}
+        ]))
+        .unwrap();
         let job = registry
             .enqueue_screenshot_v2(
                 &access,
@@ -1708,6 +1803,257 @@ mod direct_delivery_tests {
     }
 
     #[test]
+    fn duo_expansion_preserves_keys_bounds_and_legacy_node_schema() {
+        let targets: Vec<ScreenshotTargetInput> = serde_json::from_value(json!([
+            {"locale":"en","page":"home","device":"foldable"},
+            {"locale":"ja","page":"details","device":"foldable"}
+        ]))
+        .unwrap();
+        let expanded = expand_targets(Platform::Ios, &targets).unwrap();
+        assert_eq!(expanded.len(), 4);
+        for (index, screen) in ["inner", "outer", "inner", "outer"].iter().enumerate() {
+            assert_eq!(expanded[index]["screen"], *screen);
+            assert_eq!(expanded[index]["page"], targets[index / 2].page);
+            assert_eq!(expanded[index]["locale"], targets[index / 2].locale);
+        }
+        let (claim, prompt) =
+            node_targets(Some(&json!(expanded).to_string()), "原始要求".into()).unwrap();
+        // The exact strict type used by deployed nodes must still deserialize.
+        let old_node: Vec<store_protocol::screenshot::ScreenshotTarget> =
+            serde_json::from_value(claim).unwrap();
+        assert_eq!(
+            old_node,
+            vec![
+                targets[0].node_target(),
+                targets[0].node_target(),
+                targets[1].node_target(),
+                targets[1].node_target()
+            ]
+        );
+        let mapping: Value = serde_json::from_str(prompt.lines().nth(3).unwrap()).unwrap();
+        assert_eq!(
+            mapping,
+            json!([
+                {"targetIndex":0,"screen":"inner"},{"targetIndex":1,"screen":"outer"},
+                {"targetIndex":2,"screen":"inner"},{"targetIndex":3,"screen":"outer"}
+            ])
+        );
+        let many: Vec<_> = (0..129)
+            .map(|index| {
+                let mut target = targets[0].clone();
+                target.page = format!("page-{index}");
+                target
+            })
+            .collect();
+        assert_eq!(
+            expand_targets(Platform::Ios, &many[..128]).unwrap().len(),
+            256
+        );
+        assert_eq!(
+            expand_targets(Platform::Ios, &many).unwrap_err().status,
+            422
+        );
+        for (platform, device) in [
+            (Platform::Ios, "phone"),
+            (Platform::Ios, "tablet"),
+            (Platform::Android, "foldable"),
+        ] {
+            let mut target = targets[0].clone();
+            target.device = device.into();
+            target.screen = Some("ignored-for-other-devices".into());
+            let expanded = expand_targets(platform, &[target.clone()]).unwrap();
+            assert_eq!(
+                expanded,
+                vec![serde_json::to_value(target.node_target()).unwrap()]
+            );
+            let (_, prompt) =
+                node_targets(Some(&json!(expanded).to_string()), "unchanged".into()).unwrap();
+            assert_eq!(prompt, "unchanged");
+        }
+    }
+
+    #[test]
+    fn duo_selects_requested_screen_and_limits_actual_image_count() {
+        let targets: Vec<ScreenshotTargetInput> = serde_json::from_value(json!([
+            {"locale":"en","page":"home","device":"foldable","screen":"outer"},
+            {"locale":"ja","page":"home","device":"foldable","screen":"inner"},
+            {"locale":"en","page":"details","device":"foldable"}
+        ]))
+        .unwrap();
+        let expanded = expand_targets(Platform::Ios, &targets).unwrap();
+        assert_eq!(
+            expanded
+                .iter()
+                .map(|v| v["screen"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            vec!["outer", "inner", "inner", "outer"]
+        );
+        let mut invalid = targets[0].clone();
+        invalid.screen = Some("both".into());
+        assert_eq!(
+            expand_targets(Platform::Ios, &[invalid])
+                .unwrap_err()
+                .status,
+            422
+        );
+        let mut many: Vec<_> = (0..256)
+            .map(|i| {
+                let mut target = targets[0].clone();
+                target.page = format!("page{i}");
+                target
+            })
+            .collect();
+        assert_eq!(expand_targets(Platform::Ios, &many).unwrap().len(), 256);
+        many[0].screen = None;
+        assert_eq!(
+            expand_targets(Platform::Ios, &many).unwrap_err().status,
+            422
+        );
+        let null: Vec<ScreenshotTargetInput> = serde_json::from_value(
+            json!([{"locale":"en","page":"home","device":"foldable","screen":null}]),
+        )
+        .unwrap();
+        assert_eq!(expand_targets(Platform::Ios, &null).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn duo_jobs_upload_both_screens_independently_and_callback_with_screen() {
+        for review in [false, true] {
+            let (registry, node, old, old_lease, _) = ticket_fixture();
+            registry
+                .finish_screenshot(&node, &old, &old_lease, Err("capture_failed"), "running")
+                .unwrap();
+            let integration = registry
+                .issue_integration(serde_json::from_value(json!({"name":"Duo fixture"})).unwrap())
+                .unwrap();
+            let targets = serde_json::from_value::<Vec<ScreenshotTargetInput>>(json!([
+                {"locale":"en","page":"home","device":"foldable"}
+            ]))
+            .unwrap();
+            let job = registry
+                .enqueue_screenshot_v2(
+                    &integration,
+                    Platform::Ios,
+                    "com.example.fixture",
+                    "",
+                    "capture",
+                    &targets,
+                )
+                .unwrap();
+            let id = job["jobId"].as_str().unwrap();
+            let claimed = registry
+                .claim_screenshot_with_protocols(&node, true, false, true, review)
+                .unwrap()
+                .unwrap();
+            assert_eq!(claimed["target"].as_array().unwrap().len(), 2);
+            assert_eq!(claimed["executionTimeoutSeconds"], (30 + 2 * 15) * 60);
+            let lease = claimed["lease"].as_str().unwrap();
+            let fp = oss_fingerprint(&registry.screenshot_settings().unwrap().oss).unwrap();
+            for (index, screen) in ["inner", "outer"].iter().enumerate() {
+                registry
+                    .prepare_target_ticket(
+                        &node,
+                        id,
+                        lease,
+                        index,
+                        64,
+                        &"a".repeat(64),
+                        &"b".repeat(32),
+                        &fp,
+                        &format!("materials/{index}.png"),
+                    )
+                    .unwrap();
+                let key = format!("materials/{index}.png");
+                let result = registry.complete_target_ticket_for_object(&node,id,lease,index,&fp,&json!({"imageUrl":format!("https://images.example/{index}.png"),"sha256":format!("sha-{index}")}),Some(&key)).unwrap();
+                assert_eq!(result["delivered"], index == 1 && !review);
+                assert_eq!(
+                    result["result"]["images"][index]["target"]["screen"],
+                    *screen
+                );
+                if review && index == 0 {
+                    assert_eq!(
+                        registry
+                            .finish_reviewed_screenshot(&node, id, lease)
+                            .unwrap_err()
+                            .code,
+                        "screenshot_targets_incomplete"
+                    );
+                }
+            }
+            if review {
+                let discarded = registry
+                    .discard_screenshot_target(&node, id, lease, 1, "materials/1.png")
+                    .unwrap();
+                assert_eq!(discarded["result"]["images"].as_array().unwrap().len(), 1);
+                assert_eq!(
+                    discarded["result"]["images"][0]["target"]["screen"],
+                    "inner"
+                );
+                assert_eq!(
+                    registry
+                        .finish_reviewed_screenshot(&node, id, lease)
+                        .unwrap_err()
+                        .code,
+                    "screenshot_targets_incomplete"
+                );
+                registry
+                    .prepare_target_ticket(
+                        &node,
+                        id,
+                        lease,
+                        1,
+                        64,
+                        &"a".repeat(64),
+                        &"b".repeat(32),
+                        &fp,
+                        "materials/retake.png",
+                    )
+                    .unwrap();
+                registry
+                    .complete_target_ticket_for_object(
+                        &node,
+                        id,
+                        lease,
+                        1,
+                        &fp,
+                        &json!({"imageUrl":"https://images.example/1.png","sha256":"sha-1"}),
+                        Some("materials/retake.png"),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    registry
+                        .finish_reviewed_screenshot(&node, id, lease)
+                        .unwrap()["delivered"],
+                    true
+                );
+            }
+            let status = registry.screenshot_status(&integration, id).unwrap();
+            assert_eq!(status["status"], "succeeded");
+            assert_eq!(status["target"][0]["screen"], "inner");
+            assert_eq!(status["target"][1]["screen"], "outer");
+            let body: String = registry
+                .db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT body FROM screenshot_notifications WHERE job_id=?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let body: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(body["status"], "done");
+            assert_eq!(
+                body["items"],
+                json!([
+                    {"slot":"home","language":"en","screen":"inner","url":"https://images.example/0.png","version":"sha-0"},
+                    {"slot":"home","language":"en","screen":"outer","url":"https://images.example/1.png","version":"sha-1"}
+                ])
+            );
+        }
+    }
+
+    #[test]
     fn structured_jobs_preserve_identity_targets_and_partial_results() {
         let (registry, node, old, old_lease, integration_id) = ticket_fixture();
         registry
@@ -1716,12 +2062,11 @@ mod direct_delivery_tests {
         let integration = registry
             .issue_integration(serde_json::from_value(json!({"name":"V2 fixture"})).unwrap())
             .unwrap();
-        let targets: Vec<store_protocol::screenshot::ScreenshotTarget> =
-            serde_json::from_value(json!([
-                {"locale":"en-US","page":"home","device":"phone"},
-                {"locale":"zh-CN","page":"settings","device":"phone"}
-            ]))
-            .unwrap();
+        let targets: Vec<ScreenshotTargetInput> = serde_json::from_value(json!([
+            {"locale":"en-US","page":"home","device":"phone"},
+            {"locale":"zh-CN","page":"settings","device":"phone"}
+        ]))
+        .unwrap();
         let prompt = "  exact prompt\n";
         let job = registry
             .enqueue_screenshot_v2(

@@ -29,7 +29,7 @@ description: 采集 iPhone、iPad、iPhone Duo 折叠屏、安卓手机和平板
 ## 平台入口
 
 - **普通 iPhone / iPad：** 仅用于 `ios/phone`、`ios/tablet`，使用 iPhone 18 Pro Max + iOS 27、iPad Pro 13 英寸（M5）+ iPadOS 27，均为竖屏；先按 [iOS 工具与设备准备](references/ios.md) 绑定指定机型、27 系列 runtime 与实际 UDID，不能沿用旧设备/旧系统。有稳定页面配置时使用 [iOS runner](references/runner.md) 和 `scripts/screenshots.py`；原生 UI 动态路径使用实际工具采集，保留同等来源与原图检查记录，不为套 runner 改变页面。
-- **iPhone Duo：** `platform=ios` 且 `target.device=foldable` 时必须读取 [Duo 设备、姿态与原图采集](references/iphone-duo.md)，使用真实 iPhone Duo 模拟器。默认同一页、同一语言需要内屏与外屏各一张：内屏完全展开横屏、外屏关闭竖屏；明确其他方向时按要求执行。两屏必须分别审阅、上传并能由交付目标区分，不能省略一屏、复用索引覆盖另一屏或自行创造页面键。此分支替代普通 iPhone / iPad 的默认机型、竖屏和尺寸，不能用普通手机、iPad、可缩放窗口或修改 PNG 来替代。
+- **iPhone Duo：** `platform=ios` 且 `target.device=foldable` 时必须读取 [Duo 设备、姿态与原图采集](references/iphone-duo.md)，使用真实 iPhone Duo 模拟器。未指定屏幕时每页每语言内外屏各一张；Connector 任务以中心给出的 targetIndex→screen 映射为实际范围，单屏任务不补另一屏。默认内屏完全展开横屏、外屏关闭竖屏；明确其他方向时按要求执行。各屏独立审阅、上传，不能复用索引覆盖另一屏或自行创造页面键。此分支替代普通 iPhone / iPad 的默认机型、竖屏和尺寸，不能用普通手机、iPad、可缩放窗口或修改 PNG 来替代。
 - **安卓手机 / 平板：** 先按 [指定 Android 模拟器](references/android-devices.md) 选择或创建 Pixel 10 Pro XL / Pixel Tablet 的 Android 17 QPR2（API 37.2）专用 AVD，两者均采集竖屏。核对机型、AVD 名称、系统镜像、分辨率、density 和方向；未通过不得沿用旧设备。再按 [Android 流程与助手](references/android.md)，通过明确 serial 的 ADB 和实际原生 UI 导航；`scripts/android_screenshots.py` 负责原始采集与批末文件校验，不启动 AVD、不安装、不导航，也不判断封面视觉加载状态。
 - **App 特定行为：** 用户明确指向对应产品时再读 [产品适配](references/app-adapters.md)；Amberia 原有语言和保护配置见 [Amberia 参考](references/amberia.md)。当前会话要求优先于历史示例，不复用历史 UDID、安装路径、版本或接口故障结论。
 - **设备尺寸：** 各设备的原图规格及方向见 [设备尺寸](references/device-sizes.md)；安卓手机为 1344 × 2992（竖屏），安卓平板为 1600 × 2560（竖屏），普通 iOS 规格沿用表中配置，Duo 按内外屏与实际姿态单独核对。这里约束原始 UI 素材，不要求与最终商店合成图画布相同。采集前核对实际原生尺寸，不缩放凑规格。
