@@ -27,7 +27,7 @@ rsa = "0.9"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_System_Com"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
 
 [dev-dependencies]
 p256 = { version = "0.13", features = ["pkcs8", "pem"] }

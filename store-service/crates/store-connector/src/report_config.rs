@@ -279,17 +279,22 @@ impl State {
 #[cfg(windows)]
 fn local_app_data() -> Result<PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
-    use windows_sys::Win32::{
-        System::Com::CoTaskMemFree,
-        UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath},
-    };
+    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
+
+    // Use the documented desktop export so the Windows package only imports approved DLLs.
+    #[link(name = "ole32.dll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        #[link_name = "CoTaskMemFree"]
+        fn free_folder_path(value: *mut std::ffi::c_void);
+    }
+
     let mut raw = ptr::null_mut();
     // Null token means the running service account, not the installing administrator.
     let status =
         unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, ptr::null_mut(), &mut raw) };
     if status < 0 || raw.is_null() {
         if !raw.is_null() {
-            unsafe { CoTaskMemFree(raw.cast()) };
+            unsafe { free_folder_path(raw.cast()) };
         }
         return Err(storage_error());
     }
@@ -299,7 +304,7 @@ fn local_app_data() -> Result<PathBuf> {
             len += 1;
         }
         let value = OsString::from_wide(std::slice::from_raw_parts(raw, len));
-        CoTaskMemFree(raw.cast());
+        free_folder_path(raw.cast());
         PathBuf::from(value)
     };
     path.canonicalize().map_err(|_| storage_error())
