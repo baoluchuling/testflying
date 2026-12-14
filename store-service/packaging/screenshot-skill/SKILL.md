@@ -1,11 +1,11 @@
 ---
 name: mobile-localized-screenshots
-description: 采集 iPhone、iPad、安卓手机和平板的线上真实应用商店截图，支持指定语言和页面、环境补齐、批量图文审核及失败补拍，交付原始 PNG。
+description: 采集 iPhone、iPad、iPhone Duo 折叠屏、安卓手机和平板的线上真实应用商店截图，支持指定语言和页面、环境补齐、批量图文审核及失败补拍，交付原始 PNG。
 ---
 
 # 移动应用截图
 
-按用户实际范围冻结 **设备 × 语言 × 页面**，采集真实 App 的原始 PNG。四类设备为 `ios/iphone`、`ios/ipad`、`android/phone`、`android/tablet`；只执行用户选择的子集。此包提供共同工作流、iOS 配置 runner 和 Android 原始截图助手。导航由真实 UI 自动化工具完成；Android 助手不冒充自动导航器。
+按用户实际范围冻结 **设备 × 语言 × 页面**，采集真实 App 的原始 PNG。设备分支为 `ios/iphone`、`ios/ipad`、`ios/foldable`（iPhone Duo）、`android/phone`、`android/tablet`；只执行用户选择的子集。Connector 的 `ios/phone` 对应这里的 `ios/iphone`，`ios/tablet` 对应 `ios/ipad`。此包提供共同工作流、iOS 配置 runner 和 Android 原始截图助手。导航由真实 UI 自动化工具完成；Android 助手不冒充自动导航器。
 
 ## Connector 任务
 
@@ -28,10 +28,11 @@ description: 采集 iPhone、iPad、安卓手机和平板的线上真实应用�
 
 ## 平台入口
 
-- **iPhone / iPad：** 使用 iPhone 18 Pro Max + iOS 27、iPad Pro 13 英寸（M5）+ iPadOS 27，均为竖屏；先按 [iOS 工具与设备准备](references/ios.md) 绑定指定机型、27 系列 runtime 与实际 UDID，不能沿用旧设备/旧系统。有稳定页面配置时使用 [iOS runner](references/runner.md) 和 `scripts/screenshots.py`；原生 UI 动态路径使用实际工具采集，保留同等来源与原图检查记录，不为套 runner 改变页面。
+- **普通 iPhone / iPad：** 仅用于 `ios/phone`、`ios/tablet`，使用 iPhone 18 Pro Max + iOS 27、iPad Pro 13 英寸（M5）+ iPadOS 27，均为竖屏；先按 [iOS 工具与设备准备](references/ios.md) 绑定指定机型、27 系列 runtime 与实际 UDID，不能沿用旧设备/旧系统。有稳定页面配置时使用 [iOS runner](references/runner.md) 和 `scripts/screenshots.py`；原生 UI 动态路径使用实际工具采集，保留同等来源与原图检查记录，不为套 runner 改变页面。
+- **iPhone Duo：** `platform=ios` 且 `target.device=foldable` 时必须读取 [Duo 设备、姿态与原图采集](references/iphone-duo.md)，使用真实 iPhone Duo 模拟器。未指定时采集完全展开的内屏横屏；明确指定内外屏或方向时按要求执行，一个 target 仍只产出一张图。此分支替代普通 iPhone / iPad 的默认机型、竖屏和尺寸，不能用普通手机、iPad、可缩放窗口或修改 PNG 来替代。
 - **安卓手机 / 平板：** 先按 [指定 Android 模拟器](references/android-devices.md) 选择或创建 Pixel 10 Pro XL / Pixel Tablet 的 Android 17 QPR2（API 37.2）专用 AVD，两者均采集竖屏。核对机型、AVD 名称、系统镜像、分辨率、density 和方向；未通过不得沿用旧设备。再按 [Android 流程与助手](references/android.md)，通过明确 serial 的 ADB 和实际原生 UI 导航；`scripts/android_screenshots.py` 负责原始采集与批末文件校验，不启动 AVD、不安装、不导航，也不判断封面视觉加载状态。
 - **App 特定行为：** 用户明确指向对应产品时再读 [产品适配](references/app-adapters.md)；Amberia 原有语言和保护配置见 [Amberia 参考](references/amberia.md)。当前会话要求优先于历史示例，不复用历史 UDID、安装路径、版本或接口故障结论。
-- **设备尺寸：** 四类设备的原图规格及方向见 [设备尺寸](references/device-sizes.md)；安卓手机为 1344 × 2992（竖屏），安卓平板为 1600 × 2560（竖屏），iOS 规格沿用表中配置。这里约束原始 UI 素材，不要求与最终商店合成图画布相同。采集前核对实际原生尺寸，不缩放凑规格。
+- **设备尺寸：** 各设备的原图规格及方向见 [设备尺寸](references/device-sizes.md)；安卓手机为 1344 × 2992（竖屏），安卓平板为 1600 × 2560（竖屏），普通 iOS 规格沿用表中配置，Duo 按内外屏与实际姿态单独核对。这里约束原始 UI 素材，不要求与最终商店合成图画布相同。采集前核对实际原生尺寸，不缩放凑规格。
 - **覆盖与目录：** [矩阵和记录](references/matrix.md)。iOS runner 的 manifest 与 Android sidecar 是各平台证据；最终仍须对照同一份完整矩阵合并统计。
 
 ## 默认图文标准

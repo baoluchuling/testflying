@@ -36,7 +36,16 @@ Skill 默认执行[完整图文内容审核](../packaging/screenshot-skill/refer
 
 截图项目与实际运行的 App 必须使用线上正式环境，核对配置与目标页实际请求 API host，相关 H5／远程配置也核对；不能仅凭 Release 名称判断，不能用测试、预发、开发或 Mock 替代。无法确认时保留具体缺口并按原流程处理，不扩大成无关功能测试。这两项随中心 Skill 更新，新领取任务自动使用，节点程序与三个组件版本不变，无需重新安装；运行中任务继续使用已固定的旧 Skill。
 
+### iPhone Duo
+
+支持 `platform=ios`、`target[].device=foldable`，通过中心 Skill 下发设备选择和采集指引，已支持 Skill 自动更新的现有截图节点无需为此重新安装或重启，三个程序版本不变。新领取任务固定新版 Skill，正在运行的任务继续使用原版。
+
+未指定姿态时使用 iPhone Duo 完全展开的内屏横屏；需要外屏时在原提示词写明，默认关闭设备并采集外屏竖屏。一个 target 仍对应一张图，不新增 display／pose 参数，也不自动展开内外屏数量。同一页同一语言需要两种屏幕时，分别创建任务并在提示词说明，沿用原页面键、jobId 和回传格式。
+
+Mac 仍需支持 Duo 的 Xcode 27.1+ 与兼容的 iOS 27.1+ runtime。Codex 按 Skill 准备设备并核对实际输出，不用普通 iPhone／iPad 冒充，不裁切或缩放原图。Skill 包校验及热更新验证不等同于真实 Duo 模拟器截图已经通过；真实设备链路应在具备环境的 Mac 上确认。
+
 ## 外部对接文档
+
 
 截图节点列表、按包名绑定、触发和查询任务的唯一对接说明已合并到 [中心统一接口文档](store-api.md#截图节点与截图任务https)。触发只传 platform、bundleIdentifier、prompt 和 target 数组，响应返回中心生成的 jobId；查询仅作排障备用。本页仅保留实体 Mac 部署运维说明。中心保留 prompt 原文，通过 get_capture_task 提供 jobId、应用身份与目标；本轮协议 3 及 Skill 能力需安装最新截图节点程序。
 

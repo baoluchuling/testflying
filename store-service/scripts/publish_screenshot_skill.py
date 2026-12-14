@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import base64
+import argparse
+import copy
 import datetime
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import shlex
 import subprocess
 import sys
@@ -15,8 +18,8 @@ import zipfile
 
 from verify_store_refactor import PROJECT, managed_root, source_hashes
 
-BASE_VERSION = "82c6ce5a619f158c7580bdc1be333fe8f0aaff0a69bd2fe3c0c1ab59f4945b51"
-PATCHES = ("SKILL.md", "references/connector-protocol.md", "references/store-content-review.md")
+PATCHES = ("SKILL.md", "references/connector-protocol.md", "references/store-content-review.md",
+           "references/device-sizes.md", "references/iphone-duo.md")
 
 REMOTE_PREFIX = """
 import base64,hashlib,http.client,json,os,sqlite3,sys,urllib.parse
@@ -28,8 +31,10 @@ def active():
  return {'manifest':json.loads(m),'bundle':json.loads(b)}
 """
 
-def remote(code: str, data: bytes | None = None) -> dict:
-    p = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+def remote(code: str, data: bytes | None = None, *, ssh_config: Path) -> dict:
+    info = ssh_config.lstat()
+    assert ssh_config.is_file() and not ssh_config.is_symlink() and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0
+    p = subprocess.run(["ssh", "-F", str(ssh_config), "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
                         "-o", "StrictHostKeyChecking=yes", "-o", "LogLevel=ERROR",
                         "testflying-prod", "python3 -c " + shlex.quote(REMOTE_PREFIX + code)],
                        input=data, capture_output=True, timeout=90)
@@ -43,53 +48,89 @@ def canonical(bundle: dict) -> bytes:
                         for f in sorted(bundle["files"], key=lambda f:f["path"])]}
     return json.dumps(ordered, separators=(",", ":"), ensure_ascii=False).encode()
 
+
+def assemble(source: dict, base_version: str, patches: dict[str, bytes]) -> tuple[dict, bytes, str, list[str]]:
+    assert re.fullmatch(r"[a-f0-9]{64}", base_version), "Invalid expected base version"
+    assert source["manifest"]["version"] == base_version, "Active Skill changed; review the new base"
+    original_bundle = source["bundle"]
+    assert hashlib.sha256(canonical(original_bundle)).hexdigest() == base_version, "Base Skill hash differs"
+    assert original_bundle["schemaVersion"] == 1 and original_bundle["name"] == "mobile-localized-screenshots"
+    assert set(patches) <= set(PATCHES) and "SKILL.md" in patches
+    bundle = copy.deepcopy(original_bundle)
+    original = {f["path"]: f for f in original_bundle["files"]}
+    assert len(original) == len(original_bundle["files"]), "Duplicate Skill file"
+    files = dict(original)
+    for path, data in patches.items():
+        files[path] = {"path": path, "data": base64.b64encode(data).decode(),
+                       "executable": original.get(path, {}).get("executable", False)}
+    assert "SKILL.md" in files and len(files) <= 256
+    folded = set()
+    total = 0
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, allowZip64=False) as out:
+        for path, file in sorted(files.items()):
+            relative = PurePosixPath(path)
+            assert path and not relative.is_absolute() and ".." not in relative.parts and str(relative) == path and "\\" not in path
+            assert path.casefold() not in folded, "Case-insensitive duplicate Skill file"
+            folded.add(path.casefold())
+            assert type(file["executable"]) is bool
+            data = base64.b64decode(file["data"], validate=True)
+            assert len(data) <= (65536 if path == "SKILL.md" else 1024 * 1024)
+            total += len(data)
+            assert total <= 4 * 1024 * 1024
+            info = zipfile.ZipInfo(path, (2026, 11, 25, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (0o100755 if file["executable"] else 0o100644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            out.writestr(info, data)
+    bundle["files"] = [files[path] for path in sorted(files)]
+    encoded = canonical(bundle)
+    assert len(encoded) <= 8 * 1024 * 1024 and len(archive.getvalue()) <= 2 * 1024 * 1024
+    expected = hashlib.sha256(encoded).hexdigest()
+    changed = sorted(path for path, file in files.items() if original.get(path) != file)
+    for path, file in original.items():
+        if path not in patches:
+            assert files[path] == file
+    return bundle, archive.getvalue(), expected, changed
+
 def main() -> None:
     root = managed_root()
-    if sys.argv[1:] not in (["--check"], ["--publish"]):
-        raise RuntimeError("Use --check or --publish")
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--publish", action="store_true")
+    parser.add_argument("--base-version", required=True, help="Exact reviewed active Skill SHA-256")
+    parser.add_argument("--ssh-config", type=Path, default=Path.home()/".ssh/servers/testflying-prod/config")
+    args = parser.parse_args()
+    base_version = args.base_version
     baseline = source_hashes()
-    source = remote("print(json.dumps(active()))")
-    assert source["manifest"]["version"] == BASE_VERSION, "Active Skill changed; review the new base"
-    bundle = source["bundle"]
-    assert hashlib.sha256(canonical(bundle)).hexdigest() == BASE_VERSION
+    source = remote("print(json.dumps(active()))", ssh_config=args.ssh_config)
+    patches = {path: (PROJECT/"packaging/screenshot-skill"/path).read_bytes() for path in PATCHES}
+    bundle, archive, expected, changed = assemble(source, base_version, patches)
     original = {f["path"]:dict(f) for f in bundle["files"]}
-    files = dict(original)
-    for path in PATCHES:
-        files[path] = {"path":path, "data":base64.b64encode((PROJECT / "packaging/screenshot-skill" / path).read_bytes()).decode(),
-                       "executable":original.get(path,{}).get("executable",False)}
-    bundle["files"] = sorted(files.values(),key=lambda f:f["path"])
-    expected = hashlib.sha256(canonical(bundle)).hexdigest()
     temporary = root / "tmp" / "mobile-localized-screenshots"
     temporary.mkdir(parents=True)
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED,allowZip64=False) as out:
-        for f in bundle["files"]:
-            path = f["path"]
-            assert not Path(path).is_absolute() and ".." not in Path(path).parts
-            data = base64.b64decode(f["data"],validate=True)
-            target = temporary / path
-            target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(data)
-            target.chmod(0o700 if f["executable"] else 0o600)
-            info = zipfile.ZipInfo(path,(2026,11,25,0,0,0))
-            info.create_system = 3
-            info.external_attr = (0o100755 if f["executable"] else 0o100644) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            out.writestr(info,data)
-    for path,f in original.items():
-        if path not in PATCHES:
-            assert files[path] == f
+    for f in bundle["files"]:
+        target = temporary / f["path"]
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(base64.b64decode(f["data"],validate=True))
+        target.chmod(0o700 if f["executable"] else 0o600)
     subprocess.run([sys.executable,"-B",os.path.expanduser("~/.codex/skills/.system/skill-creator/scripts/quick_validate.py"),str(temporary)],check=True)
     # Only inspect reference links; never execute scripts supplied by the active bundle.
-    import re
     for path in PATCHES:
         for link in re.findall(r"\]\(([^)]+)\)",(temporary/path).read_text()):
             if link.startswith(("https://", "http://")):
                 continue
             assert (temporary/path).parent.joinpath(link).is_file(), "Missing Skill reference"
     assert source_hashes() == baseline
-    if sys.argv[1:] == ["--check"]:
-        print(json.dumps({"baseVersion":BASE_VERSION,"expectedVersion":expected,"unchangedFiles":len(set(original)-set(PATCHES)),"validated":True}))
+    if args.check:
+        report_path = PROJECT/"docs/verification.json"
+        report = json.loads(report_path.read_text())
+        report["iphoneDuoSkillPackageCheck"] = {"runId":root.name,"status":"Pass","baseVersion":base_version,
+            "expectedVersion":expected,"unchangedFiles":len(original)-len(changed),"updatedFiles":changed,
+            "sourceHashes":baseline,"skillValidatorPassed":True,"referencesResolved":True}
+        report_path.write_text(json.dumps(report,indent=2)+"\n")
+        print(json.dumps({"baseVersion":base_version,"expectedVersion":expected,"updatedFiles":changed,"validated":True}))
         return
     verification = json.loads((PROJECT/"docs/setup-deployment-verification.json").read_text())
     assert verification["stage"] == "deployed-and-verified"
@@ -111,14 +152,14 @@ assert after['manifest']['version']==request['expectedVersion'], 'Published Skil
 assert after['bundle']==request['bundle'], 'Published Skill content differs'
 assert db.execute('SELECT count(*) FROM screenshot_skill_versions WHERE version=?',(request['baseVersion'],)).fetchone()[0]==1
 print(json.dumps({'active':after['manifest'],'previousVersionRetained':True}))
-""", json.dumps({"baseVersion":BASE_VERSION,"expectedVersion":expected,"bundle":bundle,
-                 "zip":base64.b64encode(archive.getvalue()).decode()}).encode())
+""", json.dumps({"baseVersion":base_version,"expectedVersion":expected,"bundle":bundle,
+        "zip":base64.b64encode(archive).decode()}).encode(), ssh_config=args.ssh_config)
     assert source_hashes() == baseline
     verification["screenshotSkillPublication"] = {
         "runId":root.name,"finishedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "baseVersion":BASE_VERSION,"active":response["active"],
+        "baseVersion":base_version,"active":response["active"],
         "previousVersionRetained":response["previousVersionRetained"],
-        "unchangedFiles":len(set(original)-set(PATCHES)),"updatedFiles":list(PATCHES),
+        "unchangedFiles":len(original)-len(changed),"updatedFiles":changed,
         "realScreenshotTasksCreated":False,"externalCallbacksSent":False,
     }
     (PROJECT/"docs/setup-deployment-verification.json").write_text(json.dumps(verification,ensure_ascii=False,indent=2)+"\n")
