@@ -1,11 +1,11 @@
 {
-  "runId": "15809659bd554dd4aeb064ee0c575368",
+  "runId": "fdd1ef8b9a564edf91902265b48d08c4",
   "stage": "deployed-and-verified",
   "production": true,
-  "finishedAt": "2026-12-07T02:44:22.750240+00:00",
-  "deploymentCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
-  "binarySourceCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
-  "apiSha256": "120826dcccad84c14287872084daceaf0aaed083093376631a834fc569653a20",
+  "finishedAt": "2026-12-14T12:36:56.474141+00:00",
+  "deploymentCommit": "b37847842ff6fa498bd043dcdfde51aa25b69027",
+  "binarySourceCommit": "8b8ebe7090df9f6c8d0fe14d5e47eecbe68c6e5e",
+  "apiSha256": "f9e8b2355087e9eddfe2b39b562138d093fca29f16604d63a0d66e41039ffe2a",
   "connectorBinarySha256": {
     "linux-amd64": "513a3997cb6ec7c1ceee8b889a1ad95a1cd958de25f6982b1a9da33bea80ca00",
     "darwin-arm64": "24bfe05632b0636dc852e96170925578ad27c3ef4463cc71f135123e45e5ca71",
@@ -13,24 +13,24 @@
   },
   "connectorVersion": "0.2.12",
   "connectorSourceFingerprint": "c2cadd5abe0209f82db71cc0e58efa0c5866693a2465908177a3ac162721c807",
-  "centerVersion": "0.1.12",
+  "centerVersion": "0.1.13",
   "screenshotConnectorVersion": "0.2.12",
   "componentVersions": {
-    "center": "0.1.12",
+    "center": "0.1.13",
     "store": "0.2.12",
     "screenshot": "0.2.12"
   },
   "publishedOutputs": {
     "releases/linux-amd64/store-api": {
       "component": "center",
-      "version": "0.1.12",
-      "sourceFingerprint": "176aa4e93dfad63360e2139fc3b14ad051f8663a5ef45e7e38076acdb2e4a323",
+      "version": "0.1.13",
+      "sourceFingerprint": "5b24d42e11ab3aa1b19c70e70f2f6d24809cbb169c31de942051e39f5353e4d9",
       "sourceHashes": {
-        "Cargo.lock": "e3b49a67ca5bfdd24757f94ba11d8f69129111885ef7fc618e0bec2b0ef5f6f5",
+        "Cargo.lock": "ec194c4ef2be348beef589a7f491c9d9161fe49800f451bf54df9cebefa28d32",
         "Cargo.toml": "69c870def484fa1146ce65f447461f61a1a1ace065678199920ea9c92985d298",
-        "crates/store-api/Cargo.toml": "cc0224b95fc5f60d77c5d7db3421084254acbf2ab4ba5f8ae040c965b15b380e",
+        "crates/store-api/Cargo.toml": "db94f14900cad5da4e834d577bd7dd157951803863dc27e5267b926446da929d",
         "crates/store-api/src/accounts.rs": "bcc80de01c3116607416e31926b18bac30a4fe170d13257a033890928ea3f253",
-        "crates/store-api/src/api_docs.rs": "9c37662150b06bbb58be494858d3ad575924f0ae671baedc91ba5d3a3c55819c",
+        "crates/store-api/src/api_docs.rs": "c79dce5bd455ff2e08c36d1bb7bce4c037b9e96789d1ee7da50dafcc1594fe39",
         "crates/store-api/src/binary.rs": "fa10d7c5797a3991b066998e687a2c80ffbac7f971b12230e4b2906c69bef112",
         "crates/store-api/src/firebase.rs": "8d42bb72c499e48c76718f3497fdf87d3ac11d685f47e65a05aa493bc984af0d",
         "crates/store-api/src/forwarding.rs": "abd1ca8f0a836606561196ad94ad1536727ff321287c4fc001731333996c7f13",
@@ -43,20 +43,20 @@
         "crates/store-api/src/registry.rs": "36bd3c3530fe3468a8b2077fe1500cf89e2f61f796414049095519fb3c95d10f",
         "crates/store-api/src/registry/accounts.rs": "9ad33500e2287c5b339c72491a95ca7c5e5beb16a9f32f641ec9a8ce003719a3",
         "crates/store-api/src/registry/integrations.rs": "8e28394123dbee4a328a730cc4dba57a3c07060dded0077fad1fb3764a16524f",
-        "crates/store-api/src/registry/screenshot_notifications.rs": "e9596bbfab519720452b58ac0b06b837399029c0756aec8a508689429022df6a",
+        "crates/store-api/src/registry/screenshot_notifications.rs": "9123f992e19bc106725c3333ced21181954ccc9b763e7b27fef1f01f81eec5e5",
         "crates/store-api/src/registry/screenshot_review.rs": "66b15a91476101ef575b97b4a31ca785fa3b4c2f7a1566aae01d1869ea0deae5",
         "crates/store-api/src/registry/screenshot_settings.rs": "0e4b80b2444cb7fbd9633d08e95807b7910d81b071e6b0b351f568c31c9be88d",
         "crates/store-api/src/registry/screenshot_skill.rs": "6c27c4c83295e675f39ee15fd10cd11aa86697cf0bbd3ed4f4c8f4b6d51eb3e9",
-        "crates/store-api/src/registry/screenshots.rs": "de97762d9be12e2d4fb7fc66ed958c50e52addaec5f1eaf7f80d7dda89759f52",
+        "crates/store-api/src/registry/screenshots.rs": "974d1a703f7f58183bfa84e6a48c87bdd84a75534826c983e009ffd92fcb1f0d",
         "crates/store-api/src/registry/setup_sessions.rs": "2ebb6c602d66428d6f1cc93363dea08bb5fc7478bec6ad34cec92f2a2762317b",
         "crates/store-api/src/registry/store_jobs.rs": "473fba9ce0d05b577e223c1ecd45dd4838fa9c5a4ea222663ad11ba478db8a9c",
         "crates/store-api/src/registry/store_upgrades.rs": "1bf6c6bef6a9788100b8cecc6d78b8834a438ee2ffda4c6184d06d64d263b697",
         "crates/store-api/src/releases.rs": "1a1c8ca33a4a53ab7f971e0736a19c849fde147b14f006984d0562772eec1149",
         "crates/store-api/src/screenshot_settings.rs": "be7a3b84843fa50887f707a4431706709a29dffe8095875fbfa7553f009b15d9",
         "crates/store-api/src/screenshot_skill.rs": "5d5630d34bde164017e3084c6a21e4aea0819740c2514d5424dc3b4f7b4045eb",
-        "crates/store-api/src/screenshots.rs": "57412bf8408fb9abfbef7950a9f8622daec799300b773c225841ace68b94c954",
+        "crates/store-api/src/screenshots.rs": "2016c5872ae082e96dd31cb3f6875050049a0e6c7fc95c7425926f0bd3b749f9",
         "crates/store-api/src/screenshots/delivery.rs": "7b882eb41134ee2f526dea8d30a09164c7f9bc3bea5281848cf9ca9d98623ba0",
-        "crates/store-api/src/screenshots/notification.rs": "0a33ac36370ac3e503468e887665234d4f818a83ee87de94753189053ebe97c2",
+        "crates/store-api/src/screenshots/notification.rs": "674d7ca50165a54d5c9858d7ef2ebcf8fc291580ee69e5ccb922a96ec4606adb",
         "crates/store-api/src/screenshots/oss.rs": "de483c66b2d88816d1d99d6bfd282cccb9bb00aee08c1841f2a6b03aa0be93b6",
         "crates/store-api/src/screenshots/review.rs": "a20510b403430d44bf9c344417cfe4148e50bb8f06e82234f157a15bbb045486",
         "crates/store-api/src/setup.rs": "1a423cc5b4eeb95cf0edbb7c1fb9c34b92390903cdd56aef1b406400eff9405f",
@@ -133,13 +133,13 @@
         "crates/store-update/Cargo.toml": "5516a72d691b638acbe887e4d3848e79b8db1f8e300592b409f633cc5dc377ad",
         "crates/store-update/src/lib.rs": "ee608b542b20a37888a5bffc4d56e347bce4fd08ac77640395e86f287789a00d",
         "deploy/testflying-prod-ca.crt": "d6a6874992dd6197da68c43037ab176cd3d7f7ce7be2966706293dc499443296",
-        "docs/openapi.yaml": "5baeb78e639a510a030eed10df97ee8d0f992ffd871e064a369249ba11c01741",
-        "docs/store-api.md": "38903c09bb293ae4985a6f3e23f6d32ea8533578a7332ab4136911ff46f23a96"
+        "docs/openapi.yaml": "603198df942585bce70e7f59b6a9003984ae3ee19e55709bb9aba1e2d845a029",
+        "docs/store-api.md": "32e3d246f55af8e3190fb3dd0c8c9eb825398ce7eaaeb70e007d9afbfbd50bcb"
       },
-      "sourceCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
-      "builtAt": "2026-12-07T02:40:17.222904+00:00",
-      "sha256": "120826dcccad84c14287872084daceaf0aaed083093376631a834fc569653a20",
-      "bytes": 11437880,
+      "sourceCommit": "8b8ebe7090df9f6c8d0fe14d5e47eecbe68c6e5e",
+      "builtAt": "2026-12-14T12:33:48.132681+00:00",
+      "sha256": "f9e8b2355087e9eddfe2b39b562138d093fca29f16604d63a0d66e41039ffe2a",
+      "bytes": 11461464,
       "format": "ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped"
     },
     "releases/linux-amd64/store-connector": {
@@ -410,8 +410,7 @@
     }
   },
   "changedComponents": [
-    "center",
-    "screenshot"
+    "center"
   ],
   "centerRestarted": true,
   "firebaseDiagnostics": {
@@ -580,12 +579,18 @@
     "directory-only ownership and application switch /v1/apps/ios/com.lightin.ios.app",
     "exact catalog route or expected blocked result /v1/apps/ios/com.lightin.ios.app/connector",
     "exact catalog route or expected blocked result /v1/apps/ios/com.lightin.ios.app/screenshot-connector",
+    "directory-only ownership and application switch /v1/apps/ios/com.novreel.ios",
+    "exact catalog route or expected blocked result /v1/apps/ios/com.novreel.ios/connector",
+    "exact catalog route or expected blocked result /v1/apps/ios/com.novreel.ios/screenshot-connector",
     "directory-only ownership and application switch /v1/apps/ios/com.readlark.ios",
     "exact catalog route or expected blocked result /v1/apps/ios/com.readlark.ios/connector",
     "exact catalog route or expected blocked result /v1/apps/ios/com.readlark.ios/screenshot-connector",
     "directory-only ownership and application switch /v1/apps/ios/com.supernovel.ios",
     "exact catalog route or expected blocked result /v1/apps/ios/com.supernovel.ios/connector",
     "exact catalog route or expected blocked result /v1/apps/ios/com.supernovel.ios/screenshot-connector",
+    "directory-only ownership and application switch /v1/apps/ios/com.tempodrama.ios",
+    "exact catalog route or expected blocked result /v1/apps/ios/com.tempodrama.ios/connector",
+    "exact catalog route or expected blocked result /v1/apps/ios/com.tempodrama.ios/screenshot-connector",
     "directory-only ownership and application switch /v1/apps/ios/com.xbooks.ios.www",
     "exact catalog route or expected blocked result /v1/apps/ios/com.xbooks.ios.www/connector",
     "exact catalog route or expected blocked result /v1/apps/ios/com.xbooks.ios.www/screenshot-connector",
@@ -983,6 +988,17 @@
       },
       {
         "platform": "ios",
+        "bundleIdentifier": "com.novreel.ios",
+        "accountId": "b43ce0fd-03c1-414c-8c6a-060ba890aa11",
+        "ownershipStatus": 200,
+        "ownershipError": null,
+        "storeConnectorId": "420accdf-d5a6-468e-b20a-1fd9642eb78a",
+        "storeError": null,
+        "screenshotConnectorId": "340cd42e-9041-475a-bed2-bcbddb66e88a",
+        "screenshotError": null
+      },
+      {
+        "platform": "ios",
         "bundleIdentifier": "com.readlark.ios",
         "accountId": "153551f8-8856-40ff-a3a6-f6d4f7e62bd4",
         "ownershipStatus": 200,
@@ -995,6 +1011,17 @@
       {
         "platform": "ios",
         "bundleIdentifier": "com.supernovel.ios",
+        "accountId": "153551f8-8856-40ff-a3a6-f6d4f7e62bd4",
+        "ownershipStatus": 200,
+        "ownershipError": null,
+        "storeConnectorId": "2f76961c-c6e6-481a-855b-01841c1f7aef",
+        "storeError": null,
+        "screenshotConnectorId": "5a4e66c4-0d05-477f-9aec-f755b472ab35",
+        "screenshotError": null
+      },
+      {
+        "platform": "ios",
+        "bundleIdentifier": "com.tempodrama.ios",
         "accountId": "153551f8-8856-40ff-a3a6-f6d4f7e62bd4",
         "ownershipStatus": 200,
         "ownershipError": null,
@@ -1042,24 +1069,25 @@
     "actualStoreAccountsUsed": false
   },
   "screenshotSkillPublication": {
-    "runId": "330cbb295f864558a351af8831097146",
-    "finishedAt": "2026-11-26T10:06:59.071164+00:00",
-    "baseVersion": "82c6ce5a619f158c7580bdc1be333fe8f0aaff0a69bd2fe3c0c1ab59f4945b51",
+    "runId": "43caa6a944a04a4c93c60c120f9c416a",
+    "finishedAt": "2026-12-14T12:38:07.336284+00:00",
+    "baseVersion": "67c0c57a96fc3c1762bf41d74807477a01e320a22ce41eb0634e1917f3fe9693",
     "active": {
       "schemaVersion": 1,
       "name": "mobile-localized-screenshots",
-      "version": "67c0c57a96fc3c1762bf41d74807477a01e320a22ce41eb0634e1917f3fe9693",
-      "sha256": "67c0c57a96fc3c1762bf41d74807477a01e320a22ce41eb0634e1917f3fe9693",
-      "bytes": 305528,
-      "files": 20,
-      "publishedAt": 1795687618
+      "version": "684cc08b6e88efbb5b1d5a067681f2043ce955fa6423ffc69df8a7485786048d",
+      "sha256": "684cc08b6e88efbb5b1d5a067681f2043ce955fa6423ffc69df8a7485786048d",
+      "bytes": 318117,
+      "files": 21,
+      "publishedAt": 1797251888
     },
     "previousVersionRetained": true,
     "unchangedFiles": 17,
     "updatedFiles": [
       "SKILL.md",
       "references/connector-protocol.md",
-      "references/store-content-review.md"
+      "references/device-sizes.md",
+      "references/iphone-duo.md"
     ],
     "realScreenshotTasksCreated": false,
     "externalCallbacksSent": false
@@ -1071,7 +1099,7 @@
     "nodeId": "e9f1121f-9fcb-412c-a2e5-e24ee544f672",
     "platform": "ios",
     "bundleIdentifier": "app.snapflix.ios",
-    "prompt": "\u622a\u53d6 Kissreels iOS \u82f1\u8bed\u9996\u9875\u622a\u56fe\uff0c\u7528\u6765\u505a\u5546\u5e97\u9875\u3002",
+    "prompt": "截取 Kissreels iOS 英语首页截图，用来做商店页。",
     "target": [
       {
         "locale": "en-US",
@@ -1128,43 +1156,5 @@
     "backupDirectory": "/opt/testflying-store-api/backups/16899fb128ba4bca941e477726a61324",
     "legacyManagementRemoved": true,
     "httpToHttpsRedirect": true
-  },
-  "screenshotNodeUpgrades": {
-    "runId": "15809659bd554dd4aeb064ee0c575368",
-    "status": "Pass",
-    "sourceCommit": "4756ac040da77d538eeaf72c10ddb1cc3bb2f25e",
-    "checks": [
-      "Existing administrator session survives center replacement",
-      "store upgrade overview available through the website session and filtered by kind",
-      "screenshot upgrade overview available through the website session and filtered by kind",
-      "Downloaded existing screenshot node installer contains the exact new arm64 worker, private node trust and bootstrap launchers",
-      "Original HTTP business entry remains available",
-      "HTTP on 8443 still upgrades only that port to HTTPS",
-      "Original SQLite file, account/app relationships, credentials, forwarding settings, private TLS and all store binary bytes preserved"
-    ],
-    "nodeCount": 12,
-    "screenshotNodeCount": 6,
-    "componentVersions": {
-      "center": "0.1.12",
-      "screenshot": "0.2.12",
-      "store": "0.2.12"
-    },
-    "productionUpgradeBatchesCreated": 0,
-    "productionScreenshotJobsCreated": 0,
-    "accountCounts": {
-      "connectors": 12,
-      "accounts": 12,
-      "account_apps": 20,
-      "account_bindings": 11,
-      "app_bindings": 7,
-      "screenshot_app_bindings": 7,
-      "integrations": 1,
-      "integration_connectors": 1,
-      "screenshot_settings": 1,
-      "platform_forwarding": 2,
-      "store_account_screenshot_bindings": 5,
-      "platform_screenshot_bindings": 12,
-      "account_app_removals": 0
-    }
   }
 }

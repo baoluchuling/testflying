@@ -5363,7 +5363,7 @@
       "remainingTemporaryExternalResources": [],
       "quarantineFindings": []
     },
-    "status": "ready_for_center_and_skill_publication",
+    "status": "deployed_and_published",
     "artifactAudit": {
       "command": "artifact-audit --project",
       "findingsOutsideThisTask": [
@@ -5382,8 +5382,8 @@
     "singleScreenCandidateSuperseded": true,
     "singleScreenCandidatePublished": false,
     "externalContractQuestion": "Use existing distinct slot keys (need naming), or add an external screen field?",
-    "productionSkillChangedByThisTask": false,
-    "productionProgramsChanged": false,
+    "productionSkillChangedByThisTask": true,
+    "productionProgramsChanged": true,
     "productionScreenshotJobsCreated": 0,
     "productionExternalCallbacksSent": 0,
     "formalLocalResourcesRetained": [
@@ -5450,7 +5450,26 @@
     "changedProgramComponents": [
       "center"
     ],
-    "newNodeInstallationRequired": false
+    "newNodeInstallationRequired": false,
+    "productionProgramComponentsChanged": [
+      "center"
+    ],
+    "screenshotNodeProgramChanged": false,
+    "storeNodeProgramChanged": false,
+    "publicationRunId": "43caa6a944a04a4c93c60c120f9c416a",
+    "realScreenshotTasksCreated": false,
+    "externalCallbacksSent": false,
+    "activeVersion": "684cc08b6e88efbb5b1d5a067681f2043ce955fa6423ffc69df8a7485786048d",
+    "currentExternalContract": {
+      "inputScreenOptional": true,
+      "duoValues": [
+        "inner",
+        "outer"
+      ],
+      "duoDefault": "both",
+      "otherDevices": "ignore screen",
+      "callbackScreenForDuoOnly": true
+    }
   },
   "iphoneDuoDualScreenPackageValidationPrevious": {
     "runId": "b00f61831a6c441884b9458cfaabd3f4",
@@ -6149,5 +6168,185 @@
     "component": "center",
     "version": "0.1.13",
     "nodeProgramsRebuilt": false
+  },
+  "iphoneDuoCenterDeployment": {
+    "runId": "fdd1ef8b9a564edf91902265b48d08c4",
+    "status": "Pass",
+    "version": "0.1.13",
+    "liveCatalog": {
+      "screen": {
+        "appliesTo": {
+          "device": "foldable",
+          "platform": "ios"
+        },
+        "enum": [
+          "inner",
+          "outer"
+        ],
+        "executionOrder": "input order, inner then outer when both",
+        "maxExpandedImages": 256,
+        "maxItemsWhenAllBoth": 128,
+        "maxItemsWhenAllSingle": 256,
+        "omittedOrNull": "both",
+        "otherDevices": "ignored",
+        "requiresConnectorReinstall": false
+      },
+      "callbackScreen": {
+        "echoRequiredIn": [
+          "POST response items",
+          "GET callback_results"
+        ],
+        "enum": [
+          "inner",
+          "outer"
+        ],
+        "otherDevices": "omitted",
+        "presentFor": "ios/foldable",
+        "uniqueBy": [
+          "slot",
+          "language",
+          "screen"
+        ]
+      },
+      "readOnly": true
+    },
+    "existingDataPreserved": true,
+    "nodeProgramsReplaced": false
+  },
+  "iphoneDuoPublicationRecovery": {
+    "previousRunId": "fdd1ef8b9a564edf91902265b48d08c4",
+    "centerDeploymentPassed": true,
+    "skillPublicationPreviouslyFailedBeforeMutation": "PyYAML missing in isolated validation environment",
+    "recoveryRunId": "43caa6a944a04a4c93c60c120f9c416a",
+    "resolution": "Pinned PyYAML 6.0.3 installed only inside owned run root; full Skill validated and published",
+    "status": "Pass"
+  },
+  "iphoneDuoFinalLifecycle": {
+    "collectorRunId": "8c281fdadb66414a98ec9de1f87ccdbb",
+    "collectorCleanup": {
+      "action": "deleted",
+      "releasedBytes": null,
+      "retainedEvidence": false,
+      "remainingProcessesOrTemporaryResources": []
+    },
+    "auditDisposition": "The collector's running finding was resolved by its verified cleanup report; the other seven findings predate this task and were not modified. This task has no remaining temporary roots or processes. Compact failed-run evidence expires on 2026-12-21.",
+    "runs": [
+      {
+        "runId": "607f8b66a21b4a7abb7825e288c5d6f2",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "df33ee7ad5234befbe3e8384b7507fbc",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "fb419ca1e7f940bfbc53d2772f58ea27",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "84a1b0e378bc4815a933bb2a92faf522",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/84a1b0e378bc4815a933bb2a92faf522",
+        "evidenceExpiresAt": "2026-12-21T12:26:20.188171+00:00",
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "8ae2710c87d64495864f9bd6bf14837b",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "a39818bf01004e1d970570f312c19a8a",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "fdd1ef8b9a564edf91902265b48d08c4",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": "/Users/admin/Library/Caches/CodexArtifactLifecycle/evidence/store-service-a59b33aca240/fdd1ef8b9a564edf91902265b48d08c4",
+        "evidenceExpiresAt": "2026-12-21T12:37:08.832971+00:00",
+        "remainingProcessesOrTemporaryResources": []
+      },
+      {
+        "runId": "43caa6a944a04a4c93c60c120f9c416a",
+        "outcome": "completed",
+        "cleanup": "deleted",
+        "releasedBytes": null,
+        "evidence": null,
+        "evidenceExpiresAt": null,
+        "remainingProcessesOrTemporaryResources": []
+      }
+    ],
+    "auditExitCode": 1,
+    "audit": [
+      {
+        "run_id": "1450af1ec46346568e562eafbc4188b6",
+        "status": "retaining_evidence"
+      },
+      {
+        "run_id": "1db3215ed081473b86a856c423cd083f",
+        "status": "retaining_evidence"
+      },
+      {
+        "run_id": "40e1db9ff2e54677b5ee4bff65412593",
+        "status": "retaining_evidence"
+      },
+      {
+        "run_id": "54f2240fc93741beaf04b5844736f2f6",
+        "status": "retaining_evidence"
+      },
+      {
+        "run_id": "8c281fdadb66414a98ec9de1f87ccdbb",
+        "status": "running"
+      },
+      {
+        "run_id": "9607567e26dd469582790c14258dacb2",
+        "status": "cleaning"
+      },
+      {
+        "run_id": "9bff00c45b9440e9b18bde4cec846364",
+        "status": "retaining_evidence"
+      },
+      {
+        "run_id": "c69b5ae9fb6f49c8b195dd2f8545d3b6",
+        "status": "retaining_evidence"
+      }
+    ],
+    "releasedBytes": "unknown; cleanup reports do not measure released bytes",
+    "formalResourcesRetained": [
+      "center 0.1.13 deployment with rollback release",
+      "new and previous Skill versions",
+      "formal verification reports"
+    ],
+    "remainingTemporaryResources": [],
+    "realDuoSimulatorExecution": "Not Run; requires configured Mac",
+    "realExternalCallback": "Not Run; receiver screen adaptation remains external responsibility"
   }
 }
