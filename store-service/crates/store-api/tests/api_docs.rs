@@ -229,7 +229,20 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "GET"
     );
     assert_eq!(catalog["screenshots"]["target"]["singleDevicePerJob"], true);
-    assert_eq!(catalog["screenshots"]["target"]["optional"], json!([]));
+    assert_eq!(
+        catalog["screenshots"]["target"]["optional"],
+        json!(["screen"])
+    );
+    let screen = &catalog["screenshots"]["target"]["screen"];
+    assert_eq!(screen["enum"], json!(["inner", "outer"]));
+    assert_eq!(screen["omittedOrNull"], "both");
+    assert_eq!(screen["otherDevices"], "ignored");
+    assert_eq!(screen["maxExpandedImages"], 256);
+    assert_eq!(screen["requiresConnectorReinstall"], false);
+    assert_eq!(
+        catalog["screenshots"]["notification"]["screen"]["uniqueBy"],
+        json!(["slot", "language", "screen"])
+    );
     assert_eq!(catalog["screenshots"]["jobId"]["generatedBy"], "center");
     assert_eq!(catalog["screenshots"]["jobId"]["callerSupplies"], false);
     assert_eq!(catalog["screenshots"]["target"]["maxItems"], 256);
