@@ -5364,6 +5364,20 @@
       "quarantineFindings": []
     },
     "status": "awaiting_external_screen_mapping",
+    "artifactAudit": {
+      "command": "artifact-audit --project",
+      "findingsOutsideThisTask": [
+        "1450af1ec46346568e562eafbc4188b6",
+        "1db3215ed081473b86a856c423cd083f",
+        "40e1db9ff2e54677b5ee4bff65412593",
+        "54f2240fc93741beaf04b5844736f2f6",
+        "9607567e26dd469582790c14258dacb2",
+        "9bff00c45b9440e9b18bde4cec846364",
+        "c69b5ae9fb6f49c8b195dd2f8545d3b6"
+      ],
+      "thisTaskRunIdsReportedByAudit": [],
+      "manualActionsOnOtherRuns": false
+    },
     "latestRequirement": "Capture both iPhone Duo inner and outer displays per requested page/language",
     "singleScreenCandidateSuperseded": true,
     "singleScreenCandidatePublished": false,
