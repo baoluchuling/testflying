@@ -6,7 +6,7 @@
 | --- | --- | --- | --- | --- |
 | ios/iphone | iPhone 18 Pro Max；Simulator `screenshots_iphone_18_pro_max_ios27` | iOS 27.x Simulator | 1320 × 2868 | 竖屏，440 × 956 points，3× |
 | ios/ipad | iPad Pro 13 英寸（M5）；Simulator `screenshots_ipad_pro_13_m5_ipados27` | iPadOS 27.x（CoreSimulator 的 iOS 27.x runtime） | 2064 × 2752 | 竖屏，1032 × 1376 points，2× |
-| ios/foldable | iPhone Duo；核对实际 device type 与 UDID | 支持 Duo 的 Xcode 27.1+、iOS 27.1+ 正式 runtime | 读取所选显示屏原始 PNG IHDR；商店内屏接受 2007 × 2853／2853 × 2007，外屏接受 1398 × 2034／2034 × 1398，不能把上传规格冒充实际采集结果 | 默认完全展开内屏横屏；明确外屏时默认关闭、竖屏；明确其他姿态则按任务 |
+| ios/foldable | iPhone Duo；核对实际 device type 与 UDID | 支持 Duo 的 Xcode 27.1+、iOS 27.1+ 正式 runtime | 读取各显示屏原始 PNG IHDR；商店内屏接受 2007 × 2853／2853 × 2007，外屏接受 1398 × 2034／2034 × 1398，不能把上传规格冒充实际采集结果 | 同一页、同一语言两屏都采集：内屏完全展开横屏，外屏关闭竖屏；明确其他方向则按任务；分别保留和交付 |
 | android/phone | Pixel 10 Pro XL；AVD `screenshots_pixel_10_pro_xl_api37_2`；profile `pixel_10_pro_xl` | Android 17 QPR2 / API 37.2 / Google APIs 16 KB / arm64-v8a | 1344 × 2992 | 竖屏，density 480 dpi（官方 profile 的 xxhdpi） |
 | android/tablet | Pixel Tablet；AVD `screenshots_pixel_tablet_api37_2_portrait`；profile `pixel_tablet` | Android 17 QPR2 / API 37.2 / Google APIs 16 KB / arm64-v8a | 1600 × 2560 | 竖屏，density 320 dpi |
 
