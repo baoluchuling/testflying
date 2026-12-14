@@ -6142,5 +6142,12 @@
       "actual Duo simulator inner/outer capture on configured Mac",
       "external Studio screen-field adaptation and live callback"
     ]
+  },
+  "iphoneDuoCenterBuild": {
+    "runId": "a39818bf01004e1d970570f312c19a8a",
+    "status": "Pass",
+    "component": "center",
+    "version": "0.1.13",
+    "nodeProgramsRebuilt": false
   }
 }
