@@ -6,7 +6,7 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, time::Duration};
 use store_api::{
     registry::{ConnectorInput, Registry},
     ApiState,

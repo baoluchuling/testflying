@@ -188,7 +188,6 @@ pub(super) async fn list(
         identifier: Some(identifier.clone()),
         status: Some(result.as_ref().err().map_or(200, |e| e.status)),
         details: json!({"errorCode":result.as_ref().err().map(|e| e.code.as_str())}),
-        ..Default::default()
     });
     let body = result?;
     let files: Vec<FileInfo> =
@@ -234,7 +233,6 @@ impl Download {
             identifier: Some(self.scope.identifier.clone()),
             status: Some(status),
             details: json!({"sizeBytes":self.info.size_bytes,"transferredBytes":self.offset}),
-            ..Default::default()
         });
     }
 
