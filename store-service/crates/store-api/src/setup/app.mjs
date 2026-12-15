@@ -9,7 +9,7 @@ import { bindStoreUpgrades } from "./store-upgrades.mjs";
 import { nodeLabel, nodeDetails } from "./versions.mjs";
 import { bindWorkspace } from "./workspace.mjs";
 import { bindNodeOverview } from "./nodes.mjs";
-import { bindAppleReports } from "./apple-reports.mjs";
+import { appleKeyIdFromFileName, bindNodeReports } from "./apple-reports.mjs";
 import { createSessionActivity } from "./session-activity.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -29,14 +29,14 @@ const screenshotSettings = bindScreenshotSettings(request, () => $("setupForm").
 const accounts = bindAccounts(request, () => $("setupForm").hidden ? undefined : session, workspace, values => nodeOverview.setAccounts(values));
 const screenshotSkill = bindScreenshotSkill(request, () => $("setupForm").hidden ? undefined : session);
 const storeUpgrades = bindStoreUpgrades(request, () => $("setupForm").hidden ? undefined : session, () => nodeOverview.refresh());
-const appleReports = bindAppleReports(request, () => $("setupForm").hidden ? undefined : session, workspace,
+const nodeReports = bindNodeReports(request, () => $("setupForm").hidden ? undefined : session, workspace,
   (id, result) => nodeOverview.setAppleReportStatus(id, result));
 const nodeOverview = bindNodeOverview(request, () => $("setupForm").hidden ? undefined : session, (updated) => {
   const store = $("connector").value, screenshot = $("screenshotNode").value;
   nodes = updated; renderNodes(store); renderScreenshotNodes(screenshot);
 }, installNode, (message) => workspace.showToast(message));
 
-function installNode(node, source, reports = false) {
+function installNode(node, source, tab = "package") {
   if (!session || !node.enabled || creatingNode || screenshotDownloading || (selectedInstallId && $("downloadButton").disabled)) return;
   if (node.kind === "screenshot") {
     if (screenshotDownloading) return;
@@ -54,7 +54,8 @@ function installNode(node, source, reports = false) {
   $("nodeInstallIdentity").textContent = `当前节点：${node.name}`;
   $("status").hidden = true;
   if (workspace.openNodeInstaller(source)) {
-    appleReports.attach(node, nodeOverview.supportsAppleReports(node), reports, nodeOverview.appleReportStatus(node.connectorId));
+    nodeReports.attach(node, {apple:nodeOverview.supportsAppleReports(node), play:nodeOverview.androidAccount(node),
+      tab, snapshot:nodeOverview.appleReportStatus(node.connectorId)});
   }
 }
 
@@ -338,7 +339,7 @@ function resetSession({ forgetAccounts = true } = {}) {
   sessionActivity.stop();
   creatingNode = false; screenshotDownloading = false; selectedInstallId = "";
   workspace.reset();
-  appleReports.reset();
+  nodeReports.reset();
   nodeOverview.reset();
   if (session) {
     session.controller.abort();
@@ -471,10 +472,10 @@ if (securePage) {
 
 for (const id of ["connector", "installTarget", "appleEnabled", "googleEnabled", "upgrade"]) $(id).addEventListener("change", updateFields);
 $("appleFile").addEventListener("change", () => {
-  const match = /^AuthKey_([A-Za-z0-9]+)\.p8$/i.exec($("appleFile").files[0]?.name || "");
+  const id = appleKeyIdFromFileName($("appleFile").files[0]?.name);
   const current = $("keyId").value.trim();
-  if (!current || current === automaticKeyId) $("keyId").value = match ? match[1] : "";
-  automaticKeyId = match ? match[1] : "";
+  if (!current || current === automaticKeyId) $("keyId").value = id;
+  automaticKeyId = id;
 });
 
 $("setupForm").addEventListener("submit", async (event) => {

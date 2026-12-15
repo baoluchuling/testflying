@@ -97,7 +97,7 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
       report.setAttribute("aria-label", `Apple 报表 ${node.name} · ${label}`);
       report.setAttribute("aria-haspopup","dialog");
       report.setAttribute("aria-controls","nodeInstallDialog");
-      report.addEventListener("click", () => onInstall(node, report, true));
+      report.addEventListener("click", () => onInstall(node, report, "apple"));
       configuration.append(report);
     }
     const version = cell("上报版本", node.connectorVersion || "未上报", "node-version");
@@ -175,6 +175,7 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
   return {
     refresh,
     supportsAppleReports,
+    androidAccount(node) { return accounts?.find(account => account.storeConnectorId === node.connectorId && account.platform === "android"); },
     appleReportStatus(id) { return appleReportStates.get(id); },
     setAppleReportStatus(id, result) { appleReportStates.set(id, reportSnapshot(result)); render(); },
     setAccounts(values) {

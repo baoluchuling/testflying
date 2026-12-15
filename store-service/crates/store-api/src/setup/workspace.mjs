@@ -100,9 +100,7 @@ export function bindWorkspace(onNavigate = () => {}) {
   const closeUpgrade = bindOverlay(document.getElementById("storeUpgradeDialog"), document.getElementById("storeUpgradeOpen"), document.getElementById("storeUpgradeClose"), "node-upgrade-open");
   const closeAccountAndroid = bindOverlay(document.getElementById("accountAndroidDialog"), document.getElementById("accountAddAndroid"), document.getElementById("accountAndroidClose"), "account-overlay-open", undefined, undefined, "accounts");
   const closeAccountScreenshot = bindOverlay(document.getElementById("accountScreenshotDialog"), document.getElementById("accountScreenshotOpen"), document.getElementById("accountScreenshotClose"), "account-overlay-open", undefined, undefined, "accounts");
-  const closePlayReportSource = bindOverlay(document.getElementById("playReportSourceDialog"), document.getElementById("playReportSourceOpen"), document.getElementById("playReportSourceClose"), "account-overlay-open", undefined, undefined, "accounts");
   function closeAccountPanels(restoreFocus = false) {
-    closePlayReportSource(restoreFocus);
     closeAccountAndroid(restoreFocus);
     closeAccountScreenshot(restoreFocus);
   }
@@ -203,7 +201,6 @@ export function bindWorkspace(onNavigate = () => {}) {
     navigate,
     closeAccountAndroid,
     closeAccountPanels,
-    closePlayReportSource,
     closeNodeCreator,
     openNodeInstaller(source) { return closeInstaller.open(source); },
     async openUpgradeFromInstaller() {

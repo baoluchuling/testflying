@@ -1,4 +1,10 @@
+import { bindPlayReportSource } from "./accounts.mjs";
+
 const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+
+export function appleKeyIdFromFileName(name) {
+  return /^AuthKey_([A-Za-z0-9]{1,40})\.p8$/i.exec(name || "")?.[1] || "";
+}
 
 export async function encryptAppleReportKey(publicKey, challenge, nodeId, appId, credential, type = "save") {
   if (!/^[0-9a-f]{500,700}$/i.test(publicKey) || publicKey.length % 2 !== 0) {
@@ -39,15 +45,13 @@ export function appleReportKeyState(node, result) {
   return result.reportKeyConfigured ? ["已配独立 Key", "ready"] : ["未配独立 Key", "pending"];
 }
 
-export function bindAppleReports(request, getSession, workspace, onStatus = () => {}) {
+export function bindNodeReports(request, getSession, workspace, onStatus = () => {}) {
   const $ = id => document.getElementById(id);
   const dialog = $("nodeInstallDialog");
   const tabs = $("nodeInstallTabs");
-  const packageTab = $("nodeInstallPackageTab");
-  const reportsTab = $("nodeInstallReportsTab");
-  const packagePanel = $("nodeInstallPackage");
-  const reportsPanel = $("nodeInstallReports");
+  const views = [...tabs.querySelectorAll("button")];
   const footer = $("nodeInstallFooter");
+  const google = bindPlayReportSource(request, getSession, workspace);
   const form = $("appleReportsForm");
   const app = $("appleReportsApp");
   const appField = $("appleReportsAppField");
@@ -63,9 +67,13 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
   const adminKeyId = $("appleReportsAdminKeyId");
   const adminFile = $("appleReportsAdminFile");
   const openOngoing = $("appleReportsOpenOngoing");
+  const selectAll = $("appleReportsSelectAll");
+  const selectedCount = $("appleReportsSelectedCount");
+  const openApps = $("appleReportsOpenApps");
+  const batchStatus = $("appleReportsBatchStatus");
   const openHint = $("appleReportsOpenHint");
   const upgrade = $("appleReportsUpgrade");
-  let context;
+  let context, openRows = [];
 
   function current(value) {
     return context === value && dialog.open && dialog.dataset.closing !== "true" && !value.active.signal.aborted;
@@ -75,10 +83,49 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
     status.dataset.kind = error ? "error" : "info";
   }
   function updateControls() {
-    const blocked = !context || context.busy || !app.value;
-    verify.disabled = blocked;
-    openOngoing.disabled = blocked || !adminFile.files.length || !adminKeyId.validity.valid;
-    save.disabled = blocked || !file.files.length || !keyId.validity.valid;
+    const blocked = !context?.ready || context.busy;
+    const selected = openRows.filter(row => row.checkbox.checked).length;
+    verify.disabled = blocked || !app.value;
+    save.disabled = blocked || !app.options.length || !file.files.length || !keyId.validity.valid;
+    openOngoing.disabled = blocked || !selected || !adminFile.files.length || !adminKeyId.validity.valid;
+    selectAll.disabled = blocked || !openRows.length;
+    selectAll.checked = selected > 0 && selected === openRows.length;
+    selectAll.indeterminate = selected > 0 && selected < openRows.length;
+    selectedCount.textContent = `已选 ${selected} / ${openRows.length}`;
+    for (const {checkbox} of openRows) checkbox.disabled = blocked;
+  }
+  function inferKeyId(input, key) {
+    let automatic = "";
+    input.form.addEventListener("reset", () => { automatic = ""; });
+    input.addEventListener("change", () => {
+      const next = appleKeyIdFromFileName(input.files[0]?.name);
+      const current = key.value.trim();
+      if (!current || current === automatic) key.value = next;
+      automatic = next;
+      updateControls();
+    });
+  }
+  function renderOpenApps(apps) {
+    openRows = [];
+    const seen = new Set();
+    for (const item of apps) {
+      if (seen.has(item.appId)) continue;
+      seen.add(item.appId);
+      const row = document.createElement("li"), label = document.createElement("label");
+      label.className = "toggle";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
+      const name = document.createElement("span");
+      name.textContent = item.name || item.bundleIdentifier;
+      name.title = item.bundleIdentifier || name.textContent;
+      const message = document.createElement("small");
+      message.hidden = true;
+      label.append(checkbox, name);
+      row.append(label, message);
+      openApps.append(row);
+      openRows.push({id:item.appId,checkbox,message});
+    }
   }
   function renderKey(node, result) {
     const [label, state] = appleReportKeyState(node, result);
@@ -90,21 +137,24 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
     appState.textContent = result === "report_not_opened" ? "尚未开通" : result ? "已开通" : "待验证";
     appState.dataset.state = result === "report_not_opened" ? "pending" : result ? "ready" : "neutral";
   }
-  function selectTab(report) {
-    if (report && tabs.hidden) return;
-    packageTab.setAttribute("aria-selected", String(!report));
-    reportsTab.setAttribute("aria-selected", String(report));
-    packageTab.tabIndex = report ? -1 : 0;
-    reportsTab.tabIndex = report ? 0 : -1;
-    packagePanel.hidden = footer.hidden = report;
-    reportsPanel.hidden = !report;
+  function selectTab(name) {
+    if (!views.some(tab => !tab.hidden && tab.dataset.installTab === name)) name = "package";
+    for (const tab of views) {
+      const selected = tab.dataset.installTab === name;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      $(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    footer.hidden = name !== "package";
     dialog.querySelector(".install-body").scrollTop = 0;
-    if (report && context) void load(context);
+    if (name === "apple" && context) void load(context);
+    if (name === "play") void google.load();
   }
   function reset() {
     context = undefined;
     tabs.hidden = true;
-    selectTab(false);
+    selectTab("package");
+    google.reset();
     form.reset();
     openForm.reset();
     form.hidden = true;
@@ -114,17 +164,25 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
     openHint.hidden = true;
     upgrade.hidden = true;
     app.replaceChildren();
+    openApps.replaceChildren();
+    openRows = [];
+    batchStatus.textContent = "";
     app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = false;
     show("");
   }
-  function attach(node, available, report = false, snapshot) {
+  function attach(node, {apple, play, tab = "package", snapshot} = {}) {
     reset();
     const active = getSession();
-    if (!available || !active) return;
-    context = { active, node, path: `connectors/${encodeURIComponent(node.connectorId)}/apple-report-config`, busy: false, ready: false, byApp: new Map() };
-    tabs.hidden = false;
-    renderKey(node, snapshot);
-    selectTab(report);
+    if (!active) return;
+    $("nodeInstallReportsTab").hidden = !apple;
+    $("nodeInstallPlayTab").hidden = !play;
+    tabs.hidden = !apple && !play;
+    if (apple) {
+      context = {active,node,path:`connectors/${encodeURIComponent(node.connectorId)}/apple-report-config`,busy:false,ready:false,byApp:new Map()};
+      renderKey(node, snapshot);
+    }
+    if (play) google.attach(play);
+    selectTab(tab);
   }
   async function load(value) {
     if (!current(value) || value.busy || value.ready) return;
@@ -147,6 +205,7 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
       renderKey(node, result);
       onStatus(node.connectorId, result);
       for (const item of result.apps) app.add(new Option(item.name || item.bundleIdentifier, item.appId));
+      if (result.canOpenReport) renderOpenApps(result.apps);
       const hasApp = Boolean(app.value);
       appField.hidden = appStateRow.hidden = form.hidden = !hasApp;
       openForm.hidden = !hasApp || !result.canOpenReport;
@@ -165,51 +224,110 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
       }
     }
   }
+  function setBusy(value, busy) {
+    value.busy = busy;
+    app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = busy;
+    updateControls();
+  }
+  function usableFile(key, selected) {
+    return selected && selected.size <= 4096 && /^[A-Za-z0-9]{1,40}$/.test(key);
+  }
+  async function submitKey(value, type, appId, credential) {
+    const {publicKey, challenge} = await request(value.active, value.path, {method:"POST",body:{type:"challenge"}});
+    if (!current(value)) return;
+    const body = await encryptAppleReportKey(publicKey, challenge, value.node.connectorId, appId, credential, type);
+    if (current(value)) return request(value.active, value.path, {method:"POST",body});
+  }
   async function apply(type) {
     const value = context;
-    if (!value || !current(value) || value.busy || !app.value) return;
-    const appId = app.value;
-    const opening = type === "open";
-    const selectedId = (opening ? adminKeyId : keyId).value.trim();
-    const selectedFile = (opening ? adminFile : file).files[0];
-    value.busy = true;
-    app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = true;
-    updateControls();
-    show(type === "open" ? "正在向 Apple 发起持续报表请求…" : "正在验证 Apple 报表权限…");
+    if (!value || !current(value) || !value.ready || value.busy) return;
+    const saving = type === "save";
+    const appId = saving ? app.options[0]?.value : app.value;
+    if (!appId) return;
+    setBusy(value, true);
+    show("正在验证 Apple 报表权限…");
     try {
-      let body = {type, appId};
-      if (type !== "verify") {
-        if (!selectedFile || selectedFile.size > 4096 || !/^[A-Za-z0-9]{1,40}$/.test(selectedId)) {
-          throw new Error("请填写有效的 Key ID 并选择 .p8 文件。");
-        }
-        if (opening) openForm.reset();
-        const {publicKey, challenge} = await request(value.active, value.path, {method: "POST", body: {type: "challenge"}});
+      let result;
+      if (saving) {
+        const selected = file.files[0], id = keyId.value.trim();
+        if (!usableFile(id, selected)) throw new Error("请填写有效的 Key ID 并选择 .p8 文件。");
+        const privateKey = await selected.text();
         if (!current(value)) return;
-        body = await encryptAppleReportKey(publicKey, challenge, value.node.connectorId, appId, {
-          keyId: selectedId, privateKey: await selectedFile.text(),
-        }, type);
-        if (!current(value)) return;
+        result = await submitKey(value, type, appId, {keyId:id,privateKey});
+      } else {
+        result = await request(value.active, value.path, {method:"POST",body:{type,appId}});
       }
-      const result = await request(value.active, value.path, {method: "POST", body});
-      if (!current(value)) return;
-      if (type === "save") {
-        file.value = "";
-        keyId.value = "";
+      if (!result || !current(value)) return;
+      if (saving) {
+        form.reset();
         value.byApp.clear();
       }
       renderKey(value.node, result);
       onStatus(value.node.connectorId, result);
       if (Object.hasOwn(labels, result.status)) value.byApp.set(appId, result.status);
       renderApp(value);
-      show(labels[result.status] || "已保存");
+      show(saving ? "报表 Key 已保存，读取权限验证通过。" : labels[result.status]);
     } catch (err) {
       if (current(value)) show(err.message || "报表配置失败", true);
     } finally {
-      if (context === value) {
-        value.busy = false;
-        app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = false;
-        updateControls();
+      if (context === value) setBusy(value, false);
+    }
+  }
+  function showRow(row, message, state) {
+    row.message.textContent = message;
+    row.message.dataset.kind = state;
+    row.message.hidden = false;
+  }
+  async function openSelected() {
+    const value = context;
+    if (!value || !current(value) || !value.ready || value.busy || openForm.hidden) return;
+    const selectedRows = openRows.filter(row => row.checkbox.checked);
+    const selected = adminFile.files[0], id = adminKeyId.value.trim();
+    if (!selectedRows.length) return;
+    if (!usableFile(id, selected)) {
+      batchStatus.dataset.kind = "error";
+      batchStatus.textContent = "请填写有效的 Admin Key ID 并选择 .p8 文件。";
+      return;
+    }
+    adminFile.value = adminKeyId.value = "";
+    setBusy(value, true);
+    batchStatus.dataset.kind = "info";
+    for (const row of selectedRows) showRow(row, "待处理", "info");
+    let success = 0, failed = 0;
+    try {
+      const credential = {keyId:id,privateKey:await selected.text()};
+      try {
+        for (const [index, row] of selectedRows.entries()) {
+          if (!current(value)) return;
+          batchStatus.textContent = `正在处理 ${index + 1} / ${selectedRows.length}，关闭侧栏后将停止提交剩余应用。`;
+          showRow(row, "开通中…", "info");
+          try {
+            const result = await submitKey(value, "open", row.id, credential);
+            if (!result || !current(value)) return;
+            if (!["ready", "report_opened"].includes(result.status)) throw new Error("Apple 未确认开通结果，请验证后重试。");
+            value.byApp.set(row.id, result.status);
+            renderApp(value);
+            showRow(row, result.status === "ready" ? "已开通" : "本次开通成功", "success");
+            success++;
+          } catch (error) {
+            if (!current(value)) return;
+            showRow(row, error.message || "开通失败，请重试。", "error");
+            failed++;
+          }
+        }
+      } finally {
+        credential.privateKey = "";
       }
+      batchStatus.dataset.kind = failed ? "error" : "success";
+      batchStatus.textContent = `已开通 ${success} 个，失败 ${failed} 个。` + (success ? " 新开通应用的首批报表通常在 1–2 天内生成。" : "");
+    } catch {
+      if (current(value)) {
+        for (const row of selectedRows) showRow(row, "未提交", "info");
+        batchStatus.dataset.kind = "error";
+        batchStatus.textContent = "无法读取 Admin 私钥文件，请重新选择。";
+      }
+    } finally {
+      if (context === value) setBusy(value, false);
     }
   }
   form.addEventListener("submit", event => { event.preventDefault(); void apply("save"); });
@@ -219,18 +337,26 @@ export function bindAppleReports(request, getSession, workspace, onStatus = () =
     show("");
   });
   verify.addEventListener("click", () => void apply("verify"));
-  openForm.addEventListener("submit", event => { event.preventDefault(); void apply("open"); });
-  openForm.addEventListener("input", updateControls);
+  openForm.addEventListener("submit", event => { event.preventDefault(); void openSelected(); });
+  openForm.addEventListener("input", event => { if (event.target !== selectAll) updateControls(); });
+  selectAll.addEventListener("change", () => {
+    for (const {checkbox} of openRows) checkbox.checked = selectAll.checked;
+    updateControls();
+  });
   upgrade.addEventListener("click", () => void workspace.openUpgradeFromInstaller());
   form.addEventListener("input", updateControls);
-  packageTab.addEventListener("click", () => selectTab(false));
-  reportsTab.addEventListener("click", () => selectTab(true));
+  inferKeyId(file, keyId);
+  inferKeyId(adminFile, adminKeyId);
+  for (const tab of views) tab.addEventListener("click", () => selectTab(tab.dataset.installTab));
   tabs.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const report = event.key === "End" || (event.key !== "Home" && event.target === packageTab);
-    selectTab(report);
-    (report ? reportsTab : packageTab).focus();
+    const visible = views.filter(tab => !tab.hidden);
+    const index = visible.indexOf(event.target);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? visible.length - 1 :
+      (index + (event.key === "ArrowRight" ? 1 : -1) + visible.length) % visible.length;
+    selectTab(visible[next].dataset.installTab);
+    visible[next].focus();
   });
   dialog.addEventListener("close", () => {
     if (!dialog.open) reset();

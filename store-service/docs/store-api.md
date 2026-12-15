@@ -1439,7 +1439,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 ### Android 账号报表设置
 
-在「账号与应用」选择有 Android 目录的账号，打开「Google Play 报表」。Bucket 名称从 Play Console 报表下载位置复制，例如 pubsite_prod_rev_123456。它独立于服务账号 JSON，由中心按 Android 账号保存。节点用原有服务账号的 Cloud Storage 只读权限读取。保存配置后请求即使用新值。
+在「节点管理」打开对应商店节点的「安装」，选择「Google Play 报表」。Bucket 名称从 Play Console 报表下载位置复制，例如 pubsite_prod_rev_123456。它独立于服务账号 JSON，由中心按 Android 账号保存。节点用原有服务账号的 Cloud Storage 只读权限读取。保存配置后请求即使用新值。
 
 管理员也可以 GET / PUT /v1/accounts/{accountId}/report-source，后台会话对应 /connector-setup/api/accounts/{accountId}/report-source。GET 返回 source。PUT 完整替换 source。source 为 null 时清除配置。可选路径是 Bucket 内的 stats/ CSV 对象名，包含 {packageName} 和 {yyyyMM}，应从实际导出对象确认。
 

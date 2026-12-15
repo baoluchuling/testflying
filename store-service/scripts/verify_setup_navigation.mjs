@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import {createRequire} from "node:module";
+import {generateKeyPairSync, randomUUID} from "node:crypto";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 const project = fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
@@ -30,7 +31,7 @@ window.matchMedia = () => ({matches:true}); window.scrollTo = () => {};
 const {bindAccounts} = await import(pathToFileURL(path.join(web, "accounts.mjs")));
 const {bindWorkspace} = await import(pathToFileURL(path.join(web, "workspace.mjs")));
 const {bindNodeOverview} = await import(pathToFileURL(path.join(web, "nodes.mjs")));
-const {bindAppleReports} = await import(pathToFileURL(path.join(web, "apple-reports.mjs")));
+const {bindNodeReports} = await import(pathToFileURL(path.join(web, "apple-reports.mjs")));
 const $ = id => document.getElementById(id);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const until = async predicate => { for (let n=0;n<100;n++) { if (predicate()) return; await tick(); } throw new Error("Mock operation did not settle"); };
@@ -98,24 +99,39 @@ await overview.refresh(); assert.equal($("nodeOverviewRows").firstElementChild,n
 overview.reset();
 const reporting = {...nodes[0],appleReportConfigSupported:true};
 const android = {...nodes[1],connectorId:"c",appleReportConfigSupported:false};
-const drawerAccounts = [...accounts, {id:"c-android",storeConnectorId:"c",platform:"android",enabled:true,catalogStatus:"ready"}];
-const fixtureApps = [{appId:"101",name:"First"}, {appId:"102",name:"Second"}];
+const drawerAccounts = [...accounts, {id:"c-android",storeConnectorId:"c",platform:"android",name:"Android account",enabled:true,catalogStatus:"ready"}];
+const fixtureApps = [{appId:"101",name:"First"}, {appId:"102",name:"Second"}, {appId:"103",name:"Third"}];
 const requests = [];
+const {publicKey} = generateKeyPairSync("rsa", {modulusLength:2048});
+const spki = publicKey.export({type:"spki",format:"der"}).toString("hex");
+let playSource = {bucket:"pubsite_prod_rev_fixture",promotionObject:null,customListingObject:null};
 const read = async (session, endpoint, options = {}) => {
   if (endpoint === "connectors") return {connectors:[reporting, android]};
   if (endpoint === "accounts") return {accounts:drawerAccounts};
+  if (endpoint === "accounts/c-android/report-source") {
+    requests.push({type:options.method || "GET",endpoint});
+    if (options.method === "PUT") playSource = options.body.source;
+    return {source:playSource};
+  }
   assert.equal(endpoint,"connectors/a/apple-report-config");
-  requests.push(options.body?.type || "status");
-  return {apps:fixtureApps, status:options.body?.type === "verify" ? "report_not_opened" : "ready",
-    canOpenReport:true, reportKeyConfigured:true};
+  const type = options.body?.type || "status";
+  requests.push({type,appId:options.body?.appId});
+  if (type === "challenge") return {publicKey:spki,challenge:randomUUID()};
+  if (type === "open" || type === "save") {
+    assert(!JSON.stringify(options.body).includes("fixture-p8"));
+    if (type === "open" && options.body.appId === "102") throw new Error("模拟开通失败");
+    return {status:type === "open" ? "report_opened" : "report_not_opened",reportKeyConfigured:true};
+  }
+  return {apps:fixtureApps,status:type === "verify" ? "report_not_opened" : "ready",canOpenReport:true,reportKeyConfigured:true};
 };
 const drawer = $("nodeInstallDialog");
 drawer.showModal = () => { drawer.open = true; };
 drawer.close = () => { drawer.open = false; drawer.dispatchEvent(new window.Event("close")); };
-const boundReports = bindAppleReports(read,()=>active,workspace,(id,result)=>drawerNodes.setAppleReportStatus(id,result));
-const drawerNodes = bindNodeOverview(read,()=>active,()=>{},(node, source, reports)=>{
+const boundReports = bindNodeReports(read,()=>active,workspace,(id,result)=>drawerNodes.setAppleReportStatus(id,result));
+const drawerNodes = bindNodeOverview(read,()=>active,()=>{},(node, source, tab)=>{
   if (workspace.openNodeInstaller(source)) {
-    boundReports.attach(node,drawerNodes.supportsAppleReports(node),reports,drawerNodes.appleReportStatus(node.connectorId));
+    boundReports.attach(node,{apple:drawerNodes.supportsAppleReports(node),play:drawerNodes.androidAccount(node),
+      tab,snapshot:drawerNodes.appleReportStatus(node.connectorId)});
   }
 },()=>{});
 drawerNodes.setAccounts(drawerAccounts);
@@ -128,7 +144,7 @@ $("node-install-a").click();
 assert(drawer.open && !$("nodeInstallPackage").hidden && !$("nodeInstallTabs").hidden);
 $("issuerId").value = "installer-input";
 $("nodeInstallReportsTab").click();
-await until(()=>$("appleReportsApp").options.length===2);
+await until(()=>$("appleReportsApp").options.length===3);
 assert(drawer.open && $("nodeInstallFooter").hidden && !$("nodeInstallReports").hidden);
 assert.equal($("appleReportsKeyState").textContent,"已配独立 Key");
 assert.equal($("appleReportsAppState").textContent,"待验证","node-wide state must not be copied into an app");
@@ -137,6 +153,42 @@ await until(()=>$("appleReportsAppState").textContent==="尚未开通");
 $("appleReportsApp").value = "102";
 $("appleReportsApp").dispatchEvent(new window.Event("change"));
 assert.equal($("appleReportsAppState").textContent,"待验证","the first app's verification must not label the second");
+function chooseFile(field, name) {
+  Object.defineProperty($(field),"files",{configurable:true,value:[{name,size:10,text:async () => "fixture-p8"}]});
+  $(field).dispatchEvent(new window.Event("change",{bubbles:true}));
+}
+async function waitForCrypto(predicate) {
+  for (let n=0;n<200;n++) {
+    if (predicate()) return;
+    await new Promise(resolve => setTimeout(resolve,10));
+  }
+  throw new Error("Mock crypto operation did not settle");
+}
+const submit = id => $(id).dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true}));
+chooseFile("appleReportsFile","AuthKey_SALES123.p8");
+assert.equal($("appleReportsKeyId").value,"SALES123");
+submit("appleReportsForm");
+await waitForCrypto(()=>$("appleReportsStatus").textContent.includes("已保存"));
+assert.deepEqual(requests.filter(x=>x.type==="save").map(x=>x.appId),["101"],"saving the node Key chooses its own validation app");
+assert.equal($("appleReportsApp").value,"102");
+const checks = [...$("appleReportsOpenApps").querySelectorAll("input")];
+assert.equal(checks.length,3);
+assert(checks.every(checkbox=>checkbox.checked),"all applications are initially selected");
+checks[1].click();
+assert($("appleReportsSelectAll").indeterminate);
+$("appleReportsSelectAll").click();
+assert(checks.every(checkbox=>checkbox.checked));
+$("appleReportsSelectAll").click();
+assert(checks.every(checkbox=>!checkbox.checked));
+chooseFile("appleReportsAdminFile","AuthKey_ADMIN123.p8");
+assert.equal($("appleReportsAdminKeyId").value,"ADMIN123");
+assert($("appleReportsOpenOngoing").disabled,"empty selection cannot be submitted");
+$("appleReportsSelectAll").click();
+submit("appleReportsOpenForm");
+await waitForCrypto(()=>$("appleReportsBatchStatus").textContent.includes("失败 1 个"));
+assert.equal($("appleReportsAdminKeyId").value,"");
+assert.deepEqual(requests.filter(x=>x.type==="open").map(x=>x.appId),["101","102","103"],"a failed app does not stop the next app");
+assert.match($("appleReportsOpenApps").textContent,/模拟开通失败/);
 $("nodeInstallReportsTab").dispatchEvent(new window.KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
 assert(!$("nodeInstallPackage").hidden && !$("nodeInstallFooter").hidden);
 assert.equal($("issuerId").value,"installer-input","changing tabs must preserve the install form");
@@ -144,12 +196,21 @@ $("appleReportsAdminKeyId").value = "temporary";
 $("nodeInstallClose").click();
 assert(!drawer.open && !$("appleReportsAdminKeyId").value);
 $("node-report-a").click();
-await until(()=>$("appleReportsApp").options.length===2);
+await until(()=>$("appleReportsApp").options.length===3);
 assert(drawer.open && !$("nodeInstallReports").hidden,"the row status opens the reports tab inside Installation");
-assert.equal(requests.filter(value=>value==="verify").length,1,"status reads never call Apple verification");
+assert.equal(requests.filter(value=>value.type==="verify").length,1,"status reads never call Apple verification");
 $("nodeInstallClose").click();
 $("node-install-c").click();
-assert(drawer.open && $("nodeInstallTabs").hidden && !$("nodeInstallPackage").hidden);
+assert(drawer.open && $("nodeInstallReportsTab").hidden && !$("nodeInstallPlayTab").hidden && !$("nodeInstallPackage").hidden);
+$("nodeInstallPlayTab").click();
+await until(()=>$("playReportBucket").value==="pubsite_prod_rev_fixture");
+assert(drawer.open && !$("nodeInstallPlayReports").hidden && $("nodeInstallFooter").hidden);
+assert.equal($("playReportSourceState").textContent,"已配置");
+$("playReportBucket").value = "pubsite_prod_rev_new";
+submit("playReportSourceForm");
+await until(()=>$("playReportSourceStatus").textContent.includes("已保存"));
+assert.equal(playSource.bucket,"pubsite_prod_rev_new");
+assert(requests.some(value=>value.type==="PUT" && value.endpoint==="accounts/c-android/report-source"));
 drawerNodes.reset();
 dom.window.close();
-console.log("Navigation, account cache isolation, filter reuse, install drawer and Apple report states passed");
+console.log("Navigation, Apple report batch opening and Google Play node configuration passed");
