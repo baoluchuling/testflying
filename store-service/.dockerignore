@@ -8,7 +8,9 @@ config.json
 .env
 .env.*
 .codex
-docs
+docs/*
+!docs/store-api.md
+!docs/openapi.yaml
 examples
 scripts/*
 !scripts/screenshot_connector.py

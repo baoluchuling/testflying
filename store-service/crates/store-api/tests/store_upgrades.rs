@@ -24,6 +24,17 @@ struct Worker {
     channel: crypto::Channel,
 }
 impl Worker {
+    async fn close_and_wait_for_disconnect(mut self, state: &ApiState, node: &Connector) {
+        self.socket.close(None).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while state.transport.connected(&node.connector_id) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("center should remove the closed worker before it reconnects");
+    }
+
     async fn receive(&mut self) -> Vec<u8> {
         loop {
             match self.socket.next().await.unwrap().unwrap() {
@@ -256,7 +267,7 @@ async fn screenshot_upgrade_uses_encrypted_control_and_confirms_the_reconnected_
     }
     let before: Value = serde_json::from_slice(&call("GET", "confirm", json!({})).await).unwrap();
     assert_eq!(before["confirmed"], false);
-    current.socket.close(None).await.unwrap();
+    current.close_and_wait_for_disconnect(&state, &node).await;
     let mut replacement = worker_version(&state, &base, &node, true, "1.0.1").await;
     let after: Value = serde_json::from_slice(&call("GET", "confirm", json!({})).await).unwrap();
     assert_eq!(after["confirmed"], true);
@@ -393,14 +404,7 @@ async fn encrypted_control_is_independent_of_business_pending_and_recovers_only_
         json!({"locales":["fixture"]})
     );
     assert!(node_ready(state.clone(), &node, &request).await);
-    current.socket.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while state.transport.connected(&node.connector_id) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    current.close_and_wait_for_disconnect(&state, &node).await;
     let mut reconnected = worker(&state, &base, &node, true).await;
     let recovered: Value = serde_json::from_slice(&reconnected.receive().await).unwrap();
     assert_eq!(recovered, command);
