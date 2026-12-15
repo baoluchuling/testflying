@@ -612,6 +612,21 @@ class PlatformScreenshotRolloutTests(unittest.TestCase):
         self.assertEqual(expected_platform_screenshots(base), base["platformScreenshotBindings"])
 
 
+class ReleaseBinaryFormatTests(unittest.TestCase):
+    def test_recognizes_apple_silicon_descriptions_from_linux_and_macos_file(self):
+        from release_binary import binary_format
+        from unittest.mock import patch
+
+        for description in ("Mach-O 64-bit arm64 executable", "Mach-O 64-bit executable arm64"):
+            with patch("release_binary.subprocess.check_output", return_value=description):
+                self.assertEqual(binary_format(SCREENSHOT, Path("fixture")), description)
+        for description in ("Mach-O universal binary [Mach-O 64-bit arm64 executable]",
+                            "Mach-O 64-bit arm64e executable", "Mach-O 64-bit arm64 object"):
+            with patch("release_binary.subprocess.check_output", return_value=description):
+                with self.assertRaisesRegex(RuntimeError, "Unexpected release architecture"):
+                    binary_format(SCREENSHOT, Path("fixture"))
+
+
 if __name__ == "__main__":
     managed_root()
     unittest.main()

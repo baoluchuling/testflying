@@ -28,11 +28,13 @@ def windows_imports(binary: Path, objdump: str) -> list[str]:
 def binary_format(relative: str, binary: Path) -> str:
     description = subprocess.check_output(["file", "-b", str(binary)], text=True).strip()
     targets = {
-        "windows-amd64": ("PE32+ executable", "x86-64"),
-        "linux-amd64": ("ELF 64-bit", "x86-64"),
-        "darwin-arm64": ("Mach-O 64-bit executable arm64",),
+        "windows-amd64": ("PE32+ executable", ("x86-64",)),
+        "linux-amd64": ("ELF 64-bit", ("x86-64",)),
+        "darwin-arm64": ("Mach-O 64-bit", ("executable", "arm64")),
     }
-    expected = targets[Path(relative).parent.name]
-    if not all(marker in description for marker in expected):
+    prefix, markers = targets[Path(relative).parent.name]
+    if not description.startswith(prefix) or not all(
+        re.search(r"\b" + re.escape(marker) + r"\b", description) for marker in markers
+    ):
         raise RuntimeError("Unexpected release architecture: " + description)
     return description
