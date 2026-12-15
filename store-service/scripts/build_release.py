@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,7 @@ import sys
 from verify_store_refactor import PROJECT, managed_root, source_hashes
 from component_release import component_metadata_at
 from release_catalog import select_components, finish_pending_publication, publish_outputs, _atomic_json
+from release_binary import binary_format, windows_imports
 
 def main() -> None:
     root=managed_root()
@@ -70,7 +70,7 @@ def main() -> None:
         commands.append(["rustup","target","add",triple,"--toolchain","1.94.0"])
     windows_command=["cargo","zigbuild","--locked","--release","--target","x86_64-pc-windows-gnu","-p","store-connector"]
     windows_output="releases/windows-amd64/store-connector.exe"
-    windows_imports=[]
+    imported_dlls=[]
     if "store" in selected:
         commands.append(windows_command)
         outputs[windows_output]=(tmp/"target/x86_64-pc-windows-gnu/release/store-connector.exe","store")
@@ -95,16 +95,7 @@ def main() -> None:
             except subprocess.CalledProcessError:
                 if attempt+1==attempts:raise
         if command == windows_command:
-            details=subprocess.check_output(["/opt/homebrew/opt/llvm/bin/llvm-objdump","-p",str(outputs[windows_output][0])],text=True)
-            windows_imports=sorted(set(re.findall(r"DLL Name:\s*(\S+)",details)))
-            allowed={"advapi32.dll","bcrypt.dll","bcryptprimitives.dll","crypt32.dll","kernel32.dll",
-                     "msvcrt.dll","ntdll.dll","ole32.dll","secur32.dll","shell32.dll","user32.dll",
-                     "userenv.dll","ws2_32.dll","iphlpapi.dll","synchronization.dll","kernelbase.dll"}
-            if not windows_imports:
-                raise RuntimeError("Windows import table is empty")
-            unexpected=[name for name in windows_imports if name.lower() not in allowed and not name.lower().startswith("api-ms-win-")]
-            if unexpected:
-                raise RuntimeError("Unexpected Windows DLL imports: "+", ".join(unexpected))
+            imported_dlls=windows_imports(outputs[windows_output][0],"/opt/homebrew/opt/llvm/bin/llvm-objdump")
             print("Windows DLL imports verified",flush=True)
     if source_hashes()!=baseline:raise RuntimeError("Source changed during release build")
     if subprocess.check_output(["git","rev-parse","HEAD"],cwd=PROJECT,text=True).strip()!=commit:
@@ -112,15 +103,13 @@ def main() -> None:
     finished=datetime.datetime.now(datetime.timezone.utc).isoformat()
     merged=dict(previous)
     for relative,(binary,kind) in outputs.items():
-        description=subprocess.check_output(["file",str(binary)],text=True).strip()
-        expected="PE32+ executable" if "windows" in relative else "ELF 64-bit" if "linux" in relative else "Mach-O 64-bit executable arm64"
-        if expected not in description:raise RuntimeError("Unexpected release architecture: "+description)
+        description=binary_format(relative,binary)
         if kind=="screenshot" and subprocess.check_output(["lipo","-archs",str(binary)],text=True).split()!=["arm64"]:
             raise RuntimeError("Screenshot Connector must contain only arm64")
         merged[relative]={**metadata[kind],"sourceCommit":commit,"builtAt":finished,
                           "sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"bytes":binary.stat().st_size,
-                          "format":description.split(": ",1)[-1]}
-        if relative==windows_output:merged[relative]["importedDlls"]=windows_imports
+                          "format":description}
+        if relative==windows_output:merged[relative]["importedDlls"]=imported_dlls
     store=merged["releases/linux-amd64/store-connector"]
     report={"schemaVersion":2,"runId":root.name,"finishedAt":finished,"sourceCommit":commit,
             "sourceHashes":baseline,"builtComponents":sorted(selected),"builtOutputs":sorted(outputs),

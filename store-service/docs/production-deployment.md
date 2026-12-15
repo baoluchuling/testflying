@@ -96,6 +96,24 @@ ssh testflying-prod 'journalctl -u testflying-store-api -n 50 --no-pager'
 
 源码验证见 `verification.json`，发布程序来源与 SHA-256 见 `deployment-build.json`。本次线上实际验收结果见 `deployment-verification.json`，只有完整验收成功才写入该文件。验收节点在结束时禁用、断开并解除应用映射，不配置真实账号、不执行商店写入。
 
+## GitHub 构建及手动部署
+
+在 GitHub Actions 手动运行 **Build and archive Store Release**，选择 `center` 或 `store`。运行前对应的 `main` 提交须通过 **Independent Store Service**。同一个提交可按需手动运行该 CI。GitHub 保存中心 Linux amd64，或商店节点 Linux amd64、Windows amd64、macOS arm64 的全部程序，分别归档到 `store-center-v版本号` 和 `store-connector-v版本号`。每个 Release 附带包含来源提交、版本、生产输入及 SHA-256 的签名清单。截图节点仍使用既有发布入口。
+
+运维人员从已配置生产 SSH 的机器进入 `store-service`，同步 `main` 和最近一次部署回执。为这次上线指定 Release tag。下面以当前版本为例，第一条只校验，第二条由运维人员主动执行 SSH 部署。只更新一个组件时去掉另一项 `--github-release`。
+
+```sh
+artifact-run --adapter generic --project "$PWD" -- python3 -B scripts/deploy_setup.py \
+  --github-release store-center-v0.1.14 --github-release store-connector-v0.2.13 --verify-only
+
+artifact-run --adapter generic --project "$PWD" -- python3 -B scripts/deploy_setup.py \
+  --github-release store-center-v0.1.14 --github-release store-connector-v0.2.13
+```
+
+部署命令校验 GitHub 来源证明、tag 提交、组件版本和每个程序的摘要，再执行现有的 SSH 切换、健康检查和失败回退。完成后保存更新的 `docs/setup-deployment-verification.json`，供下次部署核对服务器。GitHub Actions 只构建和保存产物。商店节点升级只由管理员在中心后台点击「升级全部在线商店节点」发起。
+
+### 既有本地发布与首次安装
+
 `scripts/build_release.py` 在受信 artifact-run 内构建 Linux amd64 与 macOS arm64 发布程序，传 `windows` 只构建 Windows x64；工具链、Cargo、Zig 和临时配置均位于托管根。`scripts/deploy_prod.py` 通过已验证 SSH 上传正式发布文件，执行 `deploy/install-prod.sh` 首次安装并做外部 HTTPS、安装包和真实 WSS 连接验收。首次安装脚本拒绝覆盖已有安装；后续升级应先检查当前版本、注册表备份和代理状态，再做版本切换。`scripts/publish_windows.py` 额外发布 Windows 程序并验证下载，不重启 API。
 
 首次安装前需在调用环境设置真实 `STORE_API_PUBLIC_URL`，部署脚本会传入远程安装过程；源码中的占位地址不能直接用于部署。现有安装的真实配置与节点 JSON 保留在各自私密位置，不因公开文档脱敏而更改。

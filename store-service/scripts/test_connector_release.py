@@ -206,6 +206,45 @@ export const ready = true;
         self.write("docs/windows-release-build.json",json.dumps({**report,"outputs":{WINDOWS:outputs[WINDOWS]}}))
         return report
 
+    def test_github_release_selects_only_staged_programs_and_rejects_tampering(self):
+        from github_release import ASSETS, MANIFEST, TAG_PREFIX, read_verified_bundle
+        from release_catalog import deployment_outputs
+
+        publication = self.catalog_fixture()
+        commit = self.git("rev-parse", "HEAD")
+        for kind, assets in ASSETS.items():
+            with self.subTest(component=kind):
+                metadata = release.component_metadata(kind, self.project)
+                tag = TAG_PREFIX[kind] + metadata["version"]
+                directory = self.project.parent / kind
+                directory.mkdir()
+                outputs = {}
+                for relative, asset in assets.items():
+                    data = ("new " + asset).encode()
+                    (directory / asset).write_bytes(data)
+                    outputs[relative] = {
+                        **metadata, "sourceCommit": commit, "sha256": hashlib.sha256(data).hexdigest(),
+                        "bytes": len(data),
+                    }
+                    (self.project / relative).unlink()
+                manifest = {"schemaVersion": 2, "tag": tag, "component": kind,
+                            "sourceCommit": commit, "outputs": outputs}
+                (directory / MANIFEST).write_text(json.dumps(manifest))
+                candidates, paths = read_verified_bundle(tag, commit, directory, self.project)
+                selected, changed = deployment_outputs("changed", publication, self.project,
+                                                       candidates=candidates, binaries=paths)
+                self.assertEqual(changed, {kind})
+                for relative, old in publication["publishedOutputs"].items():
+                    self.assertEqual(selected[relative], candidates.get(relative, old))
+                last = next(iter(assets))
+                paths[last].write_bytes(b"x" * candidates[last]["bytes"])
+                with self.assertRaisesRegex(RuntimeError, "binary differs"):
+                    read_verified_bundle(tag, commit, directory, self.project)
+                del manifest["outputs"][last]
+                (directory / MANIFEST).write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(RuntimeError, "complete component"):
+                    read_verified_bundle(tag, commit, directory, self.project)
+
     def test_default_deployment_rejects_an_unbuilt_version_even_when_binary_sha_matches(self):
         from release_catalog import deployment_outputs
         publication=self.catalog_fixture()

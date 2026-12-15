@@ -1,6 +1,7 @@
 """Roll out the API-only setup page while retaining Connector binaries and secrets."""
 from __future__ import annotations
 
+import argparse
 import datetime
 import hashlib
 import http.client
@@ -10,7 +11,6 @@ import os
 import shlex
 import ssl
 import subprocess
-import sys
 import tarfile
 import time
 import urllib.parse
@@ -18,6 +18,7 @@ import zipfile
 
 from verify_store_refactor import PROJECT, managed_root, source_hashes
 from release_catalog import deployment_outputs,git_source,installer_asset_names
+from github_release import download_release, tag_component
 
 
 def deployment_url(public_url: str, path: str, scheme: str = "https", web_url: str | None = None) -> str:
@@ -50,10 +51,18 @@ def expected_platform_screenshots(snapshot: dict) -> list[list]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", nargs="?", default="changed")
+    parser.add_argument("--github-release", action="append", default=[], metavar="TAG")
+    parser.add_argument("--verify-only", action="store_true", help="Verify GitHub assets without opening SSH")
+    args = parser.parse_args()
+    if args.github_release:
+        kinds = [tag_component(tag)[0] for tag in args.github_release]
+        if args.mode != "changed" or len(kinds) != len(set(kinds)):
+            parser.error("Give one GitHub Release tag per component without a local deployment mode")
+    elif args.verify_only:
+        parser.error("--verify-only requires a GitHub Release tag")
     root = managed_root()
-    if len(sys.argv)>2:
-        raise RuntimeError("Use changed, center, store or screenshots")
-    mode=sys.argv[1] if len(sys.argv)==2 else "changed"
     documents_only = True
     integrations_only = True
     tmp = root / "tmp"
@@ -136,11 +145,28 @@ print(json.dumps(out))
                                       "--jq", ".object.sha"], cwd=PROJECT, text=True).strip()
     if pushed != commit:
         raise RuntimeError("Push the deployment commit first")
-    verified=json.loads((PROJECT/"docs/verification.json").read_text())
-    if source_hashes()!=verified["sourceHashes"]:
-        raise RuntimeError("Deployment source differs from the final verified source")
     previous_publication=json.loads((PROJECT/"docs/setup-deployment-verification.json").read_text())
-    published,changed_components=deployment_outputs(mode,previous_publication)
+    github_releases=[]
+    binary_paths={}
+    if args.github_release:
+        candidates={}
+        for tag in args.github_release:
+            outputs,paths,origin=download_release(tag,tmp/tag)
+            candidates.update(outputs)
+            binary_paths.update(paths)
+            github_releases.append(origin)
+        published,changed_components=deployment_outputs(
+            args.mode,previous_publication,candidates=candidates,binaries=binary_paths)
+        if args.verify_only:
+            print(json.dumps({"githubReleases":github_releases,
+                              "selectedComponents":sorted({v["component"] for v in candidates.values()}),
+                              "wouldChange":sorted(changed_components),"sshOpened":False}))
+            return
+    else:
+        verified=json.loads((PROJECT/"docs/verification.json").read_text())
+        if source_hashes()!=verified["sourceHashes"]:
+            raise RuntimeError("Deployment source differs from the final verified source")
+        published,changed_components=deployment_outputs(args.mode,previous_publication)
     if not changed_components:
         raise RuntimeError("No newly built selected component differs from the publication")
     replace_connectors="store" in changed_components
@@ -151,7 +177,10 @@ print(json.dumps(out))
     release_version=store_output["version"]
     release_fingerprint=store_output["sourceFingerprint"]
     release_versions={"center":center_output["version"],"store":release_version,"screenshot":screenshot_output["version"]}
-    api=PROJECT/"releases/linux-amd64/store-api"
+    def program(relative):
+        return binary_paths.get(relative,PROJECT/relative)
+
+    api=program("releases/linux-amd64/store-api")
     expected_api=center_output["sha256"]
     worker_relative="releases/darwin-arm64/screenshot-connector"
     worker=screenshot_output if "screenshot" in changed_components else None
@@ -211,13 +240,13 @@ print(json.dumps({'current':current,'environmentSha256':hashlib.sha256(e).hexdig
             member.size,member.mode=api.stat().st_size,0o755
             with api.open("rb") as stream:output.addfile(member,stream)
         if worker:
-            executable = PROJECT / worker_relative
+            executable = program(worker_relative)
             member = tarfile.TarInfo("bin/screenshot-connector")
             member.size, member.mode = executable.stat().st_size, 0o755
             with executable.open("rb") as stream:
                 output.addfile(member, stream)
         for target, replacement in replacements.items():
-            executable = PROJECT / replacement["relative"]
+            executable = program(replacement["relative"])
             member = tarfile.TarInfo("bin/connector-" + target)
             member.size, member.mode = executable.stat().st_size, 0o755
             with executable.open("rb") as stream:
@@ -226,6 +255,9 @@ print(json.dumps({'current':current,'environmentSha256':hashlib.sha256(e).hexdig
     if len(payload) > 64 * 1024 * 1024:
         raise RuntimeError("Deployment archive exceeds the reviewed upload budget")
     release = "/opt/testflying-store-api/versions/" + commit
+    if github_releases:
+        digests={path:output["sha256"] for path,output in published.items()}
+        release += "-gh-" + hashlib.sha256(json.dumps(digests,sort_keys=True).encode()).hexdigest()[:16]
     previous = snapshot["current"]
     if not previous.startswith("/opt/testflying-store-api/versions/") or previous == release:
         raise RuntimeError("Review the current deployment before replacing it")
@@ -702,6 +734,8 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "cleanup": "See the supervisor cleanup report for this runId"}
             if account_migration is not None:
                 report["accountMigration"] = account_migration
+            if github_releases:
+                report["githubReleases"] = github_releases
             if "storeConnectorPublication" in previous_report:
                 report["storeConnectorPublication"] = previous_report["storeConnectorPublication"]
             for key in ("screenshotSkillPublication", "screenshotSkillLiveTest", "accountScreenshotBinding", "webGatewayPublication"):

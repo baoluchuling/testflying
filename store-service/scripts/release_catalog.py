@@ -112,13 +112,13 @@ def select_components(mode: str, project: Path = PROJECT) -> tuple[set[str], dic
         raise RuntimeError("Publication catalog must match each node's own Cargo version")
     return selected,metadata,previous
 
-def assert_ready(relative: str, output: dict, project: Path = PROJECT) -> None:
+def assert_ready(relative: str, output: dict, project: Path = PROJECT, *, binary: Path | None = None) -> None:
     kind = OUTPUT_COMPONENTS[relative]
     current = component_metadata(kind,project)
     if output["component"] != kind or any(output[key] != current[key] for key in
                                           ("version","sourceFingerprint","sourceHashes")):
         raise RuntimeError("Build the changed component before publication: " + relative)
-    verify_output_binary(relative,output,project)
+    verify_output_binary(relative,output,project,binary=binary)
 
 def published_outputs(publication: dict, project: Path = PROJECT) -> dict:
     if "publishedOutputs" in publication:
@@ -152,17 +152,28 @@ def published_outputs(publication: dict, project: Path = PROJECT) -> dict:
         raise RuntimeError("Published binary hashes do not match their component provenance")
     return outputs
 
-def deployment_outputs(mode:str, publication:dict, project:Path=PROJECT)->tuple[dict,set[str]]:
+def deployment_outputs(mode:str, publication:dict, project:Path=PROJECT, *,
+                       candidates:dict|None=None, binaries:dict|None=None)->tuple[dict,set[str]]:
     previous=published_outputs(publication,project)
-    available=release_outputs(project)
+    available=release_outputs(project) if candidates is None else candidates
+    paths={} if binaries is None else binaries
     aliases={"api":"center","api-docs":"center","integrations":"center",
              "screenshots":"screenshot","config-update":"changed"}
     mode=aliases.get(mode,mode)
     if mode not in ("changed","center","store","screenshot","all"):
         raise RuntimeError("Choose changed, center, store or screenshots for deployment")
     output=dict(previous);changed=set()
-    from component_release import component_metadata
-    requested_kinds=set(OUTPUT_COMPONENTS.values()) if mode in ("changed","all") else {mode}
+    if candidates is not None:
+        if available.keys()!=paths.keys():
+            raise RuntimeError("Every imported release program needs a verified staged file")
+        if mode!="changed":
+            raise RuntimeError("Select GitHub deployment components by their release tags")
+        requested_kinds={v["component"] for v in available.values()}
+        for relative, kind in OUTPUT_COMPONENTS.items():
+            if kind in requested_kinds and relative not in available:
+                raise RuntimeError("GitHub release is missing a component platform: "+relative)
+    else:
+        requested_kinds=set(OUTPUT_COMPONENTS.values()) if mode in ("changed","all") else {mode}
     requested=set()
     for kind in requested_kinds:
         current=component_metadata(kind,project)
@@ -172,12 +183,19 @@ def deployment_outputs(mode:str, publication:dict, project:Path=PROJECT)->tuple[
             if old["version"]!=current["version"] or {p:h for p,h in old["sourceHashes"].items() if p!="Cargo.lock"}!=direct:
                 requested.add(kind)
     for relative,kind in OUTPUT_COMPONENTS.items():
-        if kind in requested:assert_ready(relative,available[relative],project)
+        if kind in requested:assert_ready(relative,available[relative],project,binary=paths.get(relative))
     for relative,candidate in available.items():
         kind=candidate["component"]
         if mode not in ("changed","all",kind):continue
-        if candidate["sha256"]==previous[relative]["sha256"]:continue
-        assert_ready(relative,candidate,project)
+        old=previous[relative]
+        if candidate["sha256"]==old["sha256"]:continue
+        if candidates is not None:
+            from connector_release import version_tuple
+            version=version_tuple(candidate["version"])
+            old_version=version_tuple(old["version"])
+            if version<old_version or (version==old_version and candidate["sourceFingerprint"]!=old["sourceFingerprint"]):
+                raise RuntimeError("GitHub release would replace the published component version identity")
+        assert_ready(relative,candidate,project,binary=paths.get(relative))
         output[relative]=candidate;changed.add(kind)
     if "store" in changed:
         identities={(v["version"],v["sourceFingerprint"]) for v in output.values() if v["component"]=="store"}

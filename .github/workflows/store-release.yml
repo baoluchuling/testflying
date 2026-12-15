@@ -1,0 +1,170 @@
+name: Build and archive Store Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Component to build and archive
+        required: true
+        type: choice
+        options:
+          - center
+          - store
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-release-${{ inputs.component }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: store-service
+    shell: bash
+
+env:
+  RELEASE_RUST: "1.94.0"
+
+jobs:
+  prepare:
+    if: github.repository == 'baoluchuling/testflying' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        env:
+          COMPONENT: ${{ inputs.component }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(python3 -B scripts/github_release.py prepare "$COMPONENT" "$GITHUB_SHA")"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Linux musl and the Store Windows target
+        env:
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          work="$RUNNER_TEMP/testflying-release"
+          mkdir -p "$work/assets"
+          export CARGO_TARGET_DIR="$work/target"
+          export CARGO_INCREMENTAL=0
+          export CARGO_HOME="$work/cargo"
+          export ZIG_GLOBAL_CACHE_DIR="$work/zig-cache"
+          export ZIG_LOCAL_CACHE_DIR="$work/zig-local"
+          export CARGO_ZIGBUILD_CACHE_DIR="$work/zigbuild"
+          rustup toolchain install "$RELEASE_RUST" --profile minimal --no-self-update
+          rustup target add --toolchain "$RELEASE_RUST" x86_64-unknown-linux-musl
+          python3 -m venv "$work/venv"
+          "$work/venv/bin/pip" install --no-cache-dir --only-binary=:all: cargo-zigbuild==0.20.1 ziglang==0.14.1
+          export PATH="$work/venv/bin:$PATH"
+          export CARGO_ZIGBUILD_ZIG_PATH
+          CARGO_ZIGBUILD_ZIG_PATH="$(python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).with_name("zig"))')"
+
+          if [ "$COMPONENT" = center ]; then
+            cargo "+$RELEASE_RUST" zigbuild --locked --release --target x86_64-unknown-linux-musl -p store-api
+            install -m 0755 "$work/target/x86_64-unknown-linux-musl/release/store-api" "$work/assets/store-api-linux-amd64"
+          else
+            if ! command -v llvm-dlltool-18 >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends llvm-18
+            fi
+            rustup target add --toolchain "$RELEASE_RUST" x86_64-pc-windows-gnu
+            export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS="-C dlltool=$(command -v llvm-dlltool-18)"
+            cargo "+$RELEASE_RUST" zigbuild --locked --release --target x86_64-pc-windows-gnu -p store-connector
+            install -m 0755 "$work/target/x86_64-pc-windows-gnu/release/store-connector.exe" "$work/assets/store-connector-windows-amd64.exe"
+            cargo "+$RELEASE_RUST" zigbuild --locked --release --target x86_64-unknown-linux-musl -p store-connector
+            install -m 0755 "$work/target/x86_64-unknown-linux-musl/release/store-connector" "$work/assets/store-connector-linux-amd64"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formal-release-linux
+          path: ${{ runner.temp }}/testflying-release/assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    if: inputs.component == 'store'
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the Store Connector for Apple Silicon
+        run: |
+          test "$(uname -m)" = arm64
+          work="$RUNNER_TEMP/testflying-release"
+          mkdir -p "$work/assets"
+          export CARGO_TARGET_DIR="$work/target"
+          export CARGO_HOME="$work/cargo"
+          export CARGO_INCREMENTAL=0
+          rustup toolchain install "$RELEASE_RUST" --profile minimal --no-self-update
+          cargo "+$RELEASE_RUST" fetch --locked --target aarch64-apple-darwin
+          cargo "+$RELEASE_RUST" build --locked --offline --release --target aarch64-apple-darwin -p store-connector
+          install -m 0755 "$work/target/aarch64-apple-darwin/release/store-connector" "$work/assets/store-connector-darwin-arm64"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formal-release-macos
+          path: ${{ runner.temp }}/testflying-release/assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  archive:
+    needs: [prepare, linux, macos]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success' && (inputs.component == 'center' || needs.macos.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: formal-release-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/testflying-release/assets/
+      - name: Verify architecture, imports and committed release identity
+        env:
+          COMPONENT: ${{ inputs.component }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if [ "$COMPONENT" = store ] && ! command -v llvm-objdump-18 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends llvm-18
+          fi
+          actual_tag="$(python3 -B scripts/github_release.py manifest "$COMPONENT" "$GITHUB_SHA" "$RUNNER_TEMP/testflying-release/assets" --objdump llvm-objdump-18)"
+          test "$actual_tag" = "$TAG"
+      - uses: actions/attest@v4
+        with:
+          subject-path: ${{ runner.temp }}/testflying-release/assets/release-manifest.json
+      - name: Archive verified files in GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP/testflying-release/assets/"* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --latest=false \
+            --notes "Formal binaries from commit $GITHUB_SHA. See the attested release manifest for program digests and source identity."

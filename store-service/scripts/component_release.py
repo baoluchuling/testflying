@@ -798,10 +798,10 @@ def guard_component(kind: str, report_paths: list[Path], *, project: Path = PROJ
     return current
 
 
-def verify_output_binary(relative: str, output: dict, project: Path = PROJECT) -> None:
+def verify_output_binary(relative: str, output: dict, project: Path = PROJECT, *, binary: Path | None = None) -> None:
     if relative not in OUTPUT_COMPONENTS:
         raise RuntimeError("Unknown formal release output: " + relative)
-    binary = project / relative
+    binary = project / relative if binary is None else binary
     if (binary.is_symlink() or not binary.is_file() or binary.stat().st_size != output.get("bytes")
             or _digest(binary.read_bytes()) != output.get("sha256")):
         raise RuntimeError("Release binary differs from its report: " + relative)

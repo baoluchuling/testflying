@@ -1,11 +1,12 @@
 name: Independent Store Service
 
 on:
+  workflow_dispatch:
   pull_request:
-    paths: ["store-service/**", ".github/workflows/store.yml"]
+    paths: ["store-service/**", ".github/workflows/store*.yml"]
   push:
     branches: [main]
-    paths: ["store-service/**", ".github/workflows/store.yml"]
+    paths: ["store-service/**", ".github/workflows/store*.yml"]
 
 permissions:
   contents: read
