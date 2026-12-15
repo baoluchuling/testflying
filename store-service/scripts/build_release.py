@@ -68,6 +68,12 @@ def main() -> None:
                      "--profile","minimal","--no-self-update"])
     for triple in triples:
         commands.append(["rustup","target","add",triple,"--toolchain","1.94.0"])
+    windows_command=["cargo","zigbuild","--locked","--release","--target","x86_64-pc-windows-gnu","-p","store-connector"]
+    windows_output="releases/windows-amd64/store-connector.exe"
+    windows_imports=[]
+    if "store" in selected:
+        commands.append(windows_command)
+        outputs[windows_output]=(tmp/"target/x86_64-pc-windows-gnu/release/store-connector.exe","store")
     if "center" in selected:
         commands.append(["cargo","zigbuild","--locked","--release","--target","x86_64-unknown-linux-musl","-p","store-api"])
         outputs["releases/linux-amd64/store-api"]=(tmp/"target/x86_64-unknown-linux-musl/release/store-api","center")
@@ -78,8 +84,6 @@ def main() -> None:
                 ["cargo","build","--locked","--release","-p","store-connector"]])
             outputs["releases/linux-amd64/store-connector"]=(tmp/"target/x86_64-unknown-linux-musl/release/store-connector","store")
             outputs["releases/darwin-arm64/store-connector"]=(tmp/"target/release/store-connector","store")
-        commands.append(["cargo","zigbuild","--locked","--release","--target","x86_64-pc-windows-gnu","-p","store-connector"])
-        outputs["releases/windows-amd64/store-connector.exe"]=(tmp/"target/x86_64-pc-windows-gnu/release/store-connector.exe","store")
     if "screenshot" in selected:
         commands.append(["cargo","build","--locked","--release","-p","screenshot-connector"])
         outputs["releases/darwin-arm64/screenshot-connector"]=(tmp/"target/release/screenshot-connector","screenshot")
@@ -90,6 +94,18 @@ def main() -> None:
             try:subprocess.run(command,cwd=source,env=env,check=True);break
             except subprocess.CalledProcessError:
                 if attempt+1==attempts:raise
+        if command == windows_command:
+            details=subprocess.check_output(["/opt/homebrew/opt/llvm/bin/llvm-objdump","-p",str(outputs[windows_output][0])],text=True)
+            windows_imports=sorted(set(re.findall(r"DLL Name:\s*(\S+)",details)))
+            allowed={"advapi32.dll","bcrypt.dll","bcryptprimitives.dll","crypt32.dll","kernel32.dll",
+                     "msvcrt.dll","ntdll.dll","ole32.dll","secur32.dll","shell32.dll","user32.dll",
+                     "userenv.dll","ws2_32.dll","iphlpapi.dll","synchronization.dll","kernelbase.dll"}
+            if not windows_imports:
+                raise RuntimeError("Windows import table is empty")
+            unexpected=[name for name in windows_imports if name.lower() not in allowed and not name.lower().startswith("api-ms-win-")]
+            if unexpected:
+                raise RuntimeError("Unexpected Windows DLL imports: "+", ".join(unexpected))
+            print("Windows DLL imports verified",flush=True)
     if source_hashes()!=baseline:raise RuntimeError("Source changed during release build")
     if subprocess.check_output(["git","rev-parse","HEAD"],cwd=PROJECT,text=True).strip()!=commit:
         raise RuntimeError("Source commit changed during build")
@@ -101,19 +117,10 @@ def main() -> None:
         if expected not in description:raise RuntimeError("Unexpected release architecture: "+description)
         if kind=="screenshot" and subprocess.check_output(["lipo","-archs",str(binary)],text=True).split()!=["arm64"]:
             raise RuntimeError("Screenshot Connector must contain only arm64")
-        imported=[]
-        if "windows" in relative:
-            details=subprocess.check_output(["/opt/homebrew/opt/llvm/bin/llvm-objdump","-p",str(binary)],text=True)
-            imported=sorted(set(re.findall(r"DLL Name:\s*(\S+)",details)))
-            allowed={"advapi32.dll","bcrypt.dll","bcryptprimitives.dll","crypt32.dll","kernel32.dll",
-                     "msvcrt.dll","ntdll.dll","ole32.dll","secur32.dll","shell32.dll","user32.dll",
-                     "userenv.dll","ws2_32.dll","iphlpapi.dll","synchronization.dll","kernelbase.dll"}
-            if not imported or any(n.lower() not in allowed and not n.lower().startswith("api-ms-win-") for n in imported):
-                raise RuntimeError("Unexpected non-system Windows DLL")
         merged[relative]={**metadata[kind],"sourceCommit":commit,"builtAt":finished,
                           "sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),"bytes":binary.stat().st_size,
                           "format":description.split(": ",1)[-1]}
-        if imported:merged[relative]["importedDlls"]=imported
+        if relative==windows_output:merged[relative]["importedDlls"]=windows_imports
     store=merged["releases/linux-amd64/store-connector"]
     report={"schemaVersion":2,"runId":root.name,"finishedAt":finished,"sourceCommit":commit,
             "sourceHashes":baseline,"builtComponents":sorted(selected),"builtOutputs":sorted(outputs),

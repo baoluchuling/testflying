@@ -279,34 +279,33 @@ impl State {
 #[cfg(windows)]
 fn local_app_data() -> Result<PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
-    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
+    use windows_sys::Win32::{
+        Foundation::MAX_PATH,
+        UI::Shell::{SHGetFolderPathW, CSIDL_LOCAL_APPDATA, SHGFP_TYPE_CURRENT},
+    };
 
-    // Use the documented desktop export so the Windows package only imports approved DLLs.
-    #[link(name = "ole32.dll", kind = "raw-dylib")]
-    unsafe extern "system" {
-        #[link_name = "CoTaskMemFree"]
-        fn free_folder_path(value: *mut std::ffi::c_void);
-    }
-
-    let mut raw = ptr::null_mut();
-    // Null token means the running service account, not the installing administrator.
-    let status =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, ptr::null_mut(), &mut raw) };
-    if status < 0 || raw.is_null() {
-        if !raw.is_null() {
-            unsafe { free_folder_path(raw.cast()) };
-        }
+    let mut buffer = [0_u16; MAX_PATH as usize];
+    // The compatibility API writes to our buffer and uses the running service account.
+    let status = unsafe {
+        SHGetFolderPathW(
+            ptr::null_mut(),
+            CSIDL_LOCAL_APPDATA as i32,
+            ptr::null_mut(),
+            SHGFP_TYPE_CURRENT as u32,
+            buffer.as_mut_ptr(),
+        )
+    };
+    if status != 0 {
         return Err(storage_error());
     }
-    let path = unsafe {
-        let mut len = 0;
-        while *raw.add(len) != 0 {
-            len += 1;
-        }
-        let value = OsString::from_wide(std::slice::from_raw_parts(raw, len));
-        free_folder_path(raw.cast());
-        PathBuf::from(value)
-    };
+    let length = buffer
+        .iter()
+        .position(|&value| value == 0)
+        .ok_or_else(storage_error)?;
+    let path = PathBuf::from(OsString::from_wide(&buffer[..length]));
+    if !path.is_absolute() {
+        return Err(storage_error());
+    }
     path.canonicalize().map_err(|_| storage_error())
 }
 
