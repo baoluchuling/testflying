@@ -15,6 +15,7 @@ mod image_query;
 mod images;
 pub mod reports;
 mod reviews;
+pub mod upgrade_logs;
 mod upstream_error;
 mod validation;
 

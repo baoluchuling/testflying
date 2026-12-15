@@ -88,6 +88,17 @@ impl State {
     pub fn capability(&self) -> Value {
         json!({"protocol":1,"target":store_update::target(),"installed":self.trust.lock().unwrap().is_some(),"bootstrapVersion":1})
     }
+    pub(crate) fn log_directory(&self) -> Option<PathBuf> {
+        if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+            return None;
+        }
+        self.maintenance
+            .lock()
+            .unwrap()
+            .as_deref()?
+            .parent()
+            .map(|path| path.join("private"))
+    }
     pub(super) fn active(&self) -> Active<'_> {
         self.active.fetch_add(1, Ordering::SeqCst);
         Active(&self.active)

@@ -104,10 +104,10 @@ ssh testflying-prod 'journalctl -u testflying-store-api -n 50 --no-pager'
 
 ```sh
 artifact-run --adapter generic --project "$PWD" -- python3 -B scripts/deploy_setup.py \
-  --github-release store-center-v0.1.15 --github-release store-connector-v0.2.14 --verify-only
+  --github-release store-center-v0.1.16 --github-release store-connector-v0.2.15 --verify-only
 
 artifact-run --adapter generic --project "$PWD" -- python3 -B scripts/deploy_setup.py \
-  --github-release store-center-v0.1.15 --github-release store-connector-v0.2.14
+  --github-release store-center-v0.1.16 --github-release store-connector-v0.2.15
 ```
 
 部署命令校验 GitHub 来源证明、tag 提交、组件版本和每个程序的摘要，再执行现有的 SSH 切换、健康检查和失败回退。授权的运维人员或 AI 可以执行中心部署。完成后保存更新的 `docs/setup-deployment-verification.json`，供下次部署核对服务器。GitHub Actions 构建并归档产物。商店节点升级必须由管理员本人在中心后台点击「升级全部在线商店节点」发起。

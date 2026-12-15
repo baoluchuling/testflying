@@ -1017,7 +1017,7 @@ STORE_API_TOKEN="$INTEGRATION_TOKEN" python3 examples/upload-image.py \
 
 ### 从中心下载最新节点日志
 
-后台展开「中心商店日志 · 最近七天」，选择商店节点，点击「下载最新节点日志」。节点需先安装本次「仅升级程序」包；旧节点保持连接但显示需升级，不向它发送未知控制命令。截图节点不提供此接口。
+在后台「运行日志 → 节点本机日志」选择商店节点和日志类型，再点击「下载日志」。升级管理器日志还可以按故障发生时间选择要下载的小时文件，留空读取最新文件。
 
 管理员接口：`GET /v1/connectors/{connectorId}/logs/latest`，使用 `Authorization: Bearer STORE_API_ADMIN_TOKEN`。后台会话路由为 HTTPS `GET /connector-setup/api/connectors/{connectorId}/logs/latest`。普通业务和接入 Token 无权限。返回 `application/x-ndjson` 附件和 `Cache-Control: no-store`。中心通过现有加密 WSS（或已配置的节点 HTTP 回退）逐块读取并转发，不保存日志文件副本，不调用商店、不重放任务，也不占用商店账号任务锁。
 
@@ -1036,6 +1036,12 @@ STORE_API_TOKEN="$INTEGRATION_TOKEN" python3 examples/upload-image.py \
 ```
 
 `length` 范围 1–32768；回复 body 为 `file`、`offset`、`snapshotSize` 和 Base64 `data`。只允许未过期且表头归属一致的固定日志名，禁止路径、链接和任意文件读取。WSS 握手声明 `logsVersion:1`，使用同一控制请求。中心只记录下载开始、结束、取消与字节数，不将文件内容写入中心日志。
+
+### 升级管理器日志
+
+管理员和后台会话使用同一个下载路径，添加 `?source=upgrade` 读取升级管理器的最新小时文件。要定位历史故障，可以指定 `hour`（从 Unix 纪元起算的 UTC 小时数），例如 `?source=upgrade&hour=499253`。后台的时间输入以浏览器本地时间为准，由前端换算为小时参数。
+
+此日志来源要求在线、已安装的 Windows 商店节点 `0.2.15` 或更新版本。中心通过加密节点连接读取 `updater\private\upgrade-*.jsonl` 的固定字节快照，沿用七天保留窗口，每个文件最多 8 MiB。日志包含升级请求 ID、步骤和错误码。旧版或不支持的节点返回 `409 upgrade_logs_upgrade_required`，指定小时无日志返回 `404 upgrade_logs_not_found`，文件不可读返回 `503 upgrade_logs_unavailable`。连接断开时返回 `503 connector_disconnected`。
 
 ### 本机留存和诊断内容
 

@@ -332,6 +332,9 @@ fn node_view(state: &ApiState, node: Connector) -> Value {
     let mut value = serde_json::to_value(node).expect("Connector serialization");
     value["connected"] = json!(connected);
     value["logsAvailable"] = json!(logs_available);
+    value["upgradeLogsAvailable"] = json!(state
+        .transport
+        .upgrade_logs_supported(value["connectorId"].as_str().unwrap_or_default()));
     value["appleReportConfigSupported"] = json!(state
         .transport
         .apple_report_config_supported(value["connectorId"].as_str().unwrap_or_default()));
@@ -348,6 +351,7 @@ fn business_node_view(state: &ApiState, node: Connector) -> Value {
             "latestConnectorVersion",
             "versionStatus",
             "appleReportConfigSupported",
+            "upgradeLogsAvailable",
         ] {
             fields.remove(field);
         }
@@ -482,6 +486,10 @@ async fn connect_ws(
     let token = bearer(&headers).to_owned();
     let node = state.registry.authenticate(&id, &token)?;
     let screenshot = node.kind == ConnectorKind::Screenshot;
+    let upgrade_logs_supported = !screenshot
+        && headers
+            .get("x-store-upgrade-log-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let store_reports_supported = !screenshot
         && headers
             .get("x-store-report-protocol")
@@ -537,6 +545,7 @@ async fn connect_ws(
                             firebase_supported,
                             apple_report_config_supported,
                             store_reports_supported,
+                            upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),
                             upgrade_state: Some(state.as_ref()),

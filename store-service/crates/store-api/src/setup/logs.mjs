@@ -22,10 +22,21 @@ export function bindLogs(request, getSession) {
   }
 
   function selectedNode() { return logNodes.find((node) => node.connectorId === $("nodeLogSelect").value); }
-  function updateDownload() {
+  function updateDownload(preserveStatus = false) {
     const node = selectedNode();
-    $("nodeLogDownload").disabled = downloading || !node?.enabled || !node?.logsAvailable;
-    if (!downloading) $("nodeLogStatus").textContent = !node ? "暂无商店节点" : node.logsAvailable ? "可以读取最新日志文件。" : node.connected ? "该节点需安装最新升级包后才能读取日志。" : "节点未连接，暂时无法读取日志。";
+    const upgrade = $("nodeLogType").value === "upgrade";
+    const available = upgrade ? node?.upgradeLogsAvailable : node?.logsAvailable;
+    $("nodeLogHourLabel").hidden = !upgrade;
+    $("nodeLogHour").hidden = !upgrade;
+    for (const id of ["nodeLogSelect", "nodeLogType", "nodeLogHour"]) $(id).disabled = downloading;
+    $("nodeLogDownload").disabled = downloading || !node?.enabled || !available;
+    if (downloading || preserveStatus) return;
+    $("nodeLogStatus").textContent = !node ? "暂无商店节点"
+      : !node.enabled ? "节点已停用。"
+      : available ? ""
+      : !node.connected ? "节点未连接，暂时无法读取日志。"
+      : upgrade ? "升级管理器日志需要已安装的 Windows 商店节点 0.2.15 或更新版本。"
+      : "该节点需安装最新升级包后才能读取日志。";
   }
   function setNodes(nodes) {
     const selected = $("nodeLogSelect").value;
@@ -41,22 +52,41 @@ export function bindLogs(request, getSession) {
   async function download() {
     const active = getSession(); const node = selectedNode();
     if (!active || !node || downloading || $("nodeLogDownload").disabled) return;
+    const upgrade = $("nodeLogType").value === "upgrade";
+    const query = new URLSearchParams();
+    if (upgrade) {
+      query.set("source", "upgrade");
+      const selectedTime = $("nodeLogHour").value;
+      if (selectedTime) {
+        const epoch = Date.parse(selectedTime);
+        if (!Number.isFinite(epoch) || epoch < 0) {
+          $("nodeLogStatus").textContent = "请选择有效的日志时间。";
+          return;
+        }
+        query.set("hour", String(Math.floor(epoch / 3_600_000)));
+      }
+    }
     const current = ++downloadEpoch;
     downloading = true; updateDownload(); $("nodeLogStatus").textContent = "正在从节点读取日志…";
     try {
-      const bytes = await request(active, `connectors/${encodeURIComponent(node.connectorId)}/logs/latest`, { binary: true });
+      const suffix = query.size ? `?${query}` : "";
+      const bytes = await request(active, `connectors/${encodeURIComponent(node.connectorId)}/logs/latest${suffix}`, { binary: true });
       if (downloadEpoch !== current || active.signal.aborted) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: "application/x-ndjson" }));
-      const link = document.createElement("a"); link.href = url; link.download = `store-connector-${node.connectorId.slice(0, 8)}-latest.jsonl`;
+      const link = document.createElement("a"); link.href = url; link.download = upgrade
+        ? `upgrade-${query.get("hour")?.padStart(10, "0") || node.connectorId.slice(0, 8) + "-latest"}.jsonl`
+        : `store-connector-${node.connectorId.slice(0, 8)}-latest.jsonl`;
       document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      $("nodeLogStatus").textContent = "最新节点日志已下载。";
+      $("nodeLogStatus").textContent = upgrade ? "升级管理器日志已下载。" : "最新节点日志已下载。";
     } catch (error) {
       if (downloadEpoch === current && !active.signal.aborted) $("nodeLogStatus").textContent = error.message || "节点日志下载失败";
     } finally {
-      if (downloadEpoch === current) { downloading = false; const node = selectedNode(); $("nodeLogDownload").disabled = !node?.enabled || !node?.logsAvailable; }
+      if (downloadEpoch === current) { downloading = false; updateDownload(true); }
     }
   }
-  $("nodeLogSelect").addEventListener("change", updateDownload);
+  $("nodeLogSelect").addEventListener("change", () => updateDownload());
+  $("nodeLogType").addEventListener("change", () => updateDownload());
+  $("nodeLogHour").addEventListener("change", () => updateDownload());
   $("nodeLogDownload").addEventListener("click", download);
   $("nodeLogRefresh").addEventListener("click", async () => {
     const active = getSession(); if (!active) return;
@@ -71,6 +101,8 @@ export function bindLogs(request, getSession) {
     busy = false;
     downloadEpoch++;
     downloading = false;
+    $("nodeLogType").value = "connector";
+    $("nodeLogHour").value = "";
     setNodes([]);
     $("nodeLogRefresh").disabled = false;
     cursor = undefined;

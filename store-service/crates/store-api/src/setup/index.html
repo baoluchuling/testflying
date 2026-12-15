@@ -165,9 +165,11 @@
         </section>
         <aside class="log-node-tools" aria-label="节点本机日志">
           <h2>节点本机日志</h2>
-          <p class="muted">下载商店节点的最新日志，用于排查节点执行问题。</p>
           <label for="nodeLogSelect">商店节点</label><select id="nodeLogSelect"></select>
-          <button id="nodeLogDownload" type="button" class="quiet" disabled><img src="./icon-file-text.svg" alt="">下载最新节点日志</button>
+          <label for="nodeLogType">日志类型</label><select id="nodeLogType"><option value="connector">Connector 运行日志</option><option value="upgrade">升级管理器日志</option></select>
+          <label id="nodeLogHourLabel" for="nodeLogHour" hidden>发生时间（可选，留空下载最新）</label>
+          <input type="datetime-local" id="nodeLogHour" hidden>
+          <button id="nodeLogDownload" type="button" class="quiet" disabled><img src="./icon-file-text.svg" alt="">下载日志</button>
           <p id="nodeLogStatus" role="status" aria-live="polite"></p>
           <button id="nodeLogRefresh" type="button" class="link-button"><img src="./icon-refresh.svg" alt="">刷新节点状态</button>
           <p class="log-node-note">文件由中心转发，不在中心保存副本。</p>

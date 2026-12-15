@@ -4,6 +4,7 @@ mod image_jobs;
 mod report_config;
 mod reports;
 pub mod upgrade;
+mod upgrade_logs;
 pub mod upgrade_os;
 /// This program's release version, independent of the legacy protocol fallback.
 pub const CONNECTOR_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -579,6 +580,12 @@ async fn connection(
         "x-firebase-protocol",
         "1".parse().expect("Firebase protocol header"),
     );
+    if executor.upgrade_logs_supported() {
+        request.headers_mut().insert(
+            "x-store-upgrade-log-protocol",
+            header::HeaderValue::from_static("1"),
+        );
+    }
     request.headers_mut().insert(
         "x-store-report-protocol",
         header::HeaderValue::from_static("1"),
@@ -673,6 +680,11 @@ async fn connection(
                 match message {
                     Message::Binary(bytes) => {
                         let Some(plain)=channel.decrypt(&bytes)? else {continue;};
+                        if let Ok(request)=serde_json::from_slice::<store_provider::upgrade_logs::UpgradeLogRequest>(&plain) {
+                            let executor=executor.clone();let sender=results.clone();
+                            tokio::spawn(async move {let _=sender.send(executor.execute_upgrade_log(request).await).await;});
+                            continue;
+                        }
                         if let Ok(request)=serde_json::from_slice::<store_provider::reports::Request>(&plain) {
                             let executor=executor.clone();let sender=results.clone();
                             tokio::spawn(async move {let _=sender.send(executor.execute_report(request).await).await;});

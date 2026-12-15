@@ -335,7 +335,7 @@ async fn ws_connect_catalog(
     key: &str,
     capable: bool,
 ) -> EncryptedSocket {
-    let mut socket = ws_begin_registration(base, id, token, key, capable, None).await;
+    let mut socket = ws_begin_registration(base, id, token, key, capable, None, false).await;
     confirm_registration(&mut socket).await;
     let Message::Binary(reply) = socket.raw.next().await.unwrap().unwrap() else {
         panic!("Expected confirmation");
@@ -350,6 +350,7 @@ async fn ws_begin_registration(
     key: &str,
     capable: bool,
     version: Option<&str>,
+    upgrade_logs: bool,
 ) -> EncryptedSocket {
     let mut request = format!("{}/v1/connectors/{id}/ws", base.replacen("http", "ws", 1))
         .into_client_request()
@@ -364,6 +365,11 @@ async fn ws_begin_registration(
         "sec-websocket-protocol",
         crypto::SUBPROTOCOL.parse().unwrap(),
     );
+    if upgrade_logs {
+        request
+            .headers_mut()
+            .insert("x-store-upgrade-log-protocol", "1".parse().unwrap());
+    }
     let mut raw = connect_async(request).await.unwrap().0;
     let mut handshake = crypto::handshake(key, id, true).unwrap();
     let mut buffer = vec![0; crypto::HANDSHAKE_BYTES];
@@ -481,8 +487,10 @@ async fn encrypted_version_reports_require_confirmation_and_duplicate_or_stale_s
     let token = state.registry.token(&node);
     let key = state.registry.purpose_key(&node, "message");
     let (base, server) = serve(store_api::router(state.clone())).await;
-    let mut first = ws_begin_registration(&base, id, &token, &key, false, Some("0.1.0")).await;
-    let mut duplicate = ws_begin_registration(&base, id, &token, &key, false, Some("0.10.0")).await;
+    let mut first =
+        ws_begin_registration(&base, id, &token, &key, false, Some("0.1.0"), false).await;
+    let mut duplicate =
+        ws_begin_registration(&base, id, &token, &key, false, Some("0.10.0"), false).await;
     assert!(state.registry.get(id).unwrap().connector_version.is_none());
     assert!(!state.transport.connected(id));
     finish_registration(&mut first).await;
@@ -514,13 +522,15 @@ async fn encrypted_version_reports_require_confirmation_and_duplicate_or_stale_s
     assert_eq!(view["versionStatus"], "outdated");
 
     // A registration payload alone has no effect, even with valid current credentials.
-    let mut incomplete = ws_begin_registration(&base, id, &token, &key, false, Some("0.3.0")).await;
+    let mut incomplete =
+        ws_begin_registration(&base, id, &token, &key, false, Some("0.3.0"), false).await;
     incomplete.close(None).await.unwrap();
     assert_eq!(
         state.registry.get(id).unwrap().connector_version.as_deref(),
         Some("0.1.0")
     );
-    let mut stale = ws_begin_registration(&base, id, &token, &key, false, Some("0.4.0")).await;
+    let mut stale =
+        ws_begin_registration(&base, id, &token, &key, false, Some("0.4.0"), false).await;
     state.registry.rotate(id).unwrap();
     confirm_registration(&mut stale).await;
     let rejected = tokio::time::timeout(Duration::from_secs(2), stale.raw.next())
@@ -621,7 +631,8 @@ async fn store_and_screenshot_node_views_compare_numeric_versions_and_accept_leg
             (Some(store_protocol::release::CONNECTOR_VERSION), "current"),
             (None, "unknown"),
         ] {
-            let mut socket = ws_begin_registration(&base, id, &token, &key, false, version).await;
+            let mut socket =
+                ws_begin_registration(&base, id, &token, &key, false, version, false).await;
             finish_registration(&mut socket).await;
             let (_, view) = call(
                 store_api::router(state.clone()),
@@ -1270,6 +1281,117 @@ async fn latest_node_log_streams_over_http_and_encrypted_websocket_without_app_b
     let _ = node_server.await;
     center.abort();
     let _ = center.await;
+}
+
+#[tokio::test]
+async fn windows_upgrade_log_download_checks_capability_and_streams_the_requested_hour() {
+    use store_protocol::logs::{LogAction, MAX_LOG_CHUNK};
+    use store_provider::upgrade_logs::UpgradeLogRequest;
+
+    let state = state(Duration::from_secs(3));
+    let node = state.registry.create(input()).unwrap();
+    let id = &node.connector_id;
+    let token = state.registry.token(&node);
+    let key = state.registry.purpose_key(&node, "message");
+    let (base, server) = serve(store_api::router(state.clone())).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let hour = 499253;
+    let url = format!("{base}/v1/connectors/{id}/logs/latest?source=upgrade&hour={hour}");
+
+    let mut legacy = ws_connect(&base, id, &token, &key).await;
+    wait_connected(&state, id).await;
+    let denied = client.get(&url).bearer_auth(ADMIN).send().await.unwrap();
+    assert_eq!(denied.status(), 409);
+    assert_eq!(
+        denied.json::<Value>().await.unwrap()["error"]["code"],
+        "upgrade_logs_upgrade_required"
+    );
+    legacy.close(None).await.unwrap();
+    wait_disconnected(&state, id).await;
+
+    let mut socket = ws_begin_registration(&base, id, &token, &key, false, None, true).await;
+    finish_registration(&mut socket).await;
+    wait_connected(&state, id).await;
+    assert_eq!(
+        client
+            .get(&url)
+            .bearer_auth(CLIENT)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+
+    let file = format!("upgrade-{hour:010}.jsonl");
+    let content = b"{\"state\":\"failed\",\"errorCode\":\"upgrade_in_progress\"}\n".repeat(720);
+    assert!(content.len() > MAX_LOG_CHUNK);
+    let sent = content.clone();
+    let expected_file = file.clone();
+    let responder = tokio::spawn(async move {
+        let mut ends = 0;
+        loop {
+            let frame = socket.raw.next().await.unwrap().unwrap();
+            let request = match frame {
+                Message::Ping(data) => {
+                    socket.raw.send(Message::Pong(data)).await.unwrap();
+                    continue;
+                }
+                Message::Binary(data) => {
+                    let Some(data) = socket.channel.decrypt(&data).unwrap() else {
+                        continue;
+                    };
+                    serde_json::from_slice::<UpgradeLogRequest>(&data).unwrap()
+                }
+                _ => continue,
+            };
+            let body = match request.upgrade_log {
+                LogAction::Latest => {
+                    assert_eq!(request.hour, Some(hour));
+                    json!({"file":expected_file,"sizeBytes":sent.len()})
+                }
+                LogAction::Read {
+                    file,
+                    offset,
+                    length,
+                    snapshot_size,
+                } => {
+                    assert!(request.hour.is_none());
+                    assert_eq!(file, expected_file);
+                    assert_eq!(snapshot_size, sent.len() as u64);
+                    assert_eq!(offset as usize, ends);
+                    ends += length as usize;
+                    json!({"file":file,"offset":offset,"snapshotSize":snapshot_size,
+                        "data":store_protocol::upload::encode_chunk(&sent[offset as usize..ends])})
+                }
+            };
+            socket
+                .send(Message::Text(
+                    serde_json::to_string(&StoreReply {
+                        request_id: request.request_id,
+                        status: 200,
+                        body,
+                    })
+                    .unwrap()
+                    .into(),
+                ))
+                .await
+                .unwrap();
+            if ends == sent.len() {
+                break;
+            }
+        }
+    });
+    let response = client.get(&url).bearer_auth(ADMIN).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.headers()["content-disposition"],
+        format!("attachment; filename=\"{file}\"")
+    );
+    assert_eq!(response.bytes().await.unwrap().as_ref(), content.as_slice());
+    responder.await.unwrap();
+    server.abort();
+    let _ = server.await;
 }
 
 #[tokio::test]

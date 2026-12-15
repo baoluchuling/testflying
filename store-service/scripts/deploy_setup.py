@@ -573,6 +573,12 @@ if """ + repr(restart_center) + """ :
                       and catalog["storeReports"]["minimumStoreConnectorVersion"] == "0.2.14"
                       and catalog["storeReports"]["centerRetainsFiles"] is False,
                       scheme + " exact report query and download contract")
+                diagnostics = catalog["adminDiagnostics"]
+                check(diagnostics["sources"] == ["connector", "upgrade"]
+                      and diagnostics["upgradeManager"]["target"] == "windows-amd64"
+                      and diagnostics["upgradeManager"]["minimumStoreConnectorVersion"] == "0.2.15"
+                      and diagnostics["upgradeManager"]["transport"] == "wss",
+                      scheme + " administrator upgrade manager log download contract")
                 account_contract = {(row["method"], row["path"]) for row in endpoints if row["group"] == "account"}
                 check(account_contract == {("GET", "/v1/store-management/accounts"),
                                            ("GET", "/v1/store-management/accounts/{accountId}/apps"),

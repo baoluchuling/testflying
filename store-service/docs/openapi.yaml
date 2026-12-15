@@ -1310,17 +1310,27 @@ paths:
       responses: {'200': {$ref: '#/components/responses/Data'}, default: {$ref: '#/components/responses/Error'}}
   /v1/connectors/{id}/logs/latest:
     get:
-      summary: Stream the latest Store Connector log snapshot; administrator only
-      description: Requires an upgraded store node. Uses encrypted WSS or authenticated node HTTP fallback. The center does not persist the file. No store call or mutation replay. Business/integration tokens cannot read this endpoint. Cache-Control no-store.
+      summary: Stream a Store Connector or Windows upgrade manager log snapshot
+      description: Connector logs use encrypted WSS or configured node HTTP fallback. Upgrade manager logs require an online installed Windows Store Connector 0.2.15 or newer over encrypted WSS. The center relays the file with Cache-Control no-store.
       security: [{adminToken: []}]
-      parameters: [{$ref: '#/components/parameters/id'}]
+      parameters:
+        - {$ref: '#/components/parameters/id'}
+        - name: source
+          in: query
+          schema: {type: string, enum: [connector, upgrade], default: connector}
+        - name: hour
+          in: query
+          description: For upgrade logs, select a retained UTC hour since the Unix epoch. Omit for the latest file.
+          schema: {type: integer, minimum: 0}
       responses:
         '200':
           description: Fixed snapshot of the latest private JSONL file; streamed in bounded chunks.
           content: {application/x-ndjson: {schema: {type: string, format: binary}}}
         '409':
-          description: logs_upgrade_required for a connected old node, or connector_disabled.
+          description: logs_upgrade_required, upgrade_logs_upgrade_required or connector_disabled.
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '404':
+          description: No retained upgrade manager log for the selected hour.
         default: {$ref: '#/components/responses/Error'}
   /v1/diagnostics/logs:
     post:

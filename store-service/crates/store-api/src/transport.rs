@@ -24,6 +24,7 @@ type Pending = Arc<Mutex<HashMap<String, PendingRequest>>>;
 enum Outbound {
     Existing(NodeRequest),
     StoreReport(store_provider::reports::Request),
+    UpgradeLog(store_provider::upgrade_logs::UpgradeLogRequest),
     AppleReport {
         #[serde(rename = "requestId")]
         request_id: String,
@@ -37,6 +38,7 @@ impl Outbound {
         match self {
             Self::Existing(request) => request.request_id(),
             Self::StoreReport(request) => &request.request_id,
+            Self::UpgradeLog(request) => &request.request_id,
             Self::AppleReport { request_id, .. } => request_id,
         }
     }
@@ -58,6 +60,7 @@ struct Connection {
     firebase_supported: bool,
     apple_report_config_supported: bool,
     store_reports_supported: bool,
+    upgrade_logs_supported: bool,
     close: watch::Sender<bool>,
     screenshot_wake: watch::Sender<()>,
     store_upgrade: watch::Sender<Option<store_update::SignedCommand>>,
@@ -78,6 +81,7 @@ pub(crate) struct RegistrationContext<'a> {
     pub firebase_supported: bool,
     pub apple_report_config_supported: bool,
     pub store_reports_supported: bool,
+    pub upgrade_logs_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
     pub catalog_registry: Option<(&'a Registry, &'a str)>,
     pub upgrade_state: Option<&'a crate::ApiState>,
@@ -245,6 +249,7 @@ impl Transport {
                 firebase_supported: false,
                 apple_report_config_supported: false,
                 store_reports_supported: false,
+                upgrade_logs_supported: false,
                 close: watch::channel(false).0,
                 screenshot_wake: watch::channel(()).0,
                 store_upgrade,
@@ -436,6 +441,23 @@ impl Transport {
         let mut reply = validate_firebase_reply(&request, reply)?;
         reply.request_id = caller_request_id;
         Ok(reply)
+    }
+
+    pub(crate) fn upgrade_logs_supported(&self, id: &str) -> bool {
+        self.connections
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(|connection| connection.upgrade_logs_supported)
+    }
+
+    pub(crate) async fn dispatch_upgrade_logs(
+        &self,
+        node_id: &str,
+        request: store_provider::upgrade_logs::UpgradeLogRequest,
+    ) -> Result<StoreReply> {
+        self.websocket_request(node_id, Outbound::UpgradeLog(request))
+            .await
     }
 
     pub async fn dispatch_logs(
@@ -768,6 +790,13 @@ impl Transport {
                     "Upgrade the Store Connector to download reports",
                 ));
             }
+            if matches!(&request, Outbound::UpgradeLog(_)) && !connection.upgrade_logs_supported {
+                return Err(StoreError::new(
+                    409,
+                    "upgrade_logs_upgrade_required",
+                    "Upgrade manager logs require an updated Windows Store Connector",
+                ));
+            }
             // A capability snapshot taken by the caller may belong to a replaced connection.
             // Check the actual recipient under the same lock as enqueueing the command.
             if matches!(&request, Outbound::Existing(NodeRequest::Firebase(_)))
@@ -822,6 +851,7 @@ impl Transport {
             firebase_supported,
             apple_report_config_supported,
             store_reports_supported,
+            upgrade_logs_supported,
             screenshot_registry,
             catalog_registry,
             upgrade_state,
@@ -952,6 +982,7 @@ impl Transport {
                     firebase_supported,
                     apple_report_config_supported,
                     store_reports_supported,
+                    upgrade_logs_supported,
                 },
             );
         }
@@ -1237,6 +1268,7 @@ mod firebase_tests {
                     firebase_supported: supported,
                     apple_report_config_supported: false,
                     store_reports_supported: false,
+                    upgrade_logs_supported: false,
                     close,
                     screenshot_wake,
                     store_upgrade: watch::channel(None).0,

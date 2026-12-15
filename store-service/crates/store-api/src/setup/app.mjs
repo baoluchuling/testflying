@@ -133,10 +133,10 @@ async function request(active, path, { method = "GET", body, binary = false, tok
       if (code === "upgrade_history_full") throw new Error("升级批次记录已达上限，请等待历史记录到期后重试（保留七天）。");
       throw new Error(`中心请求失败（${response.status}），请检查节点状态后重试`);
     }
-    if (path.endsWith("/logs/latest")) {
+    if (path.split("?", 1)[0].endsWith("/logs/latest")) {
       let code;
       try { code = (await response.json()).error?.code; } catch { /* No raw response text is shown. */ }
-      const messages = { logs_upgrade_required: "请先在该节点安装最新升级包，再读取日志", logs_unavailable: "节点日志不可用，请检查本机日志目录权限", connector_disconnected: "节点未连接，暂时无法读取日志", connector_disabled: "节点已停用" };
+      const messages = { logs_upgrade_required: "请先在该节点安装最新升级包，再读取日志", upgrade_logs_upgrade_required: "此节点暂不支持升级管理器日志", upgrade_logs_not_found: "这个小时没有升级管理器日志", upgrade_logs_unavailable: "升级管理器日志不可读，请检查本机文件权限", upgrade_log_too_large: "升级管理器日志超过下载大小限制", logs_unavailable: "节点日志不可用，请检查本机日志目录权限", connector_disconnected: "节点未连接，暂时无法读取日志", connector_disabled: "节点已停用" };
       throw new Error(messages[code] || `节点日志读取失败（${response.status}）`);
     }
     if (path === "screenshot-skill") {
