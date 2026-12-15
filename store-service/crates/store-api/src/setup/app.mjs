@@ -16,7 +16,8 @@ const $ = (id) => document.getElementById(id);
 const api = new URL("api/", window.location.href);
 const setupPath = "connectors";
 let session;
-const sessionActivity = createSessionActivity(active => request(active, "session/activity", { method: "POST" }));
+const sessionEndpoint = "admin-session";
+const sessionActivity = createSessionActivity(active => request(active, sessionEndpoint, { method: "PATCH" }));
 let nodes = [];
 let automaticKeyId = "";
 let creatingNode = false, screenshotDownloading = false, selectedInstallId = "";
@@ -114,7 +115,7 @@ async function request(active, path, { method = "GET", body, binary = false, tok
     },
     body: body === undefined ? undefined : rawBody ? body : JSON.stringify(body),
     signal: active.signal,
-    keepalive: path === "session" && method === "DELETE",
+    keepalive: path === sessionEndpoint && method === "DELETE",
   });
   active.signal.throwIfAborted();
   if (!response.ok) {
@@ -377,7 +378,7 @@ async function restoreSession(token = "") {
   try {
     if (token) {
       status("正在验证管理员 Token…");
-      await request(active, "session", { method: "POST", token });
+      await request(active, sessionEndpoint, { method: "POST", token });
       token = "";
     }
     const result = await request(active, setupPath);
@@ -424,7 +425,7 @@ async function lock() {
   resetSession();
   $("loginButton").disabled = true;
   try {
-    await request({ signal: new AbortController().signal }, "session", { method: "DELETE" });
+    await request({ signal: new AbortController().signal }, sessionEndpoint, { method: "DELETE" });
     $("loginButton").disabled = false;
     $("adminCredential").focus();
   } catch {

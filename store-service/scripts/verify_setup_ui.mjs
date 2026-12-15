@@ -39,6 +39,7 @@ const integrationFixtures = [];
 const fixtureAdminToken = "fixture-admin-token";
 const fixtureIntegrationToken = "fixture-integration-token";
 const setupApi = "/store-api/connector-setup/api/";
+const sessionPath = setupApi + "admin-session";
 const screenshotInstallerPath = /^\/store-api\/connector-setup\/api\/connectors\/([^/]+)\/screenshot-installer$/;
 const sessionCookie = "__Secure-tf-setup";
 const created = new Set();
@@ -133,11 +134,16 @@ if (!production) {
       if (url.pathname.startsWith(setupApi)) {
         if (!req.socket.encrypted) { res.writeHead(403).end("{}"); return; }
         if (req.headers["x-testflying-setup"] !== "1") { res.writeHead(403).end("{}"); return; }
-        if (url.pathname === setupApi + "session") {
+        if (url.pathname === sessionPath) {
           if (req.method === "POST") {
             if (req.headers.authorization !== `Bearer ${fixtureAdminToken}`) { res.writeHead(401).end("{}"); return; }
             fixtureSession = randomUUID();
             res.setHeader("Set-Cookie", `${sessionCookie}=${fixtureSession}; Secure; HttpOnly; SameSite=Strict`);
+          } else if (req.method === "PATCH") {
+            if (!fixtureSession || req.headers.cookie?.split(/;\s*/).find(value => value.startsWith(sessionCookie + "=")) !== `${sessionCookie}=${fixtureSession}`) {
+              res.writeHead(401).end("{}"); return;
+            }
+            res.setHeader("Set-Cookie", `${sessionCookie}=${fixtureSession}; Secure; HttpOnly; SameSite=Strict; Max-Age=604800`);
           } else if (req.method === "DELETE") {
             fixtureSession = undefined;
             res.setHeader("Set-Cookie", `${sessionCookie}=; Secure; HttpOnly; SameSite=Strict; Max-Age=0`);
@@ -450,7 +456,7 @@ try {
     const body = request.postData() || "";
     const headers = request.headers();
     const adminRequest = url.origin === origin && url.protocol === "https:" && url.pathname.startsWith(setupApi);
-    const loginRequest = adminRequest && url.pathname === setupApi + "session" && request.method() === "POST";
+    const loginRequest = adminRequest && url.pathname === sessionPath && request.method() === "POST";
     if (production && url.pathname === setupApi + "screenshot-settings" && request.method() !== "GET") {
       violations.push("blocked production screenshot settings write");
       return route.abort();
@@ -832,7 +838,7 @@ try {
     const aborted = page.waitForEvent("requestfailed", (request) => new URL(request.url()).pathname === setupApi + "store-node-upgrades");
     await page.locator("#storeUpgradeRefresh:enabled").click(); await started;
     await page.locator("#storeUpgradeClose").click();
-    await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),page.locator("#adminLock").click()]);
+    await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === sessionPath),page.locator("#adminLock").click()]);
     await aborted; releaseUpgrade(); heldUpgrade = undefined;
     assert.equal(await page.locator("#storeUpgradeDialog").isVisible(), false);
     assert.equal(await page.locator("#storeUpgradeWorkspace").isVisible(), false);
@@ -849,7 +855,7 @@ try {
     await activePoll.finished();
     await page.locator("#storeUpgradeRefresh:enabled").waitFor();
     await page.locator("#storeUpgradeClose").click();
-    await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),page.locator("#adminLock").click()]);
+    await Promise.all([page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === sessionPath),page.locator("#adminLock").click()]);
     const readsAfterActiveLock = upgradeReads;
     await page.waitForTimeout(3000); // Cross the next 2.5-second automatic-poll deadline.
     assert.equal(upgradeReads, readsAfterActiveLock, "an active batch must stop polling when management is locked");
@@ -1441,7 +1447,7 @@ try {
     await page.locator("#screenshotSettingsRefresh").click();
     await refreshStarted;
     await Promise.all([
-      page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),
+      page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === sessionPath),
       page.locator("#adminLock").click(),
     ]);
     await settingsAborted;
@@ -1471,7 +1477,21 @@ try {
   const cookie = (await context.cookies()).find((entry) => entry.name === sessionCookie);
   assert.equal(!!cookie && cookie.httpOnly && cookie.secure && cookie.sameSite === "Strict" &&
     cookie.path === setupApi.slice(0, -1), true, "login issued a scoped HttpOnly cookie");
-  await page.reload({ waitUntil: "domcontentloaded" });
+  if (!production) {
+    const oldCookiePath = setupApi + "session";
+    await context.addCookies([{ name: sessionCookie, value: randomUUID(), domain: new URL(page.url()).hostname,
+      path: oldCookiePath, secure: true, httpOnly: true, sameSite: "Strict" }]);
+    const renewal = page.waitForResponse(response => response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === sessionPath);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert.equal((await renewal).status(), 204);
+    const forRenewal = await context.cookies(new URL(sessionPath, page.url()).href);
+    assert.equal(forRenewal.filter(entry => entry.name === sessionCookie).length, 1);
+    await context.clearCookies({ name: sessionCookie, path: oldCookiePath });
+    checks.push("legacy nested cookie cannot interrupt session renewal after reloading");
+  } else {
+    await page.reload({ waitUntil: "domcontentloaded" });
+  }
   await openPage("nodes");
   await page.locator("#setupForm").waitFor({ state: "visible" });
   assert.equal(await page.locator("#integrationWorkspace").isVisible(), false);
@@ -1509,7 +1529,7 @@ try {
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   checks.push("refresh restores the HTTPS session and clears local files without writing to web storage");
   const [logout] = await Promise.all([
-    page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === setupApi + "session"),
+    page.waitForResponse((response) => response.request().method() === "DELETE" && new URL(response.url()).pathname === sessionPath),
     page.locator("#adminLock").click(),
   ]);
   assert.equal(logout.status(), 204);

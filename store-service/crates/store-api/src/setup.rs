@@ -120,6 +120,16 @@ async fn authorize_setup(
 }
 
 pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>> {
+    let login_and_logout = post(login)
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            super::authorize_admin,
+        ))
+        .delete(logout);
+    let renew = axum::routing::patch(activity).route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        authorize_setup,
+    ));
     let setup_api = Router::new()
         .route("/connector-setup/api/session/activity", post(activity))
         .merge(super::store_upgrades::management_routes(
@@ -190,14 +200,12 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
             state.clone(),
             authorize_setup,
         ))
+        .route("/connector-setup/api/session", login_and_logout.clone())
+        // Login, renewal and logout must share the browser's default cookie
+        // path. An older cookie scoped to /api/session cannot shadow this URL.
         .route(
-            "/connector-setup/api/session",
-            post(login)
-                .route_layer(middleware::from_fn_with_state(
-                    state,
-                    super::authorize_admin,
-                ))
-                .delete(logout),
+            "/connector-setup/api/admin-session",
+            login_and_logout.merge(renew),
         )
         .route_layer(middleware::from_fn(super::integrations::authorize_https))
         .route_layer(middleware::map_response(|response| async {

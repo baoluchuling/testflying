@@ -28,7 +28,7 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
         Registry::open(&database, SIGNING_KEY).unwrap(),
         PathBuf::from("unused-releases"),
     );
-    let session = "/connector-setup/api/session";
+    let session = "/connector-setup/api/admin-session";
     let list = "/connector-setup/api/connectors";
     let admin = "setup-admin-test-0123456789";
     let send = |method: &str, uri: &str, scheme: &str, token: &str, cookie: &str, marked: bool| {
@@ -68,7 +68,7 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
     assert!(set_cookie.ends_with("; Max-Age=604800"));
     assert!(!set_cookie.contains(admin));
     let cookie = set_cookie.split(';').next().unwrap();
-    let renew = "/connector-setup/api/session/activity";
+    let renew = session;
     let db = rusqlite::Connection::open(&database).unwrap();
     // Simulate an existing still-live 8-hour session approaching expiry.
     db.execute(
@@ -105,14 +105,14 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
     );
     for (scheme, marker, expected) in [("http", true, 403), ("https", false, 401)] {
         assert_eq!(
-            send("POST", renew, scheme, "", cookie, marker)
+            send("PATCH", renew, scheme, "", cookie, marker)
                 .await
                 .unwrap()
                 .status(),
             expected
         );
     }
-    let refreshed = send("POST", renew, "https", "", cookie, true)
+    let refreshed = send("PATCH", renew, "https", "", cookie, true)
         .await
         .unwrap();
     assert_eq!(refreshed.status(), 204);
@@ -162,7 +162,7 @@ async fn setup_session_is_scoped_to_https_and_can_be_revoked_or_expire() {
         .unwrap()
         .execute("UPDATE setup_sessions SET expires_at=0", [])
         .unwrap();
-    let expired_renewal = send("POST", renew, "https", "", cookie, true)
+    let expired_renewal = send("PATCH", renew, "https", "", cookie, true)
         .await
         .unwrap();
     assert_eq!(expired_renewal.status(), 401);
@@ -255,8 +255,8 @@ async fn setup_session_survives_reopening_center_and_revocation_survives_restart
     let activity = app
         .clone()
         .oneshot(request(
-            "POST",
-            "/connector-setup/api/session/activity",
+            "PATCH",
+            "/connector-setup/api/admin-session",
             &cookie,
         ))
         .await
@@ -289,8 +289,8 @@ async fn setup_session_survives_reopening_center_and_revocation_survives_restart
         changed
             .clone()
             .oneshot(request(
-                "POST",
-                "/connector-setup/api/session/activity",
+                "PATCH",
+                "/connector-setup/api/admin-session",
                 &cookie
             ))
             .await
@@ -308,10 +308,14 @@ async fn setup_session_survives_reopening_center_and_revocation_survives_restart
     );
     let app = open(admin);
     assert_eq!(
-        app.oneshot(request("DELETE", "/connector-setup/api/session", &cookie))
-            .await
-            .unwrap()
-            .status(),
+        app.oneshot(request(
+            "DELETE",
+            "/connector-setup/api/admin-session",
+            &cookie
+        ))
+        .await
+        .unwrap()
+        .status(),
         204
     );
     let app = open(admin);
