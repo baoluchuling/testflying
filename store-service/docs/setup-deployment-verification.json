@@ -1,11 +1,11 @@
 {
-  "runId": "abf5fcb0d96f40a9b1a70f99d4dd4d40",
+  "runId": "e0033ec8e2b04bd3be1b7f9fffc81d95",
   "stage": "deployed-and-verified",
   "production": true,
-  "finishedAt": "2026-12-15T09:46:28.594184+00:00",
-  "deploymentCommit": "a5b321ea35eeed8c1206078056f69c14bed86614",
-  "binarySourceCommit": "a5b321ea35eeed8c1206078056f69c14bed86614",
-  "apiSha256": "d4e88461b8375708d92fce206bab9a7ee43c46604ccc7ac1e914b601b67a65aa",
+  "finishedAt": "2026-12-15T12:01:23.530925+00:00",
+  "deploymentCommit": "835b72ca02a0a9428feca321969a396e28f245a9",
+  "binarySourceCommit": "835b72ca02a0a9428feca321969a396e28f245a9",
+  "apiSha256": "5e2e045695a93b37688f1460a2770b800343d69c62835db3ac37229408250cd2",
   "connectorBinarySha256": {
     "linux-amd64": "e269610aaf80cbadbe2921da956147c4ea9790ffa09a25a7ac7754deac7eeadc",
     "darwin-arm64": "cfa7dadcd91f8cd4dd0bd77bc4b17f91b27416dbe48699ab29e09d8dab953764",
@@ -13,26 +13,26 @@
   },
   "connectorVersion": "0.2.16",
   "connectorSourceFingerprint": "755a38065b9d06b323579aad90a94a693ad27475c1426aee066185fe73ae761d",
-  "centerVersion": "0.1.18",
+  "centerVersion": "0.1.19",
   "screenshotConnectorVersion": "0.2.12",
   "componentVersions": {
-    "center": "0.1.18",
+    "center": "0.1.19",
     "store": "0.2.16",
     "screenshot": "0.2.12"
   },
   "publishedOutputs": {
     "releases/linux-amd64/store-api": {
-      "builtAt": "2026-12-15T09:33:04.365798+00:00",
-      "bytes": 11851944,
+      "builtAt": "2026-12-15T11:57:18.752723+00:00",
+      "bytes": 11859688,
       "component": "center",
       "format": "ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped",
-      "sha256": "d4e88461b8375708d92fce206bab9a7ee43c46604ccc7ac1e914b601b67a65aa",
-      "sourceCommit": "a5b321ea35eeed8c1206078056f69c14bed86614",
-      "sourceFingerprint": "2799e7781deeef4aa66c050822c3a61b85495019510b60446d99089b1d6efe30",
+      "sha256": "5e2e045695a93b37688f1460a2770b800343d69c62835db3ac37229408250cd2",
+      "sourceCommit": "835b72ca02a0a9428feca321969a396e28f245a9",
+      "sourceFingerprint": "c585fbce312c91d7bc5d0ea3643ba9d1a9abaa3e49af0e31613f75ece4a0b9e6",
       "sourceHashes": {
-        "Cargo.lock": "daf8b19046796c7a5e12d6556c55f3e300ebf336b79960c9333a68953851aa8b",
+        "Cargo.lock": "b96b6c7159db7dd702c19b917e6887eaa46d5c84ecbff85cb56cbb23671ffa50",
         "Cargo.toml": "69c870def484fa1146ce65f447461f61a1a1ace065678199920ea9c92985d298",
-        "crates/store-api/Cargo.toml": "4e74b76481469787f91709d095f19b39e9c75fce89611fdd18973fb16da79294",
+        "crates/store-api/Cargo.toml": "a6ecd593ef86ca981902461fd257a1cd504ab61598a23c026084394556838010",
         "crates/store-api/src/accounts.rs": "98c2c1d26207ca4e7a2417a873909f804d3100e44fb90016f25c805dc617ec55",
         "crates/store-api/src/api_docs.rs": "5068c6faba4d330972a6a8e884f2656a8a794275f3fda7d83f88ce9f548258ef",
         "crates/store-api/src/binary.rs": "fa10d7c5797a3991b066998e687a2c80ffbac7f971b12230e4b2906c69bef112",
@@ -68,8 +68,8 @@
         "crates/store-api/src/setup.rs": "10c3f1a0c0e74c07ddb0d95a03793303a56cc11fbbec3a97e950ec5e04dcf3a5",
         "crates/store-api/src/setup/account-cache.mjs": "893d72fddaecfabb3e7adfe90a69b2c722d9872397c7ed244bedac15582bd94f",
         "crates/store-api/src/setup/accounts.mjs": "a92f9a3552f9fd747540219ddefef8f18335b537a048a1ebf46d38750416c236",
-        "crates/store-api/src/setup/app.mjs": "8bf29c4e97cb4ff8f883896e15606ba6d189d0e29f70cead7ed973b099212a88",
-        "crates/store-api/src/setup/apple-reports.mjs": "5f43550c0cc2b234d9f46314fcf1ab412ace353db26c9d023dcf96a89650a9ab",
+        "crates/store-api/src/setup/app.mjs": "ff6752f3446393aa9df417f505920d783ff09887682d27e03624dafb8f518886",
+        "crates/store-api/src/setup/apple-reports.mjs": "2b176e964bef6ddcce721af11e1e8ebf09ce5678ff603ec4c18144cbc63c391e",
         "crates/store-api/src/setup/fonts/InterVariable.woff2": "693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3",
         "crates/store-api/src/setup/fonts/OFL.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a",
         "crates/store-api/src/setup/forwarding.mjs": "04a01dacf546f66786f9cc440fae66ee77fd031d752ac5d07ce7c4efa9a6cc7b",
@@ -90,20 +90,20 @@
         "crates/store-api/src/setup/icons/settings.svg": "98f10cef0571a9bbaf954c8a5d368107c247215fad68bc62a6b2c7dfc0e29642",
         "crates/store-api/src/setup/icons/stack-2.svg": "e0b93c34c3bd13fbdd0cbef9c113b2cbbe242a848b935f6ffba3efc1c9c83743",
         "crates/store-api/src/setup/icons/x.svg": "f443b1f763bd3dc0f867c0a6d721b6e1f5ef79a6886e67d937ec05c60b170e16",
-        "crates/store-api/src/setup/index.html": "6872ea79ca1fb3b9af3353bf2b6b07844c3eb4b6babb2fe3742e0eb8f85868c5",
+        "crates/store-api/src/setup/index.html": "4809918f389513fb9fc6b8d2f7a2298b96fbc6e984b83de800f643d3a130bf83",
         "crates/store-api/src/setup/integrations.mjs": "1e12510de9980e761afeb0b67e19d27d221d2ca19f416804f7b1fc1e66edd172",
         "crates/store-api/src/setup/logs.mjs": "3749917f88fcf4d1181093aea40abb6ad82e46d66799cd775fa8e55ca76ad42e",
-        "crates/store-api/src/setup/nodes.mjs": "90830fb6ecd36d3bcaa1defbf3145e115bb816a115ccc00bbd16d1859ee25956",
+        "crates/store-api/src/setup/nodes.mjs": "dccb5db0a579de9e3a05666c52f066bf919466d968c520d7e31202fa78c7f97b",
         "crates/store-api/src/setup/packager.mjs": "161d277407532d2c31b661c0b7a9ccb7cbbc3a25b3ae075c71d552aa6388bac3",
         "crates/store-api/src/setup/screenshot-settings.mjs": "2f740c44ced5c13f867bdc7754abfda218fb9dd27cf0493bc3f7f4d6ccc8ddd1",
         "crates/store-api/src/setup/session-activity.mjs": "da62fc836bce58b1e20b300a411cb7ad6d3145679d0e6391013953a959760299",
         "crates/store-api/src/setup/skills.mjs": "dfc23dbc4a492e0ffccc75c204ef7238b144f1ab5dfb183f58d6501669dd64b4",
         "crates/store-api/src/setup/store-upgrades.mjs": "df36e2917f0fdff5567d28bb18751145aa4df5179db1339e284f72ed9f63915d",
-        "crates/store-api/src/setup/style.css": "3215672c693b82aff758ace1e1e575be9a8553da3f8e42bbff14df0a4fae4ea9",
+        "crates/store-api/src/setup/style.css": "9359374e9b31f757acdaf53ea3d5d041ada10b81205f08e89042e2e5a0b7c2bf",
         "crates/store-api/src/setup/vendor/JSZIP-LICENSE.markdown": "566c953c6090b1218ca6217dd7359d45dde46581968586dc607d59a78af6a9c4",
         "crates/store-api/src/setup/vendor/jszip.min.js": "acc7e41455a80765b5fd9c7ee1b8078a6d160bbbca455aeae854de65c947d59e",
         "crates/store-api/src/setup/versions.mjs": "2b5700482a36d91d6e673ac69b3d216d08203bb6606e166da5c9ebd99dfa3dff",
-        "crates/store-api/src/setup/workspace.mjs": "44aa1e43a65789b1eaacbd0288a961c442ac51bfecf6cf5cb037beada6af7fc8",
+        "crates/store-api/src/setup/workspace.mjs": "8af6d311ee611350df087658dbb45cf767a6b259a81b93bb9014bd3afff92ca2",
         "crates/store-api/src/store_jobs.rs": "a98c30b5262a0af16065b4ad396e149448dca8d4b4b51927bf8a2882e28ba42b",
         "crates/store-api/src/store_upgrades.rs": "84af76da41094f0bdca68e5aaeef7968e7ffa3236395546ee51a58d385a92f05",
         "crates/store-api/src/transport.rs": "620bd8919963059c7575a66811e30f3667a3a4aa6d7a660f3700efdd6bca7392",
@@ -145,7 +145,7 @@
         "docs/openapi.yaml": "b5ceb1615207eac0dca807be29a6735e4937c249a7144ba30486566a8391325c",
         "docs/store-api.md": "351dce3c2121bd031b6b59f00bb378e372af3ff10bd24db54b190e3d26ad84f4"
       },
-      "version": "0.1.18"
+      "version": "0.1.19"
     },
     "releases/linux-amd64/store-connector": {
       "builtAt": "2026-12-15T09:36:48.485634+00:00",
@@ -431,8 +431,7 @@
     }
   },
   "changedComponents": [
-    "center",
-    "store"
+    "center"
   ],
   "centerRestarted": true,
   "firebaseDiagnostics": {
@@ -488,13 +487,6 @@
     "exact deployed installation asset start.cmd",
     "exact deployed installation asset install.ps1",
     "exact deployed installation asset install.sh",
-    "existing Connector inventory available for download verification",
-    "linux-amd64 updated installation package available",
-    "linux-amd64 downloaded native installer preparation program verified",
-    "darwin-arm64 updated installation package available",
-    "darwin-arm64 downloaded native installer preparation program verified",
-    "windows-amd64 updated installation package available",
-    "windows-amd64 downloaded native installer preparation program verified",
     "http business-token documentation available",
     "http multi-language iOS and Google sync contract available",
     "http optional version notes are part of metadata sync",
@@ -1090,12 +1082,8 @@
   },
   "githubReleases": [
     {
-      "tag": "store-center-v0.1.18",
-      "sourceCommit": "a5b321ea35eeed8c1206078056f69c14bed86614"
-    },
-    {
-      "tag": "store-connector-v0.2.16",
-      "sourceCommit": "a5b321ea35eeed8c1206078056f69c14bed86614"
+      "tag": "store-center-v0.1.19",
+      "sourceCommit": "835b72ca02a0a9428feca321969a396e28f245a9"
     }
   ],
   "storeConnectorPublication": {
