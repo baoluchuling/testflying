@@ -1,0 +1,861 @@
+use super::*;
+use chrono::NaiveDate;
+use serde::de::DeserializeOwned;
+use tokio::{fs::File, io::AsyncWriteExt};
+
+pub const MAX_FILE: u64 = 128 * 1024 * 1024;
+pub const CHUNK: u32 = store_protocol::crypto::CHUNK_BYTES as u32;
+const STORAGE_SCOPE: &str = "https://www.googleapis.com/auth/devstorage.read_only";
+const STORAGE_ORIGIN: &str = "https://storage.googleapis.com";
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlaySource {
+    pub bucket: String,
+    pub promotion_object: Option<String>,
+    pub custom_listing_object: Option<String>,
+}
+
+impl PlaySource {
+    pub fn validate(&self) -> Result<()> {
+        let suffix = self.bucket.strip_prefix("pubsite_prod_").unwrap_or("");
+        if suffix.is_empty()
+            || self.bucket.len() > 63
+            || !suffix
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        {
+            return Err(invalid(
+                "Use the Cloud Storage bucket name shown in Play Console",
+            ));
+        }
+        for object in [&self.promotion_object, &self.custom_listing_object]
+            .into_iter()
+            .flatten()
+        {
+            if object.len() > 512
+                || !object.starts_with("stats/")
+                || !object.ends_with(".csv")
+                || !object.contains("{packageName}")
+                || !object.contains("{yyyyMM}")
+                || object
+                    .split('/')
+                    .any(|s| s.is_empty() || matches!(s, "." | ".."))
+                || !object
+                    .replace("{packageName}", "")
+                    .replace("{yyyyMM}", "")
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+            {
+                return Err(invalid(
+                    "Report object must be a stats/ CSV path containing {packageName} and {yyyyMM}",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    AppleDiscovery,
+    AppleDiscoveryDetailed,
+    AppleDownloads,
+    AppleDownloadsDetailed,
+    GoogleConversionCountry,
+    GoogleConversionTrafficSource,
+    GoogleCustomListing,
+    GooglePromotion,
+}
+
+impl Kind {
+    pub fn apple_name(self) -> Option<&'static str> {
+        match self {
+            Self::AppleDiscovery => Some("App Store Discovery and Engagement Standard"),
+            Self::AppleDiscoveryDetailed => Some("App Store Discovery and Engagement Detailed"),
+            Self::AppleDownloads => Some("App Store Downloads Standard"),
+            Self::AppleDownloadsDetailed => Some("App Store Downloads Detailed"),
+            _ => None,
+        }
+    }
+
+    pub const APPLE: [Self; 4] = [
+        Self::AppleDiscovery,
+        Self::AppleDiscoveryDetailed,
+        Self::AppleDownloads,
+        Self::AppleDownloadsDetailed,
+    ];
+
+    pub fn google_name(self) -> Option<&'static str> {
+        match self {
+            Self::GoogleConversionCountry => Some("storePerformanceCountry"),
+            Self::GoogleConversionTrafficSource => Some("storePerformanceTrafficSource"),
+            Self::GoogleCustomListing => Some("customStoreListing"),
+            Self::GooglePromotion => Some("promotionalContent"),
+            _ => None,
+        }
+    }
+
+    pub const GOOGLE: [Self; 4] = [
+        Self::GoogleConversionCountry,
+        Self::GoogleConversionTrafficSource,
+        Self::GooglePromotion,
+        Self::GoogleCustomListing,
+    ];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::AppleDiscovery => "apple-discovery",
+            Self::AppleDiscoveryDetailed => "apple-discovery-detailed",
+            Self::AppleDownloads => "apple-downloads",
+            Self::AppleDownloadsDetailed => "apple-downloads-detailed",
+            Self::GoogleConversionCountry => "google-conversion-country",
+            Self::GoogleConversionTrafficSource => "google-conversion-traffic-source",
+            Self::GoogleCustomListing => "google-custom-listing",
+            Self::GooglePromotion => "google-promotion",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Granularity {
+    #[default]
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Granularity {
+    fn apple(self) -> &'static str {
+        match self {
+            Self::Daily => "DAILY",
+            Self::Weekly => "WEEKLY",
+            Self::Monthly => "MONTHLY",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    pub kind: Kind,
+    pub period: String,
+    pub granularity: Option<Granularity>,
+}
+
+impl Query {
+    pub fn validate(&mut self, platform: Platform) -> Result<()> {
+        let ios = platform == Platform::Ios;
+        if self.kind.apple_name().is_some() != ios {
+            return Err(invalid(
+                "Report kind does not support the requested platform",
+            ));
+        }
+        let date = if ios {
+            self.period.clone()
+        } else {
+            format!("{}-01", self.period)
+        };
+        if date.len() != 10
+            || date.as_bytes()[4] != b'-'
+            || date.as_bytes()[7] != b'-'
+            || !date
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+            || NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err()
+        {
+            return Err(invalid(if ios {
+                "Apple period must be YYYY-MM-DD"
+            } else {
+                "Google period must be YYYY-MM"
+            }));
+        }
+        if ios {
+            self.granularity = Some(self.granularity.unwrap_or_default());
+        } else if self.granularity.is_some() {
+            return Err(invalid("Google reports are monthly; omit granularity"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Scope {
+    pub account_id: String,
+    pub platform: Platform,
+    pub identifier: String,
+    pub apple_app_id: Option<String>,
+    pub account_fingerprint: Option<String>,
+    pub play_source: Option<PlaySource>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    pub request_id: String,
+    pub store_report: Command,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub scope: Scope,
+    pub action: Action,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Action {
+    List {
+        query: Query,
+    },
+    Open {
+        file_id: String,
+    },
+    Read {
+        file_id: String,
+        offset: u64,
+        length: u32,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileInfo {
+    pub file_id: String,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub origin: Origin,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "provider", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Origin {
+    Apple { segment: String, checksum: String },
+    Google { name: String, generation: String },
+}
+
+#[derive(Clone, Debug)]
+pub struct Segment {
+    pub origin: Origin,
+    pub size: u64,
+}
+
+fn report_error(status: u16, code: &str, message: &str) -> StoreError {
+    StoreError::new(status, code, message)
+}
+
+fn malformed() -> StoreError {
+    report_error(
+        502,
+        "store_report_invalid_response",
+        "Invalid response from report provider",
+    )
+}
+
+fn integrity() -> StoreError {
+    report_error(
+        502,
+        "store_report_integrity_failed",
+        "Report contents did not match the listed file",
+    )
+}
+
+pub fn unavailable() -> StoreError {
+    report_error(
+        404,
+        "store_report_unavailable",
+        "Report file expired or is unavailable; list reports again",
+    )
+}
+
+pub fn local_error() -> StoreError {
+    report_error(
+        503,
+        "store_report_storage_error",
+        "Unable to stage report on Store Connector",
+    )
+}
+
+fn provider_status(status: reqwest::StatusCode) -> StoreError {
+    match status.as_u16() {
+        401 | 403 => report_error(
+            403,
+            "store_report_access_denied",
+            "Report credentials do not have access to this resource",
+        ),
+        404 => unavailable(),
+        429 => report_error(
+            429,
+            "store_report_rate_limited",
+            "Report provider rate limited the request",
+        ),
+        _ => report_error(
+            502,
+            "store_report_upstream_error",
+            "Report provider request failed",
+        ),
+    }
+}
+
+async fn send(request: reqwest::RequestBuilder) -> Result<Response> {
+    let response = request.send().await.map_err(|_| {
+        report_error(
+            502,
+            "store_report_upstream_error",
+            "Report provider connection failed",
+        )
+    })?;
+    if !response.status().is_success() {
+        return Err(provider_status(response.status()));
+    }
+    Ok(response)
+}
+
+async fn read_json<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let mut response = response;
+    let mut raw = Vec::new();
+    while let Some(bytes) = response.chunk().await.map_err(|_| malformed())? {
+        if raw.len().saturating_add(bytes.len()) > 2 * 1024 * 1024 {
+            return Err(malformed());
+        }
+        raw.extend_from_slice(&bytes);
+    }
+    serde_json::from_slice(&raw).map_err(|_| malformed())
+}
+
+#[derive(Deserialize)]
+struct ApplePage {
+    data: Vec<AppleItem>,
+    links: Option<AppleLinks>,
+}
+
+#[derive(Deserialize)]
+struct AppleLinks {
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AppleItem {
+    id: String,
+    attributes: Option<AppleAttributes>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AppleAttributes {
+    name: Option<String>,
+    processing_date: Option<String>,
+    granularity: Option<String>,
+    url: Option<String>,
+    checksum: Option<String>,
+    size_in_bytes: Option<u64>,
+    stopped_due_to_inactivity: Option<bool>,
+}
+
+fn apple_id(id: &str) -> Result<&str> {
+    if id.is_empty()
+        || id.len() > 160
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        || matches!(id, "." | "..")
+    {
+        return Err(malformed());
+    }
+    Ok(id)
+}
+
+fn apple_next(url: &Url, next: &str) -> Result<Url> {
+    let next = url.join(next).map_err(|_| malformed())?;
+    if next.origin() != url.origin()
+        || next.path() != url.path()
+        || !next.username().is_empty()
+        || next.password().is_some()
+        || next.fragment().is_some()
+    {
+        return Err(malformed());
+    }
+    Ok(next)
+}
+
+fn signed_apple_url(value: &str) -> Result<Url> {
+    let url = Url::parse(value).map_err(|_| malformed())?;
+    let host = url.host_str().ok_or_else(malformed)?;
+    let s3 = host.strip_suffix(".amazonaws.com").unwrap_or("");
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || !s3
+            .split('.')
+            .any(|part| part == "s3" || part.starts_with("s3-"))
+    {
+        return Err(malformed());
+    }
+    Ok(url)
+}
+
+fn segment_values(item: AppleItem) -> Result<(Segment, Option<String>)> {
+    apple_id(&item.id)?;
+    let attrs = item.attributes.ok_or_else(malformed)?;
+    let checksum = attrs
+        .checksum
+        .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(malformed)?
+        .to_ascii_lowercase();
+    let size = attrs
+        .size_in_bytes
+        .filter(|n| *n > 0)
+        .ok_or_else(malformed)?;
+    if size > MAX_FILE {
+        return Err(report_error(
+            413,
+            "store_report_file_too_large",
+            "Report file exceeds 128 MiB",
+        ));
+    }
+    Ok((
+        Segment {
+            origin: Origin::Apple {
+                segment: item.id,
+                checksum,
+            },
+            size,
+        },
+        attrs.url,
+    ))
+}
+
+impl Gateway {
+    async fn apple_report_page(
+        &self,
+        token: &str,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<Vec<AppleItem>> {
+        let mut url = Url::parse(&format!(
+            "{}{path}",
+            self.inner.config.apple_base_url.trim_end_matches('/')
+        ))
+        .map_err(|_| malformed())?;
+        url.query_pairs_mut()
+            .extend_pairs(query.iter().copied())
+            .append_pair("limit", "200");
+        let first = url.clone();
+        let mut seen = std::collections::HashSet::new();
+        let mut items = Vec::new();
+        for _ in 0..8 {
+            if !seen.insert(url.clone()) {
+                return Err(malformed());
+            }
+            self.limit(Platform::Ios).await?;
+            let page: ApplePage =
+                read_json(send(self.inner.client.get(url).bearer_auth(token)).await?).await?;
+            items.extend(page.data);
+            match page.links.and_then(|l| l.next) {
+                Some(next) => url = apple_next(&first, &next)?,
+                None => return Ok(items),
+            }
+        }
+        Err(malformed())
+    }
+
+    pub async fn apple_report_files(
+        &self,
+        token: &str,
+        app_id: &str,
+        query: &Query,
+    ) -> Result<Vec<Segment>> {
+        let name = query.kind.apple_name().ok_or_else(malformed)?;
+        let granularity = query.granularity.unwrap_or_default().apple();
+        let requests = self
+            .apple_report_page(
+                token,
+                &format!("/v1/apps/{}/analyticsReportRequests", apple_id(app_id)?),
+                &[("filter[accessType]", "ONGOING")],
+            )
+            .await?;
+        let request = requests
+            .into_iter()
+            .find(|item| {
+                item.attributes
+                    .as_ref()
+                    .is_some_and(|a| a.stopped_due_to_inactivity != Some(true))
+            })
+            .ok_or_else(|| {
+                report_error(
+                    409,
+                    "apple_report_request_required",
+                    "An active ONGOING analytics report request is required in App Store Connect",
+                )
+            })?;
+        let reports = self
+            .apple_report_page(
+                token,
+                &format!(
+                    "/v1/analyticsReportRequests/{}/reports",
+                    apple_id(&request.id)?
+                ),
+                &[("filter[name]", name)],
+            )
+            .await?;
+        let report = reports
+            .iter()
+            .find(|r| r.attributes.as_ref().and_then(|a| a.name.as_deref()) == Some(name));
+        let Some(report) = report else {
+            return Ok(Vec::new());
+        };
+        let instances = self
+            .apple_report_page(
+                token,
+                &format!("/v1/analyticsReports/{}/instances", apple_id(&report.id)?),
+                &[
+                    ("filter[granularity]", granularity),
+                    ("filter[processingDate]", &query.period),
+                ],
+            )
+            .await?;
+        let mut segments = Vec::new();
+        let mut ids = std::collections::HashSet::new();
+        for instance in instances {
+            if !instance.attributes.as_ref().is_some_and(|a| {
+                a.processing_date.as_deref() == Some(&query.period)
+                    && a.granularity.as_deref() == Some(granularity)
+            }) {
+                continue;
+            }
+            let files = self
+                .apple_report_page(
+                    token,
+                    &format!(
+                        "/v1/analyticsReportInstances/{}/segments",
+                        apple_id(&instance.id)?
+                    ),
+                    &[],
+                )
+                .await?;
+            for file in files {
+                if ids.insert(file.id.clone()) {
+                    segments.push(segment_values(file)?.0);
+                }
+                if segments.len() > 200 {
+                    return Err(malformed());
+                }
+            }
+        }
+        Ok(segments)
+    }
+
+    async fn google_storage_token(&self) -> Result<String> {
+        let account = self
+            .inner
+            .google
+            .as_ref()
+            .ok_or_else(|| credential("Google credentials are not configured"))?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| credential("Invalid system clock"))?
+            .as_secs();
+        let mut cache = self.inner.google_storage_token.lock().await;
+        if let Some((token, expires)) = &*cache {
+            if now + 60 < *expires {
+                return Ok(token.clone());
+            }
+        }
+        let assertion = encode(&Header::new(Algorithm::RS256), &json!({"iss":account.email,
+            "scope":STORAGE_SCOPE,"aud":self.inner.config.google_token_url,"iat":now,"exp":now+3600}),
+            &account.key).map_err(|_| credential("Cannot sign Google assertion"))?;
+        let value: Value = read_json(
+            send(
+                self.inner
+                    .client
+                    .post(&self.inner.config.google_token_url)
+                    .form(&[
+                        ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
+                        ("assertion", assertion.as_str()),
+                    ]),
+            )
+            .await?,
+        )
+        .await?;
+        let token = s(&value, "access_token");
+        if token.is_empty() {
+            return Err(malformed());
+        }
+        let expires = now + value["expires_in"].as_u64().unwrap_or(3600).min(3600);
+        *cache = Some((token.to_owned(), expires));
+        Ok(token.to_owned())
+    }
+
+    pub async fn google_report_files(
+        &self,
+        source: &PlaySource,
+        identifier: &str,
+        query: &Query,
+    ) -> Result<Vec<Segment>> {
+        source.validate()?;
+        let month = query.period.replace('-', "");
+        let name = match query.kind {
+            Kind::GoogleConversionCountry => format!(
+                "stats/store_performance/store_performance_{identifier}_{month}_country.csv"
+            ),
+            Kind::GoogleConversionTrafficSource => format!(
+                "stats/store_performance/store_performance_{identifier}_{month}_traffic_source.csv"
+            ),
+            Kind::GoogleCustomListing => configured_object(
+                source.custom_listing_object.as_deref(),
+                "custom listing",
+                identifier,
+                &month,
+            )?,
+            Kind::GooglePromotion => configured_object(
+                source.promotion_object.as_deref(),
+                "promotional content",
+                identifier,
+                &month,
+            )?,
+            _ => return Err(malformed()),
+        };
+        let token = self.google_storage_token().await?;
+        let mut url = google_object_url(&source.bucket, &name)?;
+        url.query_pairs_mut()
+            .append_pair("fields", "name,size,generation");
+        self.limit(Platform::Android).await?;
+        let response = match send(self.inner.client.get(url).bearer_auth(&token)).await {
+            Ok(response) => response,
+            Err(error) if error.status == 404 => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let item: GoogleObject = read_json(response).await?;
+        if item.name != name
+            || item.generation.is_empty()
+            || item.generation.len() > 20
+            || !item.generation.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(malformed());
+        }
+        let size = item
+            .size
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(malformed)?;
+        if size > MAX_FILE {
+            return Err(report_error(
+                413,
+                "store_report_file_too_large",
+                "Report file exceeds 128 MiB",
+            ));
+        }
+        Ok(vec![Segment {
+            origin: Origin::Google {
+                name: item.name,
+                generation: item.generation,
+            },
+            size,
+        }])
+    }
+
+    pub async fn stage_report(
+        &self,
+        scope: &Scope,
+        segment: &Segment,
+        apple_token: Option<&str>,
+        file: &mut File,
+    ) -> Result<()> {
+        let (response, expected_md5) = match &segment.origin {
+            Origin::Apple {
+                segment: id,
+                checksum,
+            } => {
+                self.limit(Platform::Ios).await?;
+                let endpoint = format!(
+                    "{}/v1/analyticsReportSegments/{}",
+                    self.inner.config.apple_base_url.trim_end_matches('/'),
+                    apple_id(id)?
+                );
+                let body: AppleSingle = read_json(
+                    send(
+                        self.inner
+                            .client
+                            .get(endpoint)
+                            .bearer_auth(apple_token.ok_or_else(malformed)?),
+                    )
+                    .await?,
+                )
+                .await?;
+                if &body.data.id != id {
+                    return Err(integrity());
+                }
+                let (latest, url) = segment_values(body.data)?;
+                if latest.size != segment.size
+                    || !matches!(&latest.origin, Origin::Apple { checksum: sum, .. } if sum == checksum)
+                {
+                    return Err(integrity());
+                }
+                let url = signed_apple_url(url.as_deref().ok_or_else(malformed)?)?;
+                let client = Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(10))
+                    .timeout(Duration::from_secs(90))
+                    .build()
+                    .map_err(|_| malformed())?;
+                (send(client.get(url)).await?, Some(checksum.as_str()))
+            }
+            Origin::Google { name, generation } => {
+                let source = scope.play_source.as_ref().ok_or_else(malformed)?;
+                let mut url = google_object_url(&source.bucket, name)?;
+                url.query_pairs_mut()
+                    .append_pair("alt", "media")
+                    .append_pair("generation", generation);
+                self.limit(Platform::Android).await?;
+                let token = self.google_storage_token().await?;
+                (
+                    send(
+                        self.inner
+                            .client
+                            .get(url)
+                            .bearer_auth(token)
+                            .header("accept-encoding", "gzip"),
+                    )
+                    .await?,
+                    None,
+                )
+            }
+        };
+        write_report(response, segment.size, expected_md5, file).await
+    }
+}
+
+#[derive(Deserialize)]
+struct AppleSingle {
+    data: AppleItem,
+}
+
+#[derive(Deserialize)]
+struct GoogleObject {
+    name: String,
+    size: String,
+    generation: String,
+}
+
+fn configured_object(
+    template: Option<&str>,
+    label: &str,
+    identifier: &str,
+    month: &str,
+) -> Result<String> {
+    let template = template.ok_or_else(|| {
+        StoreError::new(
+            409,
+            "google_report_object_unconfigured",
+            format!("Configure the Play Cloud Storage object path for {label} reports"),
+        )
+    })?;
+    Ok(template
+        .replace("{packageName}", identifier)
+        .replace("{yyyyMM}", month))
+}
+
+fn google_object_url(bucket: &str, name: &str) -> Result<Url> {
+    let mut url = Url::parse(&format!("{STORAGE_ORIGIN}/storage/v1/b/{bucket}/o"))
+        .map_err(|_| malformed())?;
+    url.path_segments_mut().map_err(|_| malformed())?.push(name);
+    Ok(url)
+}
+
+async fn write_report(
+    mut response: Response,
+    size: u64,
+    expected_md5: Option<&str>,
+    file: &mut File,
+) -> Result<()> {
+    if size == 0 || size > MAX_FILE || response.content_length().is_some_and(|n| n != size) {
+        return Err(integrity());
+    }
+    let mut used = 0u64;
+    let mut md5 = md5::Context::new();
+    while let Some(bytes) = response.chunk().await.map_err(|_| integrity())? {
+        used += bytes.len() as u64;
+        if used > size {
+            return Err(integrity());
+        }
+        if expected_md5.is_some() {
+            md5.consume(&bytes);
+        }
+        file.write_all(&bytes).await.map_err(|_| local_error())?;
+    }
+    if used != size
+        || expected_md5.is_some_and(|expected| format!("{:x}", md5.compute()) != expected)
+    {
+        return Err(integrity());
+    }
+    file.flush().await.map_err(|_| local_error())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_period_and_platform_without_accepting_ambiguous_dates() {
+        let mut query = Query {
+            kind: Kind::AppleDownloads,
+            period: "2026-02-29".into(),
+            granularity: None,
+        };
+        assert!(query.validate(Platform::Ios).is_err());
+        query.period = "2024-02-29".into();
+        assert!(query.validate(Platform::Ios).is_ok());
+        assert_eq!(query.granularity, Some(Granularity::Daily));
+        query.kind = Kind::GooglePromotion;
+        query.period = "2024-02".into();
+        assert!(query.validate(Platform::Android).is_err());
+        query.granularity = None;
+        assert!(query.validate(Platform::Android).is_ok());
+    }
+
+    #[test]
+    fn provider_urls_and_object_names_are_scoped() {
+        let first =
+            Url::parse("https://api.appstoreconnect.apple.com/v1/apps/123/analyticsReportRequests")
+                .unwrap();
+        assert!(apple_next(&first, "?cursor=abc").is_ok());
+        assert!(apple_next(
+            &first,
+            "https://elsewhere.test/v1/apps/123/analyticsReportRequests"
+        )
+        .is_err());
+        assert!(apple_next(&first, "/v1/apps/456/analyticsReportRequests?cursor=abc").is_err());
+        assert!(
+            signed_apple_url("https://bucket.s3.us-east-1.amazonaws.com/object?signature=x")
+                .is_ok()
+        );
+        assert!(signed_apple_url("https://s3.amazonaws.com.other.test/object").is_err());
+        let name = configured_object(
+            Some("stats/promo_{packageName}_{yyyyMM}.csv"),
+            "promotion",
+            "com.example.app",
+            "202611",
+        )
+        .unwrap();
+        let url = google_object_url("pubsite_prod_123", &name).unwrap();
+        assert!(url
+            .path()
+            .ends_with("/o/stats%2Fpromo_com.example.app_202611.csv"));
+        assert!(configured_object(None, "promotion", "com.example.app", "202611").is_err());
+    }
+}

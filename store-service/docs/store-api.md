@@ -1,6 +1,6 @@
 # 中心统一接口文档
 
-外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **25 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-02`。
+外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **27 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、2 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
 
 ## 在线获取文档和功能目录
 
@@ -13,7 +13,7 @@ Authorization: Bearer INTEGRATION_TOKEN
 
 | format 参数 | 响应类型 | 内容 |
 |---|---|---|
-| 省略或 json | application/json | schemaVersion、contractVersion、25 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
+| 省略或 json | application/json | schemaVersion、contractVersion、27 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、storeReports、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
 | markdown | text/markdown | 本文完整内容 |
 | openapi | application/yaml | 可导入工具的完整 OpenAPI 定义 |
 
@@ -1096,7 +1096,7 @@ Get-Content -LiteralPath $logFile.FullName -Tail 50 -Wait
 
 新节点声明 `X-Screenshot-Protocol: 3` 和 `X-Screenshot-Skill-Protocol: 1`。发布 Skill 后，缺少新能力的旧节点领取待执行任务返回 `409 screenshot_skill_upgrade_required`，不会消费任务或绕过技能执行。节点用自己的凭据 HTTPS GET `/v1/connectors/{id}/screenshot-skill/{version}` 获取标准化完整包，中心不提供外部下载地址。包最大 8 MiB，校验 SHA 后原子更新本机缓存，并为本次任务准备独立的 `.agents/skills/{name}`；不覆盖全机 Codex Skills 或修改 `CODEX_HOME`。相同版本复用已校验缓存；有新版但下载或校验失败时任务明确失败。
 
-Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 25 个公开核心接口。
+Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 27 个公开核心接口。
 
 正常业务链路无需外部轮询：中心生成并持久保存 jobId，将它返回给调用方并转给节点；节点完成截图与 OSS 上传后向中心确认，再由中心带同一个 jobId 和目标图片结果通知外部。查询接口仅作排障或核对备用，不参与任务执行和完成判定。当前外部回调 POST 协议尚未补齐，本版先完成任务字段、节点转发和 OSS 结果关联，暂不发送外部通知。
 
@@ -1357,3 +1357,106 @@ Duo 的 `items` 示例（其他外层字段不变）：
 需要对账时，中心使用同一独立 Bearer Token 调用 `GET https://studio.example.com/api/hooks/captures/{jobId}`，检查 callback_revision、callback_status 和逐项 callback_results。通知地址支持显式配置 HTTP 或 HTTPS，图片仍须为公开 HTTPS PNG。**POST 是结果回传，GET 是对账**；中心任务原 GET 查询路径不变。补截图由 Studio 操作人另建任务；通知重试不会重新执行采集。只处理新版任务的通知意图，历史任务不补发。
 
 启用真实回传前，在中心后台填入 Studio 的真实 HTTP 或 HTTPS 接口地址和独立 Token，并在 Studio 的 CAPTURE_IMAGE_HOSTS 允许精确图片域名 auto-creative.oss-us-east-1.aliyuncs.com。不要将 OSS 或通知密钥打包进节点。已经运行任务协议 3 的截图节点无需为中心回传功能重新安装；商店节点也无需升级。
+
+## 商店报表
+
+| 方法 | 路径 | 结果 |
+| --- | --- | --- |
+| GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports | 查询指定应用和期间的报表分片或对象 |
+| GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId} | 下载列表链接对应的原始文件 |
+
+两个请求都使用现有商店接口的 Bearer Token。中心按平台和包名定位账号及商店节点，应用和平台的转发开关也适用。外部只需跟随查询结果里的 URL，携带同一 Token。URL 指向 Testflying 中心，文件临时缓存在商店节点，中心流式转发。每个文件最大 128 MiB。链接失效时重新查询。
+
+### Apple
+
+传入 Apple 官方名称、报表生成日期（YYYY-MM-DD）及可选粒度。粒度支持 DAILY、WEEKLY、MONTHLY，默认 DAILY。
+
+| 参数 | 取值 |
+| --- | --- |
+| filter[name] | App Store Discovery and Engagement Standard / App Store Discovery and Engagement Detailed / App Store Downloads Standard / App Store Downloads Detailed |
+| filter[processingDate] | 如 2026-12-01 |
+| filter[granularity] | 如 DAILY |
+
+按单个自定义产品页分析时选择 Detailed。报表生成日期取 Apple 的 processingDate，数据所属日期以文件内的 Date 列为准。节点沿用本机的 Apple 报表 Key，或未设置独立报表 Key 时的 Apple 团队 Key，并读取已有的 ONGOING 报表请求。Apple 的报表实例自生成起可下载 35 天。对应期间可能有多个分片，需下载全部分片。[Apple 报表实例](https://developer.apple.com/documentation/analytics-reports)
+
+~~~json
+{
+  "data": [
+    {
+      "type": "analyticsReportSegments",
+      "id": "apple-segment-id",
+      "attributes": {
+        "checksum": "0123456789abcdef0123456789abcdef",
+        "sizeInBytes": 2048,
+        "url": "https://store.example.com/store-api/v1/store-management/apps/ios/com.example.demo/reports/6ea8d264-3f0b-4b41-885c-a976c2e20b70"
+      }
+    }
+  ]
+}
+~~~
+
+无可用分片时返回 data 空数组。下载为 application/gzip 的原始 .txt.gz 文件。[Apple 分片文档](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-analyticsreportinstances-_id_-segments)
+
+### Google Play
+
+必须传 month（YYYY-MM）和 reportType。
+
+| reportType | Google 官方文件来源 |
+| --- | --- |
+| storePerformanceCountry | 旧版商店获客转化 CSV，按国家或地区 |
+| storePerformanceTrafficSource | 旧版商店获客转化 CSV，按流量来源 |
+| promotionalContent | 推广活动月报 CSV，需配置实际对象路径 |
+| customStoreListing | 已确认存在于 Play Bucket 的自定义商店页 CSV，需配置实际对象路径 |
+
+旧版 CSV 的获客转化率与 Play Console 新版点击率使用不同口径。Google 公布了旧版获客 CSV 的国家、流量来源对象命名。只有在 Play Bucket 确认存在对应导出时，才配置自定义商店页对象路径。下载保留原始 CSV 全部字节，元信息保持 Cloud Storage 的类型。
+
+~~~json
+{
+  "kind": "storage#objects",
+  "items": [
+    {
+      "kind": "storage#object",
+      "name": "stats/store_performance/store_performance_com.example.demo_202611_country.csv",
+      "generation": "1750000000000000",
+      "size": "2048",
+      "mediaLink": "https://store.example.com/store-api/v1/store-management/apps/android/com.example.demo/reports/6ea8d264-3f0b-4b41-885c-a976c2e20b70"
+    }
+  ]
+}
+~~~
+
+对象尚未生成时返回 items 空数组。下载为 text/csv。节点按需读取，Google 上游元信息查询成功后缓存一小时，空结果缓存五分钟。实际下载复用节点仍保留的同代文件。
+
+- [Google 月度导出](https://support.google.com/googleplay/android-developer/answer/6135870)
+- [Google 推广活动导出](https://support.google.com/googleplay/android-developer/answer/12932124)
+- [Google Cloud Storage 对象](https://docs.cloud.google.com/storage/docs/json_api/v1/objects)
+
+### Android 账号报表设置
+
+在「账号与应用」选择有 Android 目录的账号，打开「Google Play 报表」。Bucket 名称从 Play Console 报表下载位置复制，例如 pubsite_prod_rev_123456。它独立于服务账号 JSON，由中心按 Android 账号保存。节点用原有服务账号的 Cloud Storage 只读权限读取。保存配置后请求即使用新值。
+
+管理员也可以 GET / PUT /v1/accounts/{accountId}/report-source，后台会话对应 /connector-setup/api/accounts/{accountId}/report-source。GET 返回 source。PUT 完整替换 source。source 为 null 时清除配置。可选路径是 Bucket 内的 stats/ CSV 对象名，包含 {packageName} 和 {yyyyMM}，应从实际导出对象确认。
+
+~~~json
+{
+  "source": {
+    "bucket": "pubsite_prod_rev_123456",
+    "promotionObject": null,
+    "customListingObject": null
+  }
+}
+~~~
+
+| HTTP | error.code | 处理 |
+| --- | --- | --- |
+| 403 | store_report_access_denied | 核对节点凭据和报表读取权限 |
+| 409 | store_report_upgrade_required | 升级对应商店节点 |
+| 409 | apple_report_request_required | 由 Apple Admin 初始化该应用的 ONGOING 报表 |
+| 409 | apple_report_app_id_unavailable | 刷新当前账号的应用列表 |
+| 409 | google_report_bucket_unconfigured | 在 Android 账号设置中填写 Bucket |
+| 409 | google_report_object_unconfigured | 配置该报表的实际 CSV 对象路径 |
+| 409 | store_report_busy | 节点正在准备报表，稍后重试 |
+| 404 | store_report_unavailable | 链接已失效或文件已变化，重新查询列表 |
+| 413 | store_report_file_too_large | 单个原始文件超过 128 MiB |
+| 429 | store_report_rate_limited | 稍后重试 |
+| 503 | connector_disconnected | 等待所属商店节点连接后重试 |

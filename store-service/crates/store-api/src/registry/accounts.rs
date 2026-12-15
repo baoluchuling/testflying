@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::{json, Value};
 use store_protocol::catalog::{CatalogReport, CatalogStatus};
+use store_provider::reports::{PlaySource, Scope as ReportScope};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,6 +72,9 @@ pub(super) fn create_schema(db: &mut Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS store_account_screenshot_bindings (
       store_connector_id TEXT PRIMARY KEY REFERENCES connectors(id),
       screenshot_connector_id TEXT REFERENCES connectors(id));
+      CREATE TABLE IF NOT EXISTS play_report_sources (
+      account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+      settings TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS account_migrations (name TEXT PRIMARY KEY);").map_err(database_error)?;
     let migrated: bool = tx
         .query_row(
@@ -229,6 +233,27 @@ fn android_directory(value: &Account) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn play_source(db: &Connection, id: &str) -> Result<Option<PlaySource>> {
+    let json: Option<String> = db
+        .query_row(
+            "SELECT settings FROM play_report_sources WHERE account_id=?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(database_error)?;
+    json.map(|value| {
+        serde_json::from_str(&value).map_err(|_| {
+            StoreError::new(
+                500,
+                "invalid_report_source",
+                "Invalid stored Play report settings",
+            )
+        })
+    })
+    .transpose()
 }
 
 fn node(db: &Connection, id: &str, screenshot: bool) -> Result<()> {
@@ -849,6 +874,85 @@ impl Registry {
 
     pub fn resolve_account(&self, platform: Platform, identifier: &str) -> Result<Account> {
         resolve_account(&self.db.lock().unwrap(), platform, identifier)
+    }
+
+    pub(crate) fn report_route(
+        &self,
+        platform: Platform,
+        identifier: &str,
+    ) -> Result<(String, ReportScope)> {
+        let db = self.db.lock().unwrap();
+        let owner = resolve_account(&db, platform, identifier)?;
+        let (fingerprint, app_id): (Option<String>, Option<String>) = db
+            .query_row(
+                "SELECT a.fingerprint, p.store_app_id FROM accounts a JOIN account_apps p
+             ON p.account_id=a.id WHERE a.id=?1 AND p.bundle_identifier=?2",
+                params![owner.id, identifier],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(database_error)?;
+        if platform == Platform::Ios
+            && !app_id.as_deref().is_some_and(|id| {
+                !id.is_empty() && id.len() <= 32 && id.bytes().all(|byte| byte.is_ascii_digit())
+            })
+        {
+            return Err(StoreError::new(
+                409,
+                "apple_report_app_id_unavailable",
+                "Refresh the Apple account app catalog to obtain the App Store app ID",
+            ));
+        }
+        let source = if platform == Platform::Android {
+            play_source(&db, &owner.id)?
+        } else {
+            None
+        };
+        Ok((
+            owner.store_connector_id,
+            ReportScope {
+                account_id: owner.id,
+                platform,
+                identifier: identifier.to_owned(),
+                apple_app_id: app_id,
+                account_fingerprint: fingerprint,
+                play_source: source,
+            },
+        ))
+    }
+
+    pub(crate) fn play_report_source(&self, id: &str) -> Result<Option<PlaySource>> {
+        let db = self.db.lock().unwrap();
+        android_directory(&account(&db, id)?)?;
+        play_source(&db, id)
+    }
+
+    pub(crate) fn set_play_report_source(
+        &self,
+        id: &str,
+        source: Option<&PlaySource>,
+    ) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        android_directory(&account(&db, id)?)?;
+        if let Some(source) = source {
+            source.validate()?;
+            let settings = serde_json::to_string(source).map_err(|_| {
+                StoreError::new(
+                    500,
+                    "invalid_report_source",
+                    "Unable to encode Play report settings",
+                )
+            })?;
+            db.execute(
+                "INSERT INTO play_report_sources(account_id,settings) VALUES(?1,?2)
+                 ON CONFLICT(account_id) DO UPDATE SET settings=excluded.settings",
+                params![id, settings],
+            )
+            .map_err(database_error)?;
+        } else {
+            db.execute("DELETE FROM play_report_sources WHERE account_id=?1", [id])
+                .map_err(database_error)?;
+        }
+        Ok(())
     }
 
     pub fn bind_account(&self, platform: Platform, identifier: &str, id: &str) -> Result<Account> {

@@ -13,6 +13,7 @@ mod multilocale;
 pub use multilocale::is_multilocale_sync;
 mod image_query;
 mod images;
+pub mod reports;
 mod reviews;
 mod upstream_error;
 mod validation;
@@ -134,6 +135,7 @@ struct Inner {
     google_token: Mutex<Option<(String, u64)>>,
     google_reporting_token: Mutex<Option<(String, u64)>>,
     google_firebase_token: Mutex<Option<(String, u64)>>,
+    google_storage_token: Mutex<Option<(String, u64)>>,
     limits: Mutex<Limits>,
 }
 struct GoogleAccount {
@@ -255,6 +257,7 @@ impl Gateway {
                 google_token: Mutex::new(None),
                 google_reporting_token: Mutex::new(None),
                 google_firebase_token: Mutex::new(None),
+                google_storage_token: Mutex::new(None),
                 limits: Mutex::new(Limits {
                     events: HashMap::new(),
                     apple_max: 2880,

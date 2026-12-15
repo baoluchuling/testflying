@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Unified Center API - Stores, Accounts, Nodes and Screenshots
-  version: '2026-12-02'
+  version: '2026-12-15'
   description: >-
     Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
     Screenshot images upload directly from nodes to OSS; center stores no image bytes. Screenshot routes require HTTPS.
-    Public core endpoints total 25 (store 11, binary 2, node 2, screenshot 6, account 4), plus four upload helpers.
+    Public core endpoints total 27 (store 11, binary 2, node 2, screenshot 6, account 4, reports 2), plus four upload helpers.
     Ownership is determined before availability; disabled candidates remain ambiguous. Merchant disable stops store execution only;
     account disable stops both store and screenshot execution. Account queries use cached directories, never provider calls.
     Directory discovery requires upgraded store nodes (program-only upgrade preserves node credentials/configuration).
@@ -74,6 +74,56 @@ components:
       description: Required with setupSession authentication; administrator Bearer fallback remains supported without this header.
       schema: {type: string, const: '1'}
   schemas:
+    StoreReportList:
+      oneOf:
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                required: [type, id, attributes]
+                properties:
+                  type: {type: string, const: analyticsReportSegments}
+                  id: {type: string, description: Apple segment ID. Use attributes.url to download.}
+                  attributes:
+                    type: object
+                    required: [checksum, sizeInBytes, url]
+                    properties:
+                      checksum: {type: string}
+                      sizeInBytes: {type: integer, minimum: 1, maximum: 134217728}
+                      url: {type: string, format: uri, description: Center download URL.}
+        - type: object
+          required: [kind, items]
+          properties:
+            kind: {type: string, const: 'storage#objects'}
+            items:
+              type: array
+              items:
+                type: object
+                required: [kind, name, generation, size, mediaLink]
+                properties:
+                  kind: {type: string, const: 'storage#object'}
+                  name: {type: string, description: Original Cloud Storage object name.}
+                  generation: {type: string, pattern: '^[0-9]+$'}
+                  size: {type: string, pattern: '^[0-9]+$'}
+                  mediaLink: {type: string, format: uri, description: Center download URL.}
+    PlayReportSource:
+      type: object
+      additionalProperties: false
+      required: [source]
+      properties:
+        source:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [bucket]
+              properties:
+                bucket: {type: string, maxLength: 63, pattern: '^pubsite_prod_[a-z0-9_]+$'}
+                promotionObject: {type: [string, 'null'], maxLength: 512, description: 'Verified monthly GCS path under stats/ with {packageName} and {yyyyMM} placeholders.'}
+                customListingObject: {type: [string, 'null'], maxLength: 512, description: 'Verified monthly GCS path under stats/ with {packageName} and {yyyyMM} placeholders.'}
     StoreUpgradeNode:
       type: object
       required: [connectorId, name, kind, online, enabled, version, target, supported, reason]
@@ -628,6 +678,109 @@ components:
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
 security: [{integrationToken: []}, {clientToken: []}]
 paths:
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/reports:
+    get:
+      operationId: listStoreReports
+      summary: List original report files for the routed app
+      description: >-
+        For iOS, filter[name] and filter[processingDate] are required and filter[granularity] is optional.
+        For Android, reportType and month are required. Files are fetched on demand.
+        Promotional content and custom listings require verified Play Storage object paths.
+      security: [{integrationToken: []}, {clientToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/platform'}
+        - {$ref: '#/components/parameters/bundleIdentifier'}
+        - name: 'filter[name]'
+          in: query
+          description: Required for iOS. Use Detailed for per-custom-product-page data.
+          schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Store Downloads Detailed]}
+        - name: 'filter[processingDate]'
+          in: query
+          description: Required for iOS. Apple report generation date.
+          schema: {type: string, format: date}
+        - name: 'filter[granularity]'
+          in: query
+          schema: {type: string, enum: [DAILY, WEEKLY, MONTHLY], default: DAILY}
+        - name: reportType
+          in: query
+          description: Required for Android.
+          schema: {type: string, enum: [storePerformanceCountry, storePerformanceTrafficSource, promotionalContent, customStoreListing]}
+        - name: month
+          in: query
+          description: Required for Android, in YYYY-MM format.
+          schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
+      responses:
+        '200':
+          description: Apple segments or Google objects, with center download URLs.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/StoreReportList'}}
+        '403': {description: Report permissions are insufficient.}
+        '409': {description: The report capability or configuration is unavailable, or the node is busy.}
+        '422': {description: Parameters do not match the requested platform or period.}
+        '503': {description: Store Connector disconnected or forwarding disabled.}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId}:
+    get:
+      operationId: downloadStoreReport
+      summary: Stream the original report file via the center
+      security: [{integrationToken: []}, {clientToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/platform'}
+        - {$ref: '#/components/parameters/bundleIdentifier'}
+        - {name: fileId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Vendor report bytes.
+          content:
+            application/gzip: {schema: {type: string, format: binary}}
+            text/csv: {schema: {type: string, format: binary}}
+        '404': {description: The original file or download reference is unavailable; list reports again.}
+        '413': {description: The file is larger than 128 MiB.}
+  /v1/accounts/{accountId}/report-source:
+    get:
+      operationId: readPlayReportSource
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/accountId'}]
+      responses:
+        '200':
+          description: Report source for the Android account.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
+    put:
+      operationId: setPlayReportSource
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/accountId'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
+      responses:
+        '200':
+          description: Saved report source. Null clears the configuration.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
+  /connector-setup/api/accounts/{accountId}/report-source:
+    get:
+      operationId: readPlayReportSourceFromSetup
+      security: [{setupSession: []}, {adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/accountId'}, {$ref: '#/components/parameters/setupHeader'}]
+      responses:
+        '200':
+          description: Report source for the Android account.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
+    put:
+      operationId: setPlayReportSourceFromSetup
+      security: [{setupSession: []}, {adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/accountId'}, {$ref: '#/components/parameters/setupHeader'}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
+      responses:
+        '200':
+          description: Saved report source. Null clears the configuration.
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PlayReportSource'}}
   /v1/store-management/apps/{platform}/{bundleIdentifier}/binary-uploads:
     parameters:
       - {name: platform, in: path, required: true, schema: {type: string, enum: [android]}}

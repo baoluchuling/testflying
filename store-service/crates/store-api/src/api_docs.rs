@@ -133,6 +133,21 @@ fn catalog() -> Value {
     endpoints.push(json!({"id":"read-store-image-sync-job","group":"store","method":"GET","path":format!("{APP}/sync-jobs/{{jobId}}"),"summary":"查询本人图片异步任务的实际执行状态和结果","authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[{"name":"jobId","in":"path","required":true,"type":"string"}]}));
     endpoints.push(json!({"id":"upload-android-binary","group":"binary","method":"POST","path":format!("{APP}/binary-uploads"),"platforms":["android"],"summary":"受理AAB/APK上传任务，仅保存草稿，不送审","authentication":["integrationToken","businessToken"],"requestSchema":"#/components/schemas/BinaryUploadInput"}));
     endpoints.push(json!({"id":"read-android-binary-job","group":"binary","method":"GET","path":format!("{APP}/binary-upload-jobs/{{jobId}}"),"summary":"查询本人安装包任务最终结果","authentication":["integrationToken","businessToken"]}));
+    endpoints.extend([
+        json!({"id":"list-store-reports","group":"reports","method":"GET","path":format!("{APP}/reports"),
+            "summary":"按应用和期间列出 Apple 报表分片或 Google 报表对象","authentication":["integrationToken","businessToken"],
+            "responseSchema":"#/components/schemas/StoreReportList",
+            "parameters":[
+                {"name":"filter[name]","in":"query","type":"string","platforms":["ios"],"required":true,"enum":store_provider::reports::Kind::APPLE.map(|kind|kind.apple_name().unwrap())},
+                {"name":"filter[processingDate]","in":"query","type":"string","format":"date","platforms":["ios"],"required":true},
+                {"name":"filter[granularity]","in":"query","type":"string","platforms":["ios"],"enum":["DAILY","WEEKLY","MONTHLY"],"default":"DAILY"},
+                {"name":"reportType","in":"query","type":"string","platforms":["android"],"required":true,"enum":store_provider::reports::Kind::GOOGLE.map(|kind|kind.google_name().unwrap())},
+                {"name":"month","in":"query","type":"string","platforms":["android"],"required":true,"format":"YYYY-MM"}]}),
+        json!({"id":"download-store-report","group":"reports","method":"GET","path":format!("{APP}/reports/{{fileId}}"),
+            "summary":"下载官方原始报表文件","authentication":["integrationToken","businessToken"],
+            "parameters":[{"name":"fileId","in":"path","required":true,"type":"string","format":"uuid"}],
+            "contentTypes":{"ios":"application/gzip","android":"text/csv"}}),
+    ]);
     endpoints.push(json!({"id":"list-connectors","group":"node","method":"GET",
         "path":"/v1/store-management/connectors","summary":"查询全部启用的商店节点",
         "authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[]}));
@@ -181,7 +196,7 @@ fn catalog() -> Value {
         "appleImages":"上传 Asset Library 并提交uploaded=true后替换placements和排序，不等待processing；多步写入非事务，不自动重放"
     });
     json!({
-        "schemaVersion":1,"contractVersion":"2026-12-02","title":"中心统一接口文档：商店、账号、节点与截图任务",
+        "schemaVersion":1,"contractVersion":"2026-12-15","title":"中心统一接口文档：商店、账号、节点与截图任务",
         "scope":"center-api-contract","requiresConnectorUpgrade":true,
         "description":"中心公开接口契约；不是对节点在线状态、本地平台配置或商店账号权限的实时探测",
         "authentication":{"integrationToken":{"transport":["https"],"header":"Authorization: Bearer INTEGRATION_TOKEN"},
@@ -189,8 +204,16 @@ fn catalog() -> Value {
             "adminToken":{"transport":["http","https"],"canReadApiDocs":false,"canBind":true}},
         "applicationIdentity":{"platform":["ios","android"],"identifier":"iOS Bundle ID / Android 包名，大小写精确匹配"},
         "endpoints":endpoints,
-        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"uploads":4},
+        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":2,"uploads":4},
         "androidBinaryUploads":{"minimumStoreConnectorVersion":"0.2.12","sources":["downloadUrl","assetId"],"formats":["aab","apk"],"maxBytes":1073741824,"trackFixed":"internal","callerTrackAllowed":false,"releaseStatus":"draft","autoSubmitForReview":false,"autoDistributeToTesters":false,"replaceDraft":{"default":false,"requiresExplicitTrue":true,"preservesReleaseNotes":true},"pendingReviewOrApprovedUnpublished":"reject; handle in Google Play Console","versionCode":"read from package; each new build must use an unused versionCode","initialSuccessMeaning":"validated and accepted, not Google upload completion","states":["queued","running","succeeded","failed","unknown"],"unknownOutcome":"reconcile in Console; never automatically replay","queryPath":format!("{APP}/binary-upload-jobs/{{jobId}}"),"retentionDays":7},
+        "storeReports":{
+            "minimumStoreConnectorVersion":"0.2.14","schedule":"on-demand","maxFileBytes":134217728,
+            "centerRetainsFiles":false,"requestUsesExistingStoreAuthorization":true,
+            "apple":{"format":"txt.gz","list":"data","downloadField":"attributes.url","period":"Apple processingDate","requiresExistingOngoingRequest":true,"customProductPages":"Detailed"},
+            "google":{"format":"csv","list":"items","downloadField":"mediaLink","period":"YYYY-MM","catalogCacheSeconds":3600,
+                "customListingRequiresVerifiedObject":true,"promotionRequiresConfiguredObject":true,
+                "sourceAdminPath":"/v1/accounts/{accountId}/report-source","sourceSetupPath":"/connector-setup/api/accounts/{accountId}/report-source",
+                "sourceMethods":["GET","PUT"],"sourceFields":["bucket","promotionObject","customListingObject"]}},
         "screenshots":screenshot_contract,
         "androidDirectoryManagement":{
             "platforms":["android"],"authentication":["adminToken","setupSession"],

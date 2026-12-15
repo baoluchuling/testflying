@@ -86,6 +86,8 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
       if (save && picker) save.disabled = busy || !fresh || picker.value === mixed || (picker.value !== "" && !nodes.some((node) => node.connectorId === picker.value && node.kind === "screenshot" && node.enabled));
     }
     $("accountAddAndroid").disabled = busy || !fresh || !(groups().get(selected) || []).some((account) => account.platform === "android");
+    $("playReportSourceOpen").hidden = !(groups().get(selected) || []).some((account) => account.platform === "android");
+    $("playReportSourceOpen").disabled = $("accountAddAndroid").disabled;
     $("accountAddAndroid").title = !fresh ? "请先刷新应用列表" : $("accountAddAndroid").disabled && !busy ? "当前账号尚无 Android 目录" : "";
     $("accountScreenshotOpen").disabled = busy || !fresh || !groups().has(selected);
   }
@@ -354,6 +356,64 @@ export function bindAccounts(request, getSession, workspace, onInventory = () =>
       }
     } finally { if (current === epoch) { busy = false; backgroundRead = false; render(); } }
   }
+
+  let playReportRequest = 0;
+  const playReportAccount = () => (groups().get(selected) || []).find(account => account.platform === "android");
+  const playReportDialog = $("playReportSourceDialog");
+  const playReportForm = $("playReportSourceForm");
+  const playReportStatus = $("playReportSourceStatus");
+  const playReportCurrent = (requestId, active, account) =>
+    requestId === playReportRequest && !active.signal.aborted && playReportDialog.open && playReportAccount()?.id === account.id;
+  const playReportPath = (account) => "accounts/" + encodeURIComponent(account.id) + "/report-source";
+
+  $("playReportSourceOpen").addEventListener("click", async () => {
+    const active = getSession(), account = playReportAccount();
+    if (!active || !account || !playReportDialog.open) return;
+    const requestId = ++playReportRequest;
+    playReportForm.hidden = true;
+    playReportForm.reset();
+    $("playReportSourceAccount").textContent = account.name;
+    playReportStatus.textContent = "读取配置中…";
+    try {
+      const {source} = await request(active, playReportPath(account));
+      if (!playReportCurrent(requestId, active, account)) return;
+      $("playReportBucket").value = source?.bucket || "";
+      $("playReportPromotionObject").value = source?.promotionObject || "";
+      $("playReportCustomObject").value = source?.customListingObject || "";
+      playReportStatus.textContent = "";
+      $("playReportSourceSave").disabled = false;
+      playReportForm.hidden = false;
+    } catch (error) {
+      if (playReportCurrent(requestId, active, account)) {
+        playReportStatus.textContent = "";
+        workspace.showToast(error.message || "读取报表配置失败");
+      }
+    }
+  });
+
+  playReportForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const active = getSession(), account = playReportAccount(), requestId = playReportRequest;
+    const save = $("playReportSourceSave");
+    if (!active || !account || !playReportDialog.open || playReportForm.hidden || save.disabled) return;
+    const bucket = $("playReportBucket").value.trim();
+    const promotionObject = $("playReportPromotionObject").value.trim() || null;
+    const customListingObject = $("playReportCustomObject").value.trim() || null;
+    if (!bucket && (promotionObject || customListingObject)) {
+      workspace.showToast("请填写 Bucket，或者同时清空 CSV 路径");
+      return;
+    }
+    save.disabled = true;
+    try {
+      const source = bucket ? {bucket, promotionObject, customListingObject} : null;
+      await request(active, playReportPath(account), {method: "PUT", body: {source}});
+      if (playReportCurrent(requestId, active, account)) await workspace.closePlayReportSource();
+    } catch (error) {
+      if (playReportCurrent(requestId, active, account)) workspace.showToast(error.message || "保存报表配置失败");
+    } finally {
+      if (requestId === playReportRequest) save.disabled = false;
+    }
+  });
 
   $("accountsReload").addEventListener("click", () => perform(load, { background: true }));
   $("accountSelector").addEventListener("change", () => {

@@ -2,6 +2,7 @@ mod catalog;
 mod firebase;
 mod image_jobs;
 mod report_config;
+mod reports;
 pub mod upgrade;
 pub mod upgrade_os;
 /// This program's release version, independent of the legacy protocol fallback.
@@ -80,6 +81,7 @@ fn request_timeout() -> u64 {
 pub struct Executor {
     pub upgrade: upgrade::State,
     pub report_config: report_config::State,
+    report_cache: reports::ReportCache,
     log: Option<Arc<Log>>,
     config: ConnectorConfig,
     gateway: Gateway,
@@ -170,6 +172,7 @@ impl Executor {
         Ok(Arc::new(Self {
             upgrade: upgrade::State::default(),
             report_config: report_config::State::default(),
+            report_cache: reports::ReportCache::default(),
             catalog: tokio::sync::Mutex::new(catalog::CatalogCache::default()),
             log,
             config,
@@ -576,6 +579,10 @@ async fn connection(
         "x-firebase-protocol",
         "1".parse().expect("Firebase protocol header"),
     );
+    request.headers_mut().insert(
+        "x-store-report-protocol",
+        header::HeaderValue::from_static("1"),
+    );
     if executor.config.platform_mode != PlatformMode::Android && url.scheme() == "wss" {
         request.headers_mut().insert(
             "x-apple-report-config-protocol",
@@ -645,6 +652,7 @@ async fn connection(
         tokio::select! {
             _ = shutdown.changed() => {let _ = bounded_send(&mut write,Message::Close(None)).await; return Ok(());},
             _ = heartbeat.tick() => {
+                executor.report_cache.maintenance();
                 if last_seen.elapsed()>Duration::from_secs(35) || !bounded_send(&mut write,Message::Ping(Vec::new().into())).await {break;}
             }
             result = result_receiver.recv() => {
@@ -665,6 +673,11 @@ async fn connection(
                 match message {
                     Message::Binary(bytes) => {
                         let Some(plain)=channel.decrypt(&bytes)? else {continue;};
+                        if let Ok(request)=serde_json::from_slice::<store_provider::reports::Request>(&plain) {
+                            let executor=executor.clone();let sender=results.clone();
+                            tokio::spawn(async move {let _=sender.send(executor.execute_report(request).await).await;});
+                            continue;
+                        }
                         if let Ok(request)=serde_json::from_slice::<report_config::Request>(&plain) {
                             let executor=executor.clone();let sender=results.clone();
                             tokio::spawn(async move {let _=sender.send(executor.execute_report_config(request).await).await;});
@@ -746,6 +759,7 @@ pub async fn run_active(executor: Arc<Executor>, mut shutdown: watch::Receiver<b
         if *shutdown.borrow() {
             return;
         }
+        executor.report_cache.maintenance();
         let started = tokio::time::Instant::now();
         if let Some(log) = &executor.log {
             log.event("connection.attempt", json!({}));

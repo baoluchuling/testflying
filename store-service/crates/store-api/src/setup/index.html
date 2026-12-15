@@ -62,7 +62,7 @@
       <details id="accountsWorkspace" class="accounts-page" data-panel="accounts" hidden>
         <summary>账号目录与节点路由</summary>
         <div class="account-main">
-        <div class="account-toolbar"><div class="account-choice"><label for="accountSelector" class="sr-only">账号</label><select id="accountSelector" aria-label="选择商店账号"></select></div><div class="account-toolbar-actions"><button id="accountScreenshotOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="accountScreenshotDialog" disabled><img src="./icon-camera.svg" alt="">截图节点设置</button><button id="accountAddAndroid" type="button" aria-haspopup="dialog" aria-controls="accountAndroidDialog" disabled><img src="./icon-plus.svg" alt="">添加 Android 应用</button></div></div>
+        <div class="account-toolbar"><div class="account-choice"><label for="accountSelector" class="sr-only">账号</label><select id="accountSelector" aria-label="选择商店账号"></select></div><div class="account-toolbar-actions"><button id="playReportSourceOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="playReportSourceDialog" disabled hidden>Google Play 报表</button><button id="accountScreenshotOpen" type="button" class="quiet" aria-haspopup="dialog" aria-controls="accountScreenshotDialog" disabled><img src="./icon-camera.svg" alt="">截图节点设置</button><button id="accountAddAndroid" type="button" aria-haspopup="dialog" aria-controls="accountAndroidDialog" disabled><img src="./icon-plus.svg" alt="">添加 Android 应用</button></div></div>
         <div id="accountSyncOverview" class="account-sync-overview" hidden><div id="accountSupport" class="account-support" aria-label="各平台连接和应用列表同步状态"></div><button id="accountsReload" type="button" class="quiet"><img src="./icon-refresh.svg" alt="">刷新应用列表</button></div>
         <p id="accountsStatus" role="status" aria-live="polite"></p>
         <p id="accountMigrationIssues" class="account-metadata"></p>
@@ -186,6 +186,21 @@
   <dialog id="accountScreenshotDialog" class="node-install-dialog account-dialog" aria-labelledby="accountScreenshotHeading">
     <header class="install-header"><h2 id="accountScreenshotHeading">截图节点设置</h2><button id="accountScreenshotClose" type="button" class="quiet icon-button" aria-label="关闭截图节点设置" autofocus><img src="./icon-x.svg" alt=""></button></header>
     <div class="install-body"><div id="accountScreenshotSettings" hidden></div><p id="accountScreenshotStatus" class="account-feedback" role="status" aria-live="polite"></p></div>
+  </dialog>
+  <dialog id="playReportSourceDialog" class="node-install-dialog account-dialog" aria-labelledby="playReportSourceHeading">
+    <header class="install-header"><h2 id="playReportSourceHeading">Google Play 报表</h2><button id="playReportSourceClose" type="button" class="quiet icon-button" aria-label="关闭 Google Play 报表设置" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div class="install-body">
+      <p id="playReportSourceAccount" class="inspector-account"></p>
+      <p id="playReportSourceStatus" role="status" aria-live="polite"></p>
+      <form id="playReportSourceForm" hidden autocomplete="off">
+        <label for="playReportBucket">Cloud Storage Bucket</label><input id="playReportBucket" maxlength="63" placeholder="pubsite_prod_rev_…" pattern="pubsite_prod_[a-z0-9_]+">
+        <p class="hint">从 Play Console 的报表下载页面复制 Bucket 名称。沿用商店节点的 Google 服务账号。清空并保存可移除当前配置。</p>
+        <label for="playReportPromotionObject">推广活动 CSV 路径（可选）</label><input id="playReportPromotionObject" maxlength="512">
+        <label for="playReportCustomObject">自定义商店页 CSV 路径（可选）</label><input id="playReportCustomObject" maxlength="512">
+        <p class="hint">填写已确认的 Bucket 内相对路径，用 {packageName} 和 {yyyyMM} 替换文件路径中的包名和月份。</p>
+        <button id="playReportSourceSave" type="submit">保存</button>
+      </form>
+    </div>
   </dialog>
   <dialog id="appleReportsDialog" class="node-install-dialog account-dialog" aria-labelledby="appleReportsHeading">
     <header class="install-header"><h2 id="appleReportsHeading">Apple 报表配置</h2><button id="appleReportsClose" type="button" class="quiet icon-button" aria-label="关闭 Apple 报表配置"><img src="./icon-x.svg" alt=""></button></header>

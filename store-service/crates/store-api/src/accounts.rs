@@ -16,6 +16,10 @@ pub(super) fn management_routes(path: &str) -> Router<Arc<ApiState>> {
         )
         .route(&format!("{path}/{{id}}/refresh"), post(refresh))
         .route(
+            &format!("{path}/{{id}}/report-source"),
+            get(reports::get_source).put(reports::set_source),
+        )
+        .route(
             &format!("{path}/store-connectors/{{storeConnectorId}}/screenshot-connector"),
             axum::routing::put(set_screenshot),
         )

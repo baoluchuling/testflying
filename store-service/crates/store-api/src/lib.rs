@@ -10,6 +10,7 @@ mod node_logs;
 pub mod registry;
 pub mod releases;
 mod report_config;
+mod reports;
 mod screenshot_settings;
 mod screenshot_skill;
 mod screenshots;
@@ -253,6 +254,14 @@ pub fn router_with_screenshots(
         )
         .route("/v1/store-management/api-docs", get(api_docs::read))
         .route(
+            "/v1/store-management/apps/{platform}/{identifier}/reports",
+            get(reports::list),
+        )
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/reports/{fileId}",
+            get(reports::download),
+        )
+        .route(
             "/v1/store-management/connectors",
             get(integrations::list_nodes),
         )
@@ -473,6 +482,10 @@ async fn connect_ws(
     let token = bearer(&headers).to_owned();
     let node = state.registry.authenticate(&id, &token)?;
     let screenshot = node.kind == ConnectorKind::Screenshot;
+    let store_reports_supported = !screenshot
+        && headers
+            .get("x-store-report-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let firebase_supported = headers
         .get("x-firebase-protocol")
         .is_some_and(|v| v.as_bytes() == b"1");
@@ -523,6 +536,7 @@ async fn connect_ws(
                         transport::RegistrationContext {
                             firebase_supported,
                             apple_report_config_supported,
+                            store_reports_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),
                             upgrade_state: Some(state.as_ref()),

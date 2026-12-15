@@ -23,6 +23,7 @@ type Pending = Arc<Mutex<HashMap<String, PendingRequest>>>;
 #[serde(untagged)]
 enum Outbound {
     Existing(NodeRequest),
+    StoreReport(store_provider::reports::Request),
     AppleReport {
         #[serde(rename = "requestId")]
         request_id: String,
@@ -35,6 +36,7 @@ impl Outbound {
     fn request_id(&self) -> &str {
         match self {
             Self::Existing(request) => request.request_id(),
+            Self::StoreReport(request) => &request.request_id,
             Self::AppleReport { request_id, .. } => request_id,
         }
     }
@@ -55,6 +57,7 @@ struct Connection {
     catalog_supported: bool,
     firebase_supported: bool,
     apple_report_config_supported: bool,
+    store_reports_supported: bool,
     close: watch::Sender<bool>,
     screenshot_wake: watch::Sender<()>,
     store_upgrade: watch::Sender<Option<store_update::SignedCommand>>,
@@ -74,6 +77,7 @@ pub struct Transport {
 pub(crate) struct RegistrationContext<'a> {
     pub firebase_supported: bool,
     pub apple_report_config_supported: bool,
+    pub store_reports_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
     pub catalog_registry: Option<(&'a Registry, &'a str)>,
     pub upgrade_state: Option<&'a crate::ApiState>,
@@ -240,6 +244,7 @@ impl Transport {
                 catalog_supported: false,
                 firebase_supported: false,
                 apple_report_config_supported: false,
+                store_reports_supported: false,
                 close: watch::channel(false).0,
                 screenshot_wake: watch::channel(()).0,
                 store_upgrade,
@@ -724,17 +729,45 @@ impl Transport {
         .await
     }
 
+    pub(crate) async fn store_report(
+        &self,
+        node_id: &str,
+        command: store_provider::reports::Command,
+    ) -> Result<StoreReply> {
+        self.websocket_request(
+            node_id,
+            Outbound::StoreReport(store_provider::reports::Request {
+                request_id: format!("store-report:{}", Uuid::new_v4()),
+                store_report: command,
+            }),
+        )
+        .await
+    }
+
     async fn websocket_request(
         &self,
         node_id: &str,
         request: impl Into<Outbound>,
     ) -> Result<StoreReply> {
         let request = request.into();
+        let report = matches!(&request, Outbound::StoreReport(_));
+        let timeout = if report {
+            Duration::from_secs(115)
+        } else {
+            self.timeout
+        };
         let (sender, receiver) = oneshot::channel();
         let id = request.request_id().to_owned();
         let pending = {
             let connections = self.connections.lock().unwrap();
             let connection = connections.get(node_id).ok_or_else(disconnected)?;
+            if report && !connection.store_reports_supported {
+                return Err(StoreError::new(
+                    409,
+                    "store_report_upgrade_required",
+                    "Upgrade the Store Connector to download reports",
+                ));
+            }
             // A capability snapshot taken by the caller may belong to a replaced connection.
             // Check the actual recipient under the same lock as enqueueing the command.
             if matches!(&request, Outbound::Existing(NodeRequest::Firebase(_)))
@@ -766,7 +799,7 @@ impl Transport {
             pending
         };
         let _pending_guard = PendingGuard { pending, id };
-        match tokio::time::timeout(self.timeout, receiver).await {
+        match tokio::time::timeout(timeout, receiver).await {
             Ok(Ok(result)) => result,
             Ok(Err(_)) => Err(disconnected()),
             Err(_) => Err(StoreError::new(
@@ -788,6 +821,7 @@ impl Transport {
         let RegistrationContext {
             firebase_supported,
             apple_report_config_supported,
+            store_reports_supported,
             screenshot_registry,
             catalog_registry,
             upgrade_state,
@@ -917,6 +951,7 @@ impl Transport {
                     catalog_supported,
                     firebase_supported,
                     apple_report_config_supported,
+                    store_reports_supported,
                 },
             );
         }
@@ -1201,6 +1236,7 @@ mod firebase_tests {
                     catalog_supported: true,
                     firebase_supported: supported,
                     apple_report_config_supported: false,
+                    store_reports_supported: false,
                     close,
                     screenshot_wake,
                     store_upgrade: watch::channel(None).0,

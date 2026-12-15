@@ -392,33 +392,7 @@ impl Executor {
             Command::Status => state.status(),
             Command::Challenge => state.issue().await,
             Command::Verify { app_id } => {
-                let saved = state.stored()?;
-                let credential = match saved {
-                    Some(value) => value,
-                    None => {
-                        let path = self
-                            .config
-                            .provider
-                            .apple_private_key_path
-                            .as_deref()
-                            .ok_or_else(invalid)?;
-                        let path = Path::new(path);
-                        let path = if path.is_absolute() {
-                            path.to_owned()
-                        } else {
-                            state.directory.get().ok_or_else(storage_error)?.join(path)
-                        };
-                        Credential {
-                            key_id: self
-                                .config
-                                .provider
-                                .apple_key_id
-                                .clone()
-                                .ok_or_else(invalid)?,
-                            private_key: read_bounded(&path).map_err(|_| storage_error())?,
-                        }
-                    }
-                };
+                let credential = self.report_credential()?;
                 let result = self.verify_apple_reports(&app_id, &credential).await;
                 if let Ok(status) = result {
                     *state.last_status.lock().unwrap() = Some(status);
@@ -449,15 +423,35 @@ impl Executor {
         }
     }
 
-    async fn verify_apple_reports(
-        &self,
-        app_id: &str,
-        credential: &Credential,
-    ) -> Result<&'static str> {
-        if !valid_id(&credential.key_id, 40)
-            || !valid_id(app_id, 32)
-            || !app_id.bytes().all(|b| b.is_ascii_digit())
-        {
+    fn report_credential(&self) -> Result<Credential> {
+        let state = &self.report_config;
+        if let Some(credential) = state.stored()? {
+            return Ok(credential);
+        }
+        let provider = &self.config.provider;
+        let path = Path::new(
+            provider
+                .apple_private_key_path
+                .as_deref()
+                .ok_or_else(invalid)?,
+        );
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            state.directory.get().ok_or_else(storage_error)?.join(path)
+        };
+        Ok(Credential {
+            key_id: provider.apple_key_id.clone().ok_or_else(invalid)?,
+            private_key: read_bounded(&path).map_err(|_| storage_error())?,
+        })
+    }
+
+    pub(crate) fn apple_analytics_token(&self) -> Result<String> {
+        self.report_token(&self.report_credential()?)
+    }
+
+    fn report_token(&self, credential: &Credential) -> Result<String> {
+        if !valid_id(&credential.key_id, 40) {
             return Err(invalid());
         }
         let issuer = self
@@ -471,12 +465,23 @@ impl Executor {
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some(credential.key_id.clone());
         let now = store_protocol::upload::now()?;
-        let token = encode(
+        encode(
             &header,
             &json!({"iss":issuer,"iat":now,"exp":now+300,"aud":"appstoreconnect-v1"}),
             &key,
         )
-        .map_err(|_| invalid())?;
+        .map_err(|_| invalid())
+    }
+
+    async fn verify_apple_reports(
+        &self,
+        app_id: &str,
+        credential: &Credential,
+    ) -> Result<&'static str> {
+        if !valid_id(app_id, 32) || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        let token = self.report_token(credential)?;
         let unavailable = || {
             error(
                 502,

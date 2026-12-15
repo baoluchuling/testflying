@@ -1,4 +1,4 @@
-"""Roll out the API-only setup page while retaining Connector binaries and secrets."""
+"""Deploy verified center releases and stage Connector packages without upgrading nodes."""
 from __future__ import annotations
 
 import argparse
@@ -116,6 +116,7 @@ out={'legacyStoreBindings':store,'legacyScreenshotBindings':shot,
  'accountAppDetails':rows('account_apps','account_id,bundle_identifier,name,store_app_id','1,2'),
  'accountAppSources':rows('account_apps','account_id,bundle_identifier,source','1,2') if 'source' in {r[1] for r in db.execute('PRAGMA table_info(account_apps)')} else [],
  'accountAppRemovals':rows('account_app_removals','account_id,bundle_identifier','1,2'),
+ 'playReportSourceSha256':digest(rows('play_report_sources','account_id,settings','1')),
  'legacyAndroidCandidates':[list(r) for r in db.execute('''SELECT a.id,b.bundle_identifier FROM app_bindings b
   JOIN accounts a ON a.platform=b.platform AND a.store_connector_id=b.connector_id
   JOIN account_bindings ab ON ab.platform=b.platform AND ab.bundle_identifier=b.bundle_identifier AND ab.account_id=a.id
@@ -539,7 +540,7 @@ if """ + repr(restart_center) + """ :
             for scheme in ("http", "https"):
                 status, body = request(docs, snapshot["token"], scheme=scheme)
                 catalog = json.loads(body)
-                check(status == 200 and catalog["contractVersion"] == "2026-12-02",
+                check(status == 200 and catalog["contractVersion"] == "2026-12-15",
                       scheme + " business-token documentation available")
                 check(catalog["sync"]["multiLocaleSync"]["android"]["commitCount"] == 1
                       and catalog["sync"]["multiLocaleSync"]["minimumStoreConnectorVersion"] == "0.2.9"
@@ -554,17 +555,24 @@ if """ + repr(restart_center) + """ :
                       and "update_release_notes" not in catalog["sync"]["operations"],
                       scheme + " optional version notes are part of metadata sync")
                 endpoints = catalog["endpoints"]
-                check(len(endpoints) == 25
+                check(len(endpoints) == 27
                       and sum(row["group"] == "store" for row in endpoints) == 11
                       and sum(row["group"] == "binary" for row in endpoints) == 2
                       and sum(row["group"] == "node" for row in endpoints) == 2
                       and sum(row["group"] == "screenshot" for row in endpoints) == 6
                       and sum(row["group"] == "account" for row in endpoints) == 4
-                      and catalog["endpointCounts"] == {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "uploads": 4}
+                      and sum(row["group"] == "reports" for row in endpoints) == 2
+                      and catalog["endpointCounts"] == {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": 2, "uploads": 4}
                       and len(catalog["uploadEndpoints"]) == 4
                       and catalog["androidBinaryUploads"]["autoSubmitForReview"] is False
                       and catalog["androidBinaryUploads"]["releaseStatus"] == "draft",
-                      scheme + " eleven store, two binary, two node, six screenshot and four account endpoints plus four upload helpers")
+                      scheme + " complete store, binary, node, screenshot, account and report API catalog")
+                report_prefix = "/v1/store-management/apps/{platform}/{bundleIdentifier}/reports"
+                report_contract = {(row["method"], row["path"]) for row in endpoints if row["group"] == "reports"}
+                check(report_contract == {("GET", report_prefix), ("GET", report_prefix + "/{fileId}")}
+                      and catalog["storeReports"]["minimumStoreConnectorVersion"] == "0.2.14"
+                      and catalog["storeReports"]["centerRetainsFiles"] is False,
+                      scheme + " exact report query and download contract")
                 account_contract = {(row["method"], row["path"]) for row in endpoints if row["group"] == "account"}
                 check(account_contract == {("GET", "/v1/store-management/accounts"),
                                            ("GET", "/v1/store-management/accounts/{accountId}/apps"),
@@ -617,7 +625,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                 routing_after = routing_snapshot()
                 for key in ("legacyStoreBindings", "legacyScreenshotBindings", "forwarding",
                             "connectorIdentitySha256", "integrationsSha256",
-                            "integrationGrantsSha256", "screenshotSettingsSha256", "screenshotSkillSha256", "screenshotSkillActive", "applicationSwitches", "accountScreenshotBindings", "accountAppRemovals"):
+                            "integrationGrantsSha256", "screenshotSettingsSha256", "screenshotSkillSha256", "screenshotSkillActive", "applicationSwitches", "accountScreenshotBindings", "accountAppRemovals", "playReportSourceSha256"):
                     check(routing_after[key] == routing_before[key], "read-only migration preserves " + key)
                 check(all(row in routing_after["accounts"] for row in routing_before["accounts"]),
                       "preexisting account IDs, names, node relations and enabled states preserved")
@@ -720,7 +728,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "changedComponents":sorted(changed_components),"centerRestarted":restart_center,
                       "firebaseDiagnostics": {"minimumConnectorVersion": "0.2.1", "publishedConnectorVersion": release_version,
                                               "readOnly": True, "actualFirebaseAccountsQueried": False,
-                                              "automaticMembershipChanges": False, "publicCoreEndpointCountUnchanged": True},
+                                              "automaticMembershipChanges": False},
                       "screenshotConnectorSha256": worker["sha256"] if worker else snapshot["screenshotConnectorSha256"],
                       "screenshotUploadConfigured": snapshot["screenshotUploadConfigured"],
                       "screenshotExecution": {**execution, "timingProtocol": 1, "deliveryGraceSeconds": 360,
@@ -729,7 +737,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "actualStoreAccountsUsed": False,
                       "storeNodeUpgrades": {"verificationMode": "read-only administrator GET",
                                             "overviewShapeVerified": True, "upgradeRequestsCreatedByChecks": 0},
-                      "apiDocumentation": {"contractVersion": "2026-12-02", "coreEndpoints": 25, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
+                      "apiDocumentation": {"contractVersion": "2026-12-15", "coreEndpoints": 27, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
                                            "existingIntegrationTokenVerified": bool(existing_token)},
                       "cleanup": "See the supervisor cleanup report for this runId"}
             if account_migration is not None:
