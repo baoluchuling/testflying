@@ -28,7 +28,7 @@ jobs:
       - run: node --test crates/store-api/tests/setup-package.test.mjs
       - run: cargo fmt --all -- --check
       - run: cargo test --locked --workspace
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --exclude screenshot-connector --all-targets -- -D warnings
       - run: docker build --target store-api -t testflying-store-api:ci .
       - run: docker build --target store-connector -t testflying-store-connector:ci .
 
@@ -59,3 +59,8 @@ jobs:
           path: store-service/target/release/${{ matrix.binary }}
           if-no-files-found: error
           retention-days: 7
+      - name: Lint screenshot connector on Apple Silicon
+        if: matrix.target == 'darwin-arm64'
+        run: |
+          rustup component add clippy
+          cargo clippy --locked -p screenshot-connector --all-targets -- -D warnings
