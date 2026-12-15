@@ -104,25 +104,7 @@ impl State {
         Active(&self.active)
     }
     pub(super) fn admit(&self, r: &StoreRequest) -> bool {
-        if self.frozen.load(Ordering::SeqCst)
-            && self
-                .maintenance
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|p| !p.exists())
-        {
-            let id = self
-                .request
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|r| r.request.request_id.clone());
-            if let Some(id) = id {
-                self.cancel(&id);
-            }
-        }
-        self.expire();
+        self.reconcile_upgrade();
         if !self.draining.load(Ordering::SeqCst) {
             return true;
         }
@@ -140,19 +122,34 @@ impl State {
             Operation::Sync | Operation::StartStoreImageSync
         ) && !store_provider::assets::asset_ids(&r.payload).is_empty()
     }
-    fn expire(&self) {
-        let mut current = self.request.lock().unwrap();
-        if !self.frozen.load(Ordering::SeqCst)
-            && current
-                .as_ref()
-                .is_some_and(|c| c.request.expires_at <= store_update::now())
-        {
+    fn maintenance_metadata(&self) -> Option<std::io::Result<std::fs::Metadata>> {
+        self.maintenance
+            .lock()
+            .unwrap()
+            .as_deref()
+            .map(std::fs::symlink_metadata)
+    }
+    fn reconcile(&self, current: &mut Option<SignedCommand>) {
+        let Some(command) = current.as_ref() else {
+            return;
+        };
+        let finished = if self.frozen.load(Ordering::SeqCst) {
+            // The manager writes the marker before freezing the worker. Once the
+            // manager removes it, a restored or completed freeze must stop blocking.
+            matches!(self.maintenance_metadata(), Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound)
+        } else {
+            command.request.expires_at <= store_update::now()
+        };
+        if finished {
             *current = None;
             self.draining.store(false, Ordering::SeqCst);
+            self.frozen.store(false, Ordering::SeqCst);
         }
     }
+    pub(super) fn reconcile_upgrade(&self) {
+        self.reconcile(&mut self.request.lock().unwrap());
+    }
     pub fn begin(&self, command: SignedCommand) -> std::result::Result<Value, String> {
-        self.expire();
         let trust = self
             .trust
             .lock()
@@ -168,6 +165,7 @@ impl State {
             );
         }
         let mut current = self.request.lock().unwrap();
+        self.reconcile(&mut current);
         if current.as_ref().is_some_and(|c| c != &command) {
             return Err("upgrade_in_progress".into());
         }
@@ -191,7 +189,8 @@ impl State {
         let current = self.request.lock().unwrap();
         if current.as_ref().is_some_and(|c| {
             c.request.request_id == id && c.request.expires_at > store_update::now()
-        }) {
+        }) && matches!(self.maintenance_metadata(), Some(Ok(meta)) if meta.is_file())
+        {
             self.frozen.store(true, Ordering::SeqCst);
             json!({"ready":true})
         } else {
@@ -199,13 +198,11 @@ impl State {
         }
     }
     fn ready(&self, executor: &Executor, id: &str) -> Value {
-        self.expire();
-        let matches = self
-            .request
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|c| c.request.request_id == id);
+        let matches = {
+            let mut current = self.request.lock().unwrap();
+            self.reconcile(&mut current);
+            current.as_ref().is_some_and(|c| c.request.request_id == id)
+        };
         let (jobs_idle, ids) = executor.image_jobs.upgrade_snapshot();
         let assets = executor.assets.pending_count() + executor.binary_assets.pending_count();
         let ready = matches
@@ -323,7 +320,6 @@ mod tests {
     async fn freeze_holds_admission_after_expiry_until_manager_releases_maintenance() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("maintenance.json");
-        std::fs::write(&marker, b"fixture").unwrap();
         let config=serde_json::from_value(json!({"connectorId":"fixture","token":"fixture-token-0123456789","serverUrl":"https://fixture.invalid","messageKey":"01".repeat(32),"uploadKey":"02".repeat(32),"provider":{"mode":"mock"}})).unwrap();
         let executor = Executor::new(config).unwrap();
         let state = &executor.upgrade;
@@ -353,6 +349,8 @@ mod tests {
         .unwrap();
         let id = command.request.request_id.clone();
         state.begin(command).unwrap();
+        assert_eq!(state.freeze(&executor, &id)["ready"], false);
+        std::fs::write(&marker, b"fixture").unwrap();
         assert_eq!(state.freeze(&executor, &id)["ready"], true);
         state
             .request
@@ -372,7 +370,60 @@ mod tests {
         assert!(!state.admit(&request));
         assert!(state.frozen.load(Ordering::SeqCst));
         std::fs::remove_file(marker).unwrap();
+        state.reconcile_upgrade();
+        assert!(state.request.lock().unwrap().is_none());
+        assert!(!state.frozen.load(Ordering::SeqCst));
         assert!(state.admit(&request));
+    }
+
+    #[test]
+    fn new_upgrade_releases_a_restored_freeze_after_marker_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("maintenance.json");
+        std::fs::write(&marker, b"fixture").unwrap();
+        let state = State::default();
+        *state.maintenance.lock().unwrap() = Some(marker.clone());
+        let node = "00000000-0000-4000-8000-000000000001";
+        *state.trust.lock().unwrap() = Some(Trust {
+            protocol: 1,
+            node_id: node.into(),
+            server_url: "https://fixture.invalid".into(),
+            public_key: store_update::public_key(b"fixture").unwrap(),
+            target: store_update::target().into(),
+        });
+        let expired = store_update::UpgradeRequest {
+            protocol: 1,
+            node_id: node.into(),
+            request_id: "00000000-0000-4000-8000-000000000002".into(),
+            version: CONNECTOR_VERSION.into(),
+            target: store_update::target().into(),
+            sha256: "11".repeat(32),
+            size_bytes: 99,
+            expires_at: store_update::now() - 1,
+            bootstrap_version: 1,
+        };
+        *state.request.lock().unwrap() =
+            Some(store_update::sign(expired.clone(), b"fixture").unwrap());
+        state.frozen.store(true, Ordering::SeqCst);
+        state.draining.store(true, Ordering::SeqCst);
+        let next = store_update::sign(
+            store_update::UpgradeRequest {
+                version: "9.0.0".into(),
+                request_id: "00000000-0000-4000-8000-000000000003".into(),
+                expires_at: store_update::now() + 3600,
+                ..expired
+            },
+            b"fixture",
+        )
+        .unwrap();
+        assert_eq!(
+            state.begin(next.clone()).unwrap_err(),
+            "upgrade_in_progress"
+        );
+        std::fs::remove_file(marker).unwrap();
+        assert_eq!(state.begin(next.clone()).unwrap()["state"], "draining");
+        assert_eq!(state.request.lock().unwrap().as_ref(), Some(&next));
+        assert!(!state.frozen.load(Ordering::SeqCst));
     }
     #[test]
     fn busy_admission_preserves_old_uploads_and_cancellation_cannot_release_other_request() {

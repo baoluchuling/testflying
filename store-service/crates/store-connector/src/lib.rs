@@ -446,6 +446,7 @@ pub async fn run(
     let mut gc_stop = stopped.clone();
     let assets = executor.assets.clone();
     let binary_assets = executor.binary_assets.clone();
+    let maintenance = executor.clone();
     tokio::try_join!(
         axum::serve(listener, http_router(executor.clone())).with_graceful_shutdown(async move {
             let _ = http_stop.changed().await;
@@ -457,7 +458,14 @@ pub async fn run(
         async move {
             let mut tick = tokio::time::interval(Duration::from_secs(30));
             loop {
-                tokio::select! { _=gc_stop.changed()=>return Ok::<_,std::io::Error>(()),_=tick.tick()=>{ assets.purge(); binary_assets.purge(); } }
+                tokio::select! {
+                    _ = gc_stop.changed() => return Ok::<_,std::io::Error>(()),
+                    _ = tick.tick() => {
+                        assets.purge();
+                        binary_assets.purge();
+                        maintenance.upgrade.reconcile_upgrade();
+                    }
+                }
             }
         }
     )?;
