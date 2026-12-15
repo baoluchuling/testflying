@@ -6557,5 +6557,122 @@
       ],
       "latestBatchState": null
     }
+  },
+  "appleReportRemoteConfigDeployment": {
+    "runId": "84cd37f49ae74b58af2a5d7a5cde1458",
+    "status": "Pass",
+    "componentVersions": {
+      "center": "0.1.14",
+      "store": "0.2.13",
+      "screenshot": "0.2.12"
+    },
+    "deploymentCommit": "794558b89d1809e08c6ace7d2b143dccae40f028",
+    "reportDownloadsAdded": false,
+    "liveAppleCredentialsWrittenByDeployment": false,
+    "databaseContinuity": {
+      "sameDatabaseFile": true,
+      "countsBefore": {
+        "connectors": 12,
+        "accounts": 12,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "platform_screenshot_bindings": 12,
+        "integrations": 1,
+        "screenshot_skill_current": 1
+      },
+      "countsAfter": {
+        "connectors": 12,
+        "accounts": 12,
+        "app_bindings": 7,
+        "screenshot_app_bindings": 7,
+        "platform_screenshot_bindings": 12,
+        "integrations": 1,
+        "screenshot_skill_current": 1
+      },
+      "changedIdentityTables": []
+    },
+    "assetAndSessionCheck": {
+      "/connector-setup/": {
+        "status": 200,
+        "sha256": "cb887b66c377af585f6b349591d1b8b8e72b8f0ae8772f35c84810a69e304183"
+      },
+      "/connector-setup/apple-reports.mjs": {
+        "status": 200,
+        "sha256": "d18e392e620870afe3ee855f4a9559c1ca0affa34d73a2f6dbc997faafd9283f"
+      },
+      "/connector-setup/api/connectors/check/apple-report-config": {
+        "status": 401,
+        "sha256": "eea24e57eb8acda8821c98f12a6468d7f43ed2be9892f8334dc3245ad5feb31f"
+      }
+    },
+    "storeNodeUpgrade": {
+      "triggered": false,
+      "overview": {
+        "latestVersion": "0.2.13",
+        "latestBatch": null,
+        "nodes": [
+          {
+            "connectorId": "420accdf-d5a6-468e-b20a-1fd9642eb78a",
+            "name": "Read-ASAP",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          },
+          {
+            "connectorId": "3854384b-1d91-4d58-aec8-ea4ec225aaf5",
+            "name": "众和",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          },
+          {
+            "connectorId": "2a7da2bd-3381-41f2-ad32-55620dae695c",
+            "name": "免费",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          },
+          {
+            "connectorId": "806eb06e-90ef-43d3-8b0a-ac3410a2a75e",
+            "name": "指间互动",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          },
+          {
+            "connectorId": "5d4a07c0-2a1b-47e7-a450-8484e225e168",
+            "name": "江西聚文",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          },
+          {
+            "connectorId": "2f76961c-c6e6-481a-855b-01841c1f7aef",
+            "name": "腾卓",
+            "version": "0.2.12",
+            "reason": null,
+            "target": "windows-amd64",
+            "supported": true,
+            "online": true,
+            "enabled": true
+          }
+        ]
+      }
+    }
   }
 }
