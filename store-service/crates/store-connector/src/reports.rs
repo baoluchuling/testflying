@@ -210,7 +210,12 @@ impl Executor {
                     .as_deref()
                     .ok_or_else(reports::unavailable)?;
                 self.gateway
-                    .apple_report_files(&self.apple_analytics_token()?, app_id, &query)
+                    .apple_report_files(
+                        &self.apple_analytics_token()?,
+                        app_id,
+                        self.saved_apple_report_request(app_id).as_deref(),
+                        &query,
+                    )
                     .await?
             }
             Platform::Android => {

@@ -340,6 +340,11 @@ struct ApplePage {
 }
 
 #[derive(Deserialize)]
+struct AppleResource {
+    data: AppleItem,
+}
+
+#[derive(Deserialize)]
 struct AppleLinks {
     next: Option<String>,
 }
@@ -353,6 +358,7 @@ struct AppleItem {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppleAttributes {
+    access_type: Option<String>,
     name: Option<String>,
     processing_date: Option<String>,
     granularity: Option<String>,
@@ -475,37 +481,41 @@ impl Gateway {
         &self,
         token: &str,
         app_id: &str,
+        saved_request_id: Option<&str>,
         query: &Query,
     ) -> Result<Vec<Segment>> {
         let name = query.kind.apple_name().ok_or_else(malformed)?;
         let granularity = query.granularity.unwrap_or_default().apple();
-        let requests = self
-            .apple_report_page(
-                token,
-                &format!("/v1/apps/{}/analyticsReportRequests", apple_id(app_id)?),
-                &[("filter[accessType]", "ONGOING")],
-            )
-            .await?;
-        let request = requests
-            .into_iter()
-            .find(|item| {
-                item.attributes
-                    .as_ref()
-                    .is_some_and(|a| a.stopped_due_to_inactivity != Some(true))
-            })
-            .ok_or_else(|| {
-                report_error(
-                    409,
-                    "apple_report_request_required",
-                    "An active ONGOING analytics report request is required in App Store Connect",
+        let request_id = match saved_request_id {
+            Some(id) if self.saved_apple_report_is_active(token, id).await? => id.to_owned(),
+            _ => self
+                .apple_report_page(
+                    token,
+                    &format!("/v1/apps/{}/analyticsReportRequests", apple_id(app_id)?),
+                    &[("filter[accessType]", "ONGOING")],
                 )
-            })?;
+                .await?
+                .into_iter()
+                .find(|item| {
+                    item.attributes
+                        .as_ref()
+                        .is_some_and(|a| a.stopped_due_to_inactivity != Some(true))
+                })
+                .map(|request| request.id)
+                .ok_or_else(|| {
+                    report_error(
+                        409,
+                        "apple_report_request_required",
+                        "An active ONGOING analytics report request is required in App Store Connect",
+                    )
+                })?,
+        };
         let reports = self
             .apple_report_page(
                 token,
                 &format!(
                     "/v1/analyticsReportRequests/{}/reports",
-                    apple_id(&request.id)?
+                    apple_id(&request_id)?
                 ),
                 &[("filter[name]", name)],
             )
@@ -555,6 +565,27 @@ impl Gateway {
             }
         }
         Ok(segments)
+    }
+
+    async fn saved_apple_report_is_active(&self, token: &str, id: &str) -> Result<bool> {
+        let url = format!(
+            "{}/v1/analyticsReportRequests/{}",
+            self.inner.config.apple_base_url.trim_end_matches('/'),
+            apple_id(id)?
+        );
+        self.limit(Platform::Ios).await?;
+        match send(self.inner.client.get(url).bearer_auth(token)).await {
+            Ok(response) => {
+                let resource: AppleResource = read_json(response).await?;
+                Ok(resource.data.id == id
+                    && resource.data.attributes.is_some_and(|attributes| {
+                        attributes.access_type.as_deref() == Some("ONGOING")
+                            && attributes.stopped_due_to_inactivity == Some(false)
+                    }))
+            }
+            Err(error) if matches!(error.status, 403 | 404) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     async fn google_storage_token(&self) -> Result<String> {

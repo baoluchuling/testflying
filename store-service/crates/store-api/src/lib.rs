@@ -502,6 +502,10 @@ async fn connect_ws(
         && headers
             .get("x-apple-report-config-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let apple_report_open_supported = apple_report_config_supported
+        && headers
+            .get("x-apple-report-open-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     if screenshot {
         integrations::require_https_headers(&headers)?;
     }
@@ -544,6 +548,7 @@ async fn connect_ws(
                         transport::RegistrationContext {
                             firebase_supported,
                             apple_report_config_supported,
+                            apple_report_open_supported,
                             store_reports_supported,
                             upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),

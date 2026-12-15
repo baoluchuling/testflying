@@ -5,10 +5,11 @@ use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
 };
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
+use reqwest::{Client, StatusCode, Url};
 use rsa::{pkcs8::EncodePublicKey, Oaep, RsaPrivateKey, RsaPublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
@@ -23,6 +24,7 @@ use uuid::Uuid;
 const CREDENTIAL_LIMIT: usize = 4096;
 const CHALLENGE_LIFETIME: Duration = Duration::from_secs(120);
 const FILE: &str = "apple-report-credential.json";
+const APPLE_API: &str = "https://api.appstoreconnect.apple.com";
 type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Deserialize)]
@@ -44,6 +46,13 @@ enum Command {
     Challenge,
     Verify {
         app_id: String,
+    },
+    Open {
+        app_id: String,
+        challenge: Uuid,
+        encrypted_key: String,
+        nonce: String,
+        ciphertext: String,
     },
     Save {
         app_id: String,
@@ -204,6 +213,38 @@ impl State {
             json!({"status":last.unwrap_or(if stored {"configured"} else {"verify_required"}),"reportKeyConfigured":stored}),
         )
     }
+    fn report_request_path(&self, issuer: &str, app_id: &str) -> Result<PathBuf> {
+        let scope = hex::encode(Sha256::digest(format!("{issuer}\0{app_id}").as_bytes()));
+        Ok(self
+            .credential_directory()?
+            .join(format!("apple-report-request-{scope}")))
+    }
+    fn report_request(&self, issuer: &str, app_id: &str) -> Result<Option<String>> {
+        let path = self.report_request_path(issuer, app_id)?;
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Ok(metadata) if metadata.file_type().is_file() => {
+                let id = read_bounded(&path).map_err(|_| storage_error())?;
+                Ok(report_request_id(&id).map(str::to_owned))
+            }
+            _ => Err(storage_error()),
+        }
+    }
+    fn save_report_request(&self, issuer: &str, app_id: &str, id: &str) -> Result<()> {
+        let path = self.report_request_path(issuer, app_id)?;
+        self.report_request(issuer, app_id)?;
+        let mut candidate = NamedTempFile::new_in(path.parent().ok_or_else(storage_error)?)
+            .map_err(|_| storage_error())?;
+        candidate
+            .write_all(id.as_bytes())
+            .map_err(|_| storage_error())?;
+        candidate
+            .as_file()
+            .sync_all()
+            .map_err(|_| storage_error())?;
+        candidate.persist(path).map_err(|_| storage_error())?;
+        Ok(())
+    }
     async fn issue(&self) -> Result<Value> {
         let key = tokio::task::spawn_blocking(|| RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048))
             .await
@@ -224,8 +265,7 @@ impl State {
     }
     fn decode(
         &self,
-        node: &str,
-        app: &str,
+        aad: &str,
         id: Uuid,
         encrypted_key: &str,
         nonce: &str,
@@ -262,7 +302,6 @@ impl State {
             .map_err(|_| invalid())?;
         let ciphertext = hex::decode(ciphertext).map_err(|_| invalid())?;
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| invalid())?;
-        let aad = format!("testflying-apple-report-v1:{node}:{app}:{id}");
         let plaintext = cipher
             .decrypt(
                 &Nonce::from(nonce),
@@ -340,12 +379,24 @@ mod tests {
         let nonce = hex::encode(nonce);
         let ciphertext = hex::encode(ciphertext);
         let saved = state
-            .decode("node", "123", id, &key, &nonce, &ciphertext)
+            .decode(
+                &format!("testflying-apple-report-v1:node:123:{id}"),
+                id,
+                &key,
+                &nonce,
+                &ciphertext,
+            )
             .unwrap();
         assert_eq!(saved.key_id, "FIXTURE");
         assert_eq!(
             state
-                .decode("node", "123", id, &key, &nonce, &ciphertext)
+                .decode(
+                    &format!("testflying-apple-report-v1:node:123:{id}"),
+                    id,
+                    &key,
+                    &nonce,
+                    &ciphertext
+                )
                 .err()
                 .unwrap()
                 .code,
@@ -361,6 +412,103 @@ mod tests {
         let reopened = State::default();
         reopened.configure(&config, "node");
         assert_eq!(reopened.stored().unwrap().unwrap().key_id, "FIXTURE");
+    }
+
+    #[tokio::test]
+    async fn one_time_open_saves_only_the_apple_request_id_and_cannot_duplicate_it() {
+        use axum::{
+            extract::{Path as RoutePath, State as RouteState},
+            routing::{get, post},
+            Json, Router,
+        };
+        use std::sync::Arc;
+
+        let created = Arc::new(Mutex::new(Vec::<String>::new()));
+        let app = Router::new()
+            .route("/v1/apps/{app_id}/analyticsReportRequests", get(
+                |RoutePath(app_id): RoutePath<String>, RouteState(created): RouteState<Arc<Mutex<Vec<String>>>>| async move {
+                    let requests = if created.lock().unwrap().contains(&app_id) {
+                        vec![json!({"id":format!("request-{app_id}"),"attributes":{"accessType":"ONGOING","stoppedDueToInactivity":false}})]
+                    } else {
+                        Vec::new()
+                    };
+                    Json(json!({"data":requests}))
+                },
+            ))
+            .route("/v1/analyticsReportRequests", post(
+                |RouteState(created): RouteState<Arc<Mutex<Vec<String>>>>, Json(payload): Json<Value>| async move {
+                    assert_eq!(payload["data"]["type"], "analyticsReportRequests");
+                    assert_eq!(payload["data"]["attributes"]["accessType"], "ONGOING");
+                    assert_eq!(payload["data"]["relationships"]["app"]["data"]["type"], "apps");
+                    let id = payload["data"]["relationships"]["app"]["data"]["id"].as_str().unwrap();
+                    if id == "102" {
+                        return (StatusCode::FORBIDDEN, Json(json!({})));
+                    }
+                    created.lock().unwrap().push(id.to_owned());
+                    if id == "103" {
+                        (StatusCode::CONFLICT, Json(json!({})))
+                    } else {
+                        (StatusCode::CREATED, Json(json!({"data":{"id":format!("request-{id}")}})))
+                    }
+                },
+            ))
+            .with_state(created.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = apple_report_client().unwrap();
+        let (id, status) = open_ongoing_report(&client, &origin, "101", "temporary-fixture-admin")
+            .await
+            .unwrap();
+        assert_eq!((id.as_str(), status), ("request-101", "report_opened"));
+        assert_eq!(
+            open_ongoing_report(&client, &origin, "101", "fixture")
+                .await
+                .unwrap(),
+            (id.clone(), "ready")
+        );
+        assert_eq!(
+            open_ongoing_report(&client, &origin, "102", "fixture")
+                .await
+                .unwrap_err()
+                .code,
+            "apple_report_admin_required"
+        );
+        assert_eq!(
+            open_ongoing_report(&client, &origin, "103", "fixture")
+                .await
+                .unwrap(),
+            ("request-103".into(), "ready")
+        );
+        assert_eq!(*created.lock().unwrap(), ["101", "103"]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("connector.json");
+        fs::write(&config, b"fixture config").unwrap();
+        let state = State::default();
+        state.configure(&config, "fixture-node");
+        state
+            .persist(&Credential {
+                key_id: "SALES".into(),
+                private_key: "sales-fixture".into(),
+            })
+            .unwrap();
+        state.save_report_request("team", "101", &id).unwrap();
+        assert_eq!(
+            fs::read_to_string(state.report_request_path("team", "101").unwrap()).unwrap(),
+            id
+        );
+        let reopened = State::default();
+        reopened.configure(&config, "fixture-node");
+        assert_eq!(
+            reopened.report_request("team", "101").unwrap().as_deref(),
+            Some(id.as_str())
+        );
+        assert_eq!(reopened.report_request("other-team", "101").unwrap(), None);
+        assert_eq!(reopened.report_request("team", "103").unwrap(), None);
+        assert_eq!(reopened.stored().unwrap().unwrap().key_id, "SALES");
+        server.abort();
+        let _ = server.await;
     }
 }
 
@@ -388,6 +536,7 @@ impl Executor {
                 "The node is processing another report configuration request",
             )
         })?;
+        let opening = matches!(&command, Command::Open { .. });
         match command {
             Command::Status => state.status(),
             Command::Challenge => state.issue().await,
@@ -406,15 +555,47 @@ impl Executor {
                 encrypted_key,
                 nonce,
                 ciphertext,
+            }
+            | Command::Open {
+                app_id,
+                challenge,
+                encrypted_key,
+                nonce,
+                ciphertext,
             } => {
+                let purpose = if opening {
+                    "testflying-apple-report-open-v1"
+                } else {
+                    "testflying-apple-report-v1"
+                };
                 let credential = state.decode(
-                    &self.config.connector_id,
-                    &app_id,
+                    &format!(
+                        "{purpose}:{}:{app_id}:{challenge}",
+                        self.config.connector_id
+                    ),
                     challenge,
                     &encrypted_key,
                     &nonce,
                     &ciphertext,
                 )?;
+                if opening {
+                    let token = self.report_token(&credential)?;
+                    drop(credential);
+                    let (request_id, status) =
+                        open_ongoing_report(&apple_report_client()?, APPLE_API, &app_id, &token)
+                            .await?;
+                    let issuer = self
+                        .config
+                        .provider
+                        .apple_issuer_id
+                        .as_deref()
+                        .ok_or_else(invalid)?;
+                    state.save_report_request(issuer, &app_id, &request_id)?;
+                    *state.last_status.lock().unwrap() = Some("ready");
+                    let mut result = state.status()?;
+                    result["status"] = json!(status);
+                    return Ok(result);
+                }
                 let status = self.verify_apple_reports(&app_id, &credential).await?;
                 state.persist(&credential)?;
                 *state.last_status.lock().unwrap() = Some(status);
@@ -450,6 +631,14 @@ impl Executor {
         self.report_token(&self.report_credential()?)
     }
 
+    pub(crate) fn saved_apple_report_request(&self, app_id: &str) -> Option<String> {
+        let issuer = self.config.provider.apple_issuer_id.as_deref()?;
+        self.report_config
+            .report_request(issuer, app_id)
+            .ok()
+            .flatten()
+    }
+
     fn report_token(&self, credential: &Credential) -> Result<String> {
         if !valid_id(&credential.key_id, 40) {
             return Err(invalid());
@@ -478,66 +667,179 @@ impl Executor {
         app_id: &str,
         credential: &Credential,
     ) -> Result<&'static str> {
-        if !valid_id(app_id, 32) || !app_id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(invalid());
-        }
         let token = self.report_token(credential)?;
-        let unavailable = || {
-            error(
-                502,
-                "apple_report_upstream_unavailable",
-                "Apple report verification is temporarily unavailable",
-            )
-        };
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(15))
-            .build()
-            .map_err(|_| unavailable())?;
-        let mut response = client
-            .get(format!(
-                "https://api.appstoreconnect.apple.com/v1/apps/{app_id}/analyticsReportRequests"
-            ))
-            .query(&[("filter[accessType]", "ONGOING"), ("limit", "1")])
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|_| unavailable())?;
-        match response.status().as_u16() {
-            401 | 403 => {
-                return Err(error(
-                    422,
-                    "apple_report_permission_denied",
-                    "Apple rejected the report key; check its team and reporting role",
-                ))
-            }
-            404 => {
-                return Err(error(
-                    404,
-                    "apple_report_app_not_found",
-                    "Apple could not find the selected app",
-                ))
-            }
-            200 => {}
-            _ => return Err(unavailable()),
-        }
-        let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-            if chunk.len() > 64 * 1024 - data.len() {
-                return Err(unavailable());
-            }
-            data.extend_from_slice(&chunk);
-        }
-        let value: Value = serde_json::from_slice(&data).map_err(|_| unavailable())?;
-        let requests = value["data"].as_array().ok_or_else(unavailable)?;
-        if requests.iter().any(|r| {
-            r["attributes"]["accessType"] == "ONGOING"
-                && r["attributes"]["stoppedDueToInactivity"] == false
-        }) {
+        if find_ongoing_report(&apple_report_client()?, APPLE_API, app_id, &token)
+            .await?
+            .is_some()
+        {
             Ok("ready")
         } else {
             Ok("report_not_opened")
         }
+    }
+}
+
+fn unavailable() -> StoreError {
+    error(
+        502,
+        "apple_report_upstream_unavailable",
+        "Apple reporting is temporarily unavailable",
+    )
+}
+
+fn apple_report_client() -> Result<Client> {
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| unavailable())
+}
+
+fn report_request_id(value: &str) -> Option<&str> {
+    (!value.is_empty()
+        && value.len() <= 160
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte)))
+    .then_some(value)
+}
+
+async fn find_ongoing_report(
+    client: &Client,
+    origin: &str,
+    app_id: &str,
+    token: &str,
+) -> Result<Option<String>> {
+    if !valid_id(app_id, 32) || !app_id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let mut first = Url::parse(&format!(
+        "{origin}/v1/apps/{app_id}/analyticsReportRequests"
+    ))
+    .map_err(|_| unavailable())?;
+    first
+        .query_pairs_mut()
+        .append_pair("filter[accessType]", "ONGOING")
+        .append_pair("limit", "50");
+    let mut url = first.clone();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..8 {
+        if !seen.insert(url.clone()) {
+            return Err(unavailable());
+        }
+        let response = client
+            .get(url)
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        match response.status() {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                return Err(error(
+                    422,
+                    "apple_report_permission_denied",
+                    "Apple rejected the report key",
+                ));
+            }
+            StatusCode::NOT_FOUND => {
+                return Err(error(
+                    404,
+                    "apple_report_app_not_found",
+                    "Apple could not find the selected app",
+                ));
+            }
+            StatusCode::OK => {}
+            _ => return Err(unavailable()),
+        }
+        let page = apple_report_response(response).await?;
+        let requests = page["data"].as_array().ok_or_else(unavailable)?;
+        if let Some(request) = requests.iter().find(|request| {
+            request["attributes"]["accessType"] == "ONGOING"
+                && request["attributes"]["stoppedDueToInactivity"] == false
+        }) {
+            let id = request["id"]
+                .as_str()
+                .and_then(report_request_id)
+                .ok_or_else(unavailable)?;
+            return Ok(Some(id.to_owned()));
+        }
+        let Some(next) = page["links"]["next"].as_str() else {
+            return Ok(None);
+        };
+        url = first.join(next).map_err(|_| unavailable())?;
+        if url.origin() != first.origin()
+            || url.path() != first.path()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(unavailable());
+        }
+    }
+    Err(unavailable())
+}
+
+async fn apple_report_response(mut response: reqwest::Response) -> Result<Value> {
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
+        if chunk.len() > 64 * 1024 - data.len() {
+            return Err(unavailable());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&data).map_err(|_| unavailable())
+}
+
+async fn open_ongoing_report(
+    client: &Client,
+    origin: &str,
+    app_id: &str,
+    token: &str,
+) -> Result<(String, &'static str)> {
+    if let Some(id) = find_ongoing_report(client, origin, app_id, token).await? {
+        return Ok((id, "ready"));
+    }
+    let response = client
+        .post(format!("{origin}/v1/analyticsReportRequests"))
+        .bearer_auth(token)
+        .json(&json!({"data":{
+            "type":"analyticsReportRequests",
+            "attributes":{"accessType":"ONGOING"},
+            "relationships":{"app":{"data":{"type":"apps","id":app_id}}}
+        }}))
+        .send()
+        .await
+        .map_err(|_| unavailable())?;
+    match response.status() {
+        StatusCode::CREATED => {
+            let value = apple_report_response(response).await?;
+            let id = value["data"]["id"]
+                .as_str()
+                .and_then(report_request_id)
+                .ok_or_else(unavailable)?;
+            Ok((id.to_owned(), "report_opened"))
+        }
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(error(
+            422,
+            "apple_report_admin_required",
+            "An Apple Admin key is required to open ongoing reports",
+        )),
+        StatusCode::NOT_FOUND => Err(error(
+            404,
+            "apple_report_app_not_found",
+            "Apple could not find the selected app",
+        )),
+        StatusCode::CONFLICT => find_ongoing_report(client, origin, app_id, token)
+            .await?
+            .map(|id| (id, "ready"))
+            .ok_or_else(|| {
+                error(
+                    409,
+                    "apple_report_open_conflict",
+                    "Verify the report status before retrying",
+                )
+            }),
+        _ => Err(unavailable()),
     }
 }

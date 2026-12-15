@@ -603,6 +603,10 @@ async fn connection(
             "x-apple-report-config-protocol",
             header::HeaderValue::from_static("1"),
         );
+        request.headers_mut().insert(
+            "x-apple-report-open-protocol",
+            header::HeaderValue::from_static("1"),
+        );
     }
     let socket_config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
         .max_message_size(Some(crypto::MAX_RECORD_BYTES))

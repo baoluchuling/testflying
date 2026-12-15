@@ -59,6 +59,7 @@ struct Connection {
     catalog_supported: bool,
     firebase_supported: bool,
     apple_report_config_supported: bool,
+    apple_report_open_supported: bool,
     store_reports_supported: bool,
     upgrade_logs_supported: bool,
     close: watch::Sender<bool>,
@@ -80,6 +81,7 @@ pub struct Transport {
 pub(crate) struct RegistrationContext<'a> {
     pub firebase_supported: bool,
     pub apple_report_config_supported: bool,
+    pub apple_report_open_supported: bool,
     pub store_reports_supported: bool,
     pub upgrade_logs_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
@@ -248,6 +250,7 @@ impl Transport {
                 catalog_supported: false,
                 firebase_supported: false,
                 apple_report_config_supported: false,
+                apple_report_open_supported: false,
                 store_reports_supported: false,
                 upgrade_logs_supported: false,
                 close: watch::channel(false).0,
@@ -736,6 +739,14 @@ impl Transport {
             .is_some_and(|connection| connection.apple_report_config_supported)
     }
 
+    pub(crate) fn apple_report_open_supported(&self, node_id: &str) -> bool {
+        self.connections
+            .lock()
+            .unwrap()
+            .get(node_id)
+            .is_some_and(|connection| connection.apple_report_open_supported)
+    }
+
     pub(crate) async fn apple_report_config(
         &self,
         node_id: &str,
@@ -813,6 +824,15 @@ impl Transport {
                     "Upgrade the Store Connector before configuring Apple reports",
                 ));
             }
+            if matches!(&request, Outbound::AppleReport { action, .. } if action["type"] == "open")
+                && !connection.apple_report_open_supported
+            {
+                return Err(StoreError::new(
+                    409,
+                    "apple_report_open_upgrade_required",
+                    "Upgrade the Store Connector before opening Apple reports",
+                ));
+            }
             let pending = connection.pending.clone();
             pending.lock().unwrap().insert(
                 id.clone(),
@@ -850,6 +870,7 @@ impl Transport {
         let RegistrationContext {
             firebase_supported,
             apple_report_config_supported,
+            apple_report_open_supported,
             store_reports_supported,
             upgrade_logs_supported,
             screenshot_registry,
@@ -981,6 +1002,7 @@ impl Transport {
                     catalog_supported,
                     firebase_supported,
                     apple_report_config_supported,
+                    apple_report_open_supported,
                     store_reports_supported,
                     upgrade_logs_supported,
                 },
@@ -1266,7 +1288,8 @@ mod firebase_tests {
                     async_store_images_supported: true,
                     catalog_supported: true,
                     firebase_supported: supported,
-                    apple_report_config_supported: false,
+                    apple_report_config_supported: true,
+                    apple_report_open_supported: false,
                     store_reports_supported: false,
                     upgrade_logs_supported: false,
                     close,
@@ -1283,6 +1306,14 @@ mod firebase_tests {
         assert!(transport.connections.lock().unwrap()["fixture"].firebase_supported);
         // This replacement occurs after a caller took the positive capability snapshot.
         let (mut old_requests, pending) = insert(false);
+        assert_eq!(
+            transport
+                .apple_report_config("fixture", json!({"type":"open","appId":"123"}))
+                .await
+                .unwrap_err()
+                .code,
+            "apple_report_open_upgrade_required"
+        );
         assert_eq!(
             transport
                 .websocket_request("fixture", NodeRequest::Firebase(request()))

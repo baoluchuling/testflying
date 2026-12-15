@@ -14,6 +14,13 @@ pub(super) enum Command {
     Verify {
         app_id: String,
     },
+    Open {
+        app_id: String,
+        challenge: Uuid,
+        encrypted_key: String,
+        nonce: String,
+        ciphertext: String,
+    },
     Save {
         app_id: String,
         challenge: Uuid,
@@ -72,6 +79,7 @@ pub(super) async fn status(
     let apps = applications(&state, &id)?;
     let mut result = dispatch(&state, &id, json!({"type":"status"}), false).await?;
     result["apps"] = json!(apps);
+    result["canOpenReport"] = json!(state.transport.apple_report_open_supported(&id));
     Ok(Json(result))
 }
 
@@ -82,6 +90,11 @@ pub(super) async fn command(
 ) -> Result<Json<Value>> {
     let apps = applications(&state, &id)?;
     let owns = |app_id: &str| apps.iter().any(|app| app["appId"] == app_id);
+    let credential_action = if matches!(&command, Command::Open { .. }) {
+        "open"
+    } else {
+        "save"
+    };
     let (action, challenge) = match command {
         Command::Challenge if !apps.is_empty() => (json!({"type":"challenge"}), true),
         Command::Verify { app_id } if owns(&app_id) => {
@@ -93,13 +106,20 @@ pub(super) async fn command(
             encrypted_key,
             nonce,
             ciphertext,
+        }
+        | Command::Open {
+            app_id,
+            challenge,
+            encrypted_key,
+            nonce,
+            ciphertext,
         } if owns(&app_id)
             && valid_hex(&encrypted_key, 512, 512)
             && valid_hex(&nonce, 24, 24)
             && valid_hex(&ciphertext, 34, 8224) =>
         {
             (
-                json!({"type":"save","appId":app_id,"challenge":challenge,"encryptedKey":encrypted_key,"nonce":nonce,"ciphertext":ciphertext}),
+                json!({"type":credential_action,"appId":app_id,"challenge":challenge,"encryptedKey":encrypted_key,"nonce":nonce,"ciphertext":ciphertext}),
                 false,
             )
         }
@@ -134,6 +154,16 @@ async fn dispatch(state: &ApiState, id: &str, action: Value, challenge: bool) ->
                 422,
                 "apple_report_permission_denied",
                 "Apple 拒绝读取报表，请检查 Key 的团队归属和报表权限",
+            ),
+            "apple_report_admin_required" => (
+                422,
+                "apple_report_admin_required",
+                "Apple 要求使用同团队的 Admin Key 开通持续报表",
+            ),
+            "apple_report_open_conflict" => (
+                409,
+                "apple_report_open_conflict",
+                "Apple 返回冲突，请重新验证该应用的报表状态",
             ),
             "apple_report_app_not_found" => (
                 404,
@@ -172,7 +202,7 @@ async fn dispatch(state: &ApiState, id: &str, action: Value, challenge: bool) ->
     ) {
         if matches!(
             status,
-            "ready" | "report_not_opened" | "configured" | "verify_required"
+            "ready" | "report_opened" | "report_not_opened" | "configured" | "verify_required"
         ) {
             return Ok(json!({"status":status,"reportKeyConfigured":configured}));
         }
