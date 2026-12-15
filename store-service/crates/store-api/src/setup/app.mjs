@@ -29,13 +29,14 @@ const screenshotSettings = bindScreenshotSettings(request, () => $("setupForm").
 const accounts = bindAccounts(request, () => $("setupForm").hidden ? undefined : session, workspace, values => nodeOverview.setAccounts(values));
 const screenshotSkill = bindScreenshotSkill(request, () => $("setupForm").hidden ? undefined : session);
 const storeUpgrades = bindStoreUpgrades(request, () => $("setupForm").hidden ? undefined : session, () => nodeOverview.refresh());
-const appleReports = bindAppleReports(request, () => $("setupForm").hidden ? undefined : session, workspace);
+const appleReports = bindAppleReports(request, () => $("setupForm").hidden ? undefined : session, workspace,
+  (id, result) => nodeOverview.setAppleReportStatus(id, result));
 const nodeOverview = bindNodeOverview(request, () => $("setupForm").hidden ? undefined : session, (updated) => {
   const store = $("connector").value, screenshot = $("screenshotNode").value;
   nodes = updated; renderNodes(store); renderScreenshotNodes(screenshot);
-}, installNode, (message) => workspace.showToast(message), appleReports.open);
+}, installNode, (message) => workspace.showToast(message));
 
-function installNode(node, source) {
+function installNode(node, source, reports = false) {
   if (!session || !node.enabled || creatingNode || screenshotDownloading || (selectedInstallId && $("downloadButton").disabled)) return;
   if (node.kind === "screenshot") {
     if (screenshotDownloading) return;
@@ -52,7 +53,9 @@ function installNode(node, source) {
   $("nodeInstallHeading").textContent = "安装商店节点";
   $("nodeInstallIdentity").textContent = `当前节点：${node.name}`;
   $("status").hidden = true;
-  workspace.openNodeInstaller(source);
+  if (workspace.openNodeInstaller(source)) {
+    appleReports.attach(node, nodeOverview.supportsAppleReports(node), reports, nodeOverview.appleReportStatus(node.connectorId));
+  }
 }
 
 function setCreating(active) {
@@ -335,6 +338,7 @@ function resetSession({ forgetAccounts = true } = {}) {
   sessionActivity.stop();
   creatingNode = false; screenshotDownloading = false; selectedInstallId = "";
   workspace.reset();
+  appleReports.reset();
   nodeOverview.reset();
   if (session) {
     session.controller.abort();

@@ -1,10 +1,45 @@
-export function bindNodeOverview(request, getSession, onNodes, onInstall, notify, onAppleReports) {
+import { appleReportKeyState } from "./apple-reports.mjs";
+
+export function bindNodeOverview(request, getSession, onNodes, onInstall, notify) {
   const $ = (id) => document.getElementById(id);
   let nodes = [], filter = "all", busy = false, creationPending = false, epoch = 0;
   const installing = new Set();
   const rowViews = new Map();
+  const appleReportStates = new Map();
   let accounts = null;
   const labels = { current: "已是最新", outdated: "需要升级", newer: "高于发布版本", unknown: "待确认版本" };
+
+  function supportsAppleReports(node) {
+    return node.kind !== "screenshot" && (accounts
+      ? accounts.some(account => account.storeConnectorId === node.connectorId && account.platform === "ios" &&
+          !["not_configured", "unsupported"].includes(account.catalogStatus))
+      : node.appleReportConfigSupported === true);
+  }
+
+  function reportSnapshot(result) {
+    return result?.unavailable ? {unavailable:true} : {reportKeyConfigured:result?.reportKeyConfigured === true};
+  }
+
+  async function refreshReportKeys(active, current, onlyMissing = false) {
+    const candidates = nodes.filter(node => node.enabled && node.connected && node.appleReportConfigSupported &&
+      supportsAppleReports(node) && (!onlyMissing || !appleReportStates.has(node.connectorId)));
+    for (let offset = 0; offset < candidates.length; offset += 4) {
+      if (current !== epoch || active.signal.aborted) return;
+      const group = candidates.slice(offset, offset + 4).map(node => ({
+        id: node.connectorId,
+        saved: appleReportStates.get(node.connectorId),
+      }));
+      const results = await Promise.allSettled(group.map(({id}) =>
+        request(active, `connectors/${encodeURIComponent(id)}/apple-report-config`)));
+      if (current !== epoch || active.signal.aborted) return;
+      group.forEach(({id, saved}, index) => {
+        if (appleReportStates.get(id) !== saved) return;
+        const result = results[index];
+        appleReportStates.set(id, reportSnapshot(result.status === "fulfilled" ? result.value : {unavailable:true}));
+      });
+      render();
+    }
+  }
 
   function updated() {
     const now = new Date(), time = $("nodeOverviewUpdated");
@@ -51,14 +86,18 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
       if (status === "identity_changed") value.title = "账号身份已变化，请确认配置";
       line.append(value); configuration.append(line);
     }
-    if (node.kind !== "screenshot" && onAppleReports && accounts?.some(account => account.storeConnectorId === node.connectorId && account.platform === "ios" && account.catalogStatus !== "not_configured")) {
-      const report = element("button", "quiet node-report-action", "Apple 报表");
+    if (supportsAppleReports(node)) {
+      const [label, state] = appleReportKeyState(node, appleReportStates.get(node.connectorId));
+      const report = element("button", "quiet node-report-action");
+      const badge = element("span", "apple-report-state", label); badge.dataset.state = state;
+      report.append(element("span", "", "报表"), badge);
       report.id = `node-report-${node.connectorId}`;
       report.type = "button";
-      report.disabled = !node.enabled || !node.connected;
+      report.disabled = !node.enabled || creationPending || installing.size > 0;
+      report.setAttribute("aria-label", `Apple 报表 ${node.name} · ${label}`);
       report.setAttribute("aria-haspopup","dialog");
-      report.setAttribute("aria-controls","appleReportsDialog");
-      report.addEventListener("click", () => onAppleReports(node, report));
+      report.setAttribute("aria-controls","nodeInstallDialog");
+      report.addEventListener("click", () => onInstall(node, report, true));
       configuration.append(report);
     }
     const version = cell("上报版本", node.connectorVersion || "未上报", "node-version");
@@ -83,9 +122,9 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
     $("nodeCountOutdated").textContent = nodes.filter((node) => node.enabled && node.versionStatus === "outdated").length;
     const visible = nodes.filter((node) => filter === "all" || node.kind === filter);
     const host = $("nodeOverviewRows"), ids = new Set(nodes.map(node => node.connectorId));
-    for (const [id, view] of rowViews) if (!ids.has(id)) { view.element.remove(); rowViews.delete(id); }
+    for (const [id, view] of rowViews) if (!ids.has(id)) { view.element.remove(); rowViews.delete(id); appleReportStates.delete(id); }
     for (const [index, node] of nodes.entries()) {
-      const key = JSON.stringify([node, accounts?.filter(account => account.storeConnectorId === node.connectorId), creationPending, [...installing]]);
+      const key = JSON.stringify([node, accounts?.filter(account => account.storeConnectorId === node.connectorId), appleReportStates.get(node.connectorId), creationPending, [...installing]]);
       let view = rowViews.get(node.connectorId);
       if (!view || view.key !== key) {
         const next = row(node); view?.element.replaceWith(next);
@@ -113,6 +152,7 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
       accounts = accountResult.status === "fulfilled" ? accountResult.value.accounts : null;
       if (accountResult.status === "rejected") notify("账号配置读取失败，请重试。");
       nodes = result.connectors; onNodes(nodes);
+      void refreshReportKeys(active, current);
       updated();
       $("nodeOverviewStatus").textContent = "离线节点的上报版本仅供参考";
     } catch (error) {
@@ -134,12 +174,22 @@ export function bindNodeOverview(request, getSession, onNodes, onInstall, notify
   $("nodeOverviewRefresh").addEventListener("click", refresh);
   return {
     refresh,
-    setAccounts(values) { accounts = values; render(); },
+    supportsAppleReports,
+    appleReportStatus(id) { return appleReportStates.get(id); },
+    setAppleReportStatus(id, result) { appleReportStates.set(id, reportSnapshot(result)); render(); },
+    setAccounts(values) {
+      accounts = values;
+      render();
+      const active = getSession();
+      if (active && document.querySelector(".shell").dataset.page === "nodes" && !busy) {
+        void refreshReportKeys(active, epoch, true);
+      }
+    },
     setCreating(active) { creationPending = active; render(); },
     setInstalling(id, active) { if (active) installing.add(id); else installing.delete(id); render(); },
     show(initial, reveal = false) { nodes = initial; if (reveal) filter = "all"; updated(); $("nodeOverviewWorkspace").hidden = false; $("nodeOverviewStatus").textContent = "离线节点的上报版本仅供参考"; render(); },
     reset() {
-      epoch++; busy = false; creationPending = false; nodes = []; accounts = null; filter = "all"; installing.clear(); rowViews.clear(); $("nodeOverviewRows").replaceChildren();
+      epoch++; busy = false; creationPending = false; nodes = []; accounts = null; filter = "all"; installing.clear(); rowViews.clear(); appleReportStates.clear(); $("nodeOverviewRows").replaceChildren();
       $("nodeOverviewUpdated").textContent = ""; $("nodeOverviewUpdated").removeAttribute("datetime"); $("nodeOverviewUpdated").hidden = true;
       $("nodeOverviewWorkspace").hidden = true; $("nodeOverviewStatus").textContent = ""; render();
     },

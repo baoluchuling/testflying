@@ -28,15 +28,32 @@ const labels = {
   ready: "报表已开通，读取权限验证通过。",
   report_opened: "已开通持续报表。Apple 通常在 1–2 天内生成首批文件。",
   report_not_opened: "凭据已通过验证，所选应用尚未开通持续报表。",
-  configured: "已保存报表 Key，可以重新验证。",
-  verify_required: "可先验证现有 Key，有报表权限就无需补充。",
 };
 
-export function bindAppleReports(request, getSession, workspace) {
+export function appleReportKeyState(node, result) {
+  if (!node.enabled) return ["已停用", "neutral"];
+  if (!node.connected) return ["节点离线", "neutral"];
+  if (!node.appleReportConfigSupported) return ["需升级节点", "pending"];
+  if (result?.unavailable) return ["读取失败", "error"];
+  if (!result) return ["待查询", "neutral"];
+  return result.reportKeyConfigured ? ["已配独立 Key", "ready"] : ["未配独立 Key", "pending"];
+}
+
+export function bindAppleReports(request, getSession, workspace, onStatus = () => {}) {
   const $ = id => document.getElementById(id);
-  const dialog = $("appleReportsDialog");
+  const dialog = $("nodeInstallDialog");
+  const tabs = $("nodeInstallTabs");
+  const packageTab = $("nodeInstallPackageTab");
+  const reportsTab = $("nodeInstallReportsTab");
+  const packagePanel = $("nodeInstallPackage");
+  const reportsPanel = $("nodeInstallReports");
+  const footer = $("nodeInstallFooter");
   const form = $("appleReportsForm");
   const app = $("appleReportsApp");
+  const appField = $("appleReportsAppField");
+  const appStateRow = $("appleReportsAppStateRow");
+  const appState = $("appleReportsAppState");
+  const keyState = $("appleReportsKeyState");
   const keyId = $("appleReportsKeyId");
   const file = $("appleReportsFile");
   const status = $("appleReportsStatus");
@@ -51,7 +68,7 @@ export function bindAppleReports(request, getSession, workspace) {
   let context;
 
   function current(value) {
-    return context === value && dialog.open && !value.active.signal.aborted;
+    return context === value && dialog.open && dialog.dataset.closing !== "true" && !value.active.signal.aborted;
   }
   function show(message, error = false) {
     status.textContent = message;
@@ -63,36 +80,89 @@ export function bindAppleReports(request, getSession, workspace) {
     openOngoing.disabled = blocked || !adminFile.files.length || !adminKeyId.validity.valid;
     save.disabled = blocked || !file.files.length || !keyId.validity.valid;
   }
-  async function open(node, source) {
-    const active = getSession();
-    if (!active || !workspace.openAppleReports(source)) return;
-    const value = { active, nodeId: node.connectorId, path: `connectors/${encodeURIComponent(node.connectorId)}/apple-report-config`, busy: false };
-    context = value;
+  function renderKey(node, result) {
+    const [label, state] = appleReportKeyState(node, result);
+    keyState.textContent = label;
+    keyState.dataset.state = state;
+  }
+  function renderApp(value) {
+    const result = value.byApp.get(app.value);
+    appState.textContent = result === "report_not_opened" ? "尚未开通" : result ? "已开通" : "待验证";
+    appState.dataset.state = result === "report_not_opened" ? "pending" : result ? "ready" : "neutral";
+  }
+  function selectTab(report) {
+    if (report && tabs.hidden) return;
+    packageTab.setAttribute("aria-selected", String(!report));
+    reportsTab.setAttribute("aria-selected", String(report));
+    packageTab.tabIndex = report ? -1 : 0;
+    reportsTab.tabIndex = report ? 0 : -1;
+    packagePanel.hidden = footer.hidden = report;
+    reportsPanel.hidden = !report;
+    dialog.querySelector(".install-body").scrollTop = 0;
+    if (report && context) void load(context);
+  }
+  function reset() {
+    context = undefined;
+    tabs.hidden = true;
+    selectTab(false);
     form.reset();
     openForm.reset();
     form.hidden = true;
     openForm.hidden = true;
+    appField.hidden = true;
+    appStateRow.hidden = true;
     openHint.hidden = true;
     upgrade.hidden = true;
     app.replaceChildren();
-    $("appleReportsIdentity").textContent = `${node.name} · ${node.connectorVersion || "版本未上报"}`;
+    app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = false;
+    show("");
+  }
+  function attach(node, available, report = false, snapshot) {
+    reset();
+    const active = getSession();
+    if (!available || !active) return;
+    context = { active, node, path: `connectors/${encodeURIComponent(node.connectorId)}/apple-report-config`, busy: false, ready: false, byApp: new Map() };
+    tabs.hidden = false;
+    renderKey(node, snapshot);
+    selectTab(report);
+  }
+  async function load(value) {
+    if (!current(value) || value.busy || value.ready) return;
+    const {node} = value;
+    if (!node.connected) {
+      show("节点重新连接后可查询报表配置。");
+      return;
+    }
     if (!node.appleReportConfigSupported) {
       show("请先在「节点升级」中升级此节点。节点重连后即可配置。");
       upgrade.hidden = false;
       return;
     }
+    value.busy = true;
     show("正在读取报表配置…");
     try {
-      const result = await request(active, value.path);
+      const result = await request(value.active, value.path);
       if (!current(value)) return;
+      value.ready = true;
+      renderKey(node, result);
+      onStatus(node.connectorId, result);
       for (const item of result.apps) app.add(new Option(item.name || item.bundleIdentifier, item.appId));
-      form.hidden = !app.value;
-      openForm.hidden = !app.value || !result.canOpenReport;
-      openHint.hidden = !app.value || result.canOpenReport;
-      show(app.value ? labels[result.status] : "请先刷新此节点的 iOS 应用列表。");
-      updateControls();
+      const hasApp = Boolean(app.value);
+      appField.hidden = appStateRow.hidden = form.hidden = !hasApp;
+      openForm.hidden = !hasApp || !result.canOpenReport;
+      openHint.hidden = !hasApp || result.canOpenReport;
+      renderApp(value);
+      show(hasApp ? "" : "请先刷新此节点的 iOS 应用列表。");
     } catch (err) {
-      if (current(value)) show(err.message, true);
+      if (current(value)) {
+        renderKey(node, {unavailable:true});
+        show(err.message || "报表配置读取失败。", true);
+      }
+    } finally {
+      if (context === value) {
+        value.busy = false;
+        updateControls();
+      }
     }
   }
   async function apply(type) {
@@ -115,7 +185,7 @@ export function bindAppleReports(request, getSession, workspace) {
         if (opening) openForm.reset();
         const {publicKey, challenge} = await request(value.active, value.path, {method: "POST", body: {type: "challenge"}});
         if (!current(value)) return;
-        body = await encryptAppleReportKey(publicKey, challenge, value.nodeId, appId, {
+        body = await encryptAppleReportKey(publicKey, challenge, value.node.connectorId, appId, {
           keyId: selectedId, privateKey: await selectedFile.text(),
         }, type);
         if (!current(value)) return;
@@ -125,7 +195,12 @@ export function bindAppleReports(request, getSession, workspace) {
       if (type === "save") {
         file.value = "";
         keyId.value = "";
+        value.byApp.clear();
       }
+      renderKey(value.node, result);
+      onStatus(value.node.connectorId, result);
+      if (Object.hasOwn(labels, result.status)) value.byApp.set(appId, result.status);
+      renderApp(value);
       show(labels[result.status] || "已保存");
     } catch (err) {
       if (current(value)) show(err.message || "报表配置失败", true);
@@ -138,16 +213,27 @@ export function bindAppleReports(request, getSession, workspace) {
     }
   }
   form.addEventListener("submit", event => { event.preventDefault(); void apply("save"); });
+  app.addEventListener("change", () => {
+    if (!context) return;
+    renderApp(context);
+    show("");
+  });
   verify.addEventListener("click", () => void apply("verify"));
   openForm.addEventListener("submit", event => { event.preventDefault(); void apply("open"); });
   openForm.addEventListener("input", updateControls);
-  upgrade.addEventListener("click", () => void workspace.openUpgradeFromAppleReports());
+  upgrade.addEventListener("click", () => void workspace.openUpgradeFromInstaller());
   form.addEventListener("input", updateControls);
-  dialog.addEventListener("close", () => {
-    openForm.reset();
-    context = undefined;
-    form.reset();
-    app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = false;
+  packageTab.addEventListener("click", () => selectTab(false));
+  reportsTab.addEventListener("click", () => selectTab(true));
+  tabs.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const report = event.key === "End" || (event.key !== "Home" && event.target === packageTab);
+    selectTab(report);
+    (report ? reportsTab : packageTab).focus();
   });
-  return {open};
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) reset();
+  });
+  return {attach, reset};
 }

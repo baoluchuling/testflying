@@ -204,29 +204,6 @@
       </form>
     </div>
   </dialog>
-  <dialog id="appleReportsDialog" class="node-install-dialog account-dialog" aria-labelledby="appleReportsHeading">
-    <header class="install-header"><h2 id="appleReportsHeading">Apple 报表配置</h2><button id="appleReportsClose" type="button" class="quiet icon-button" aria-label="关闭 Apple 报表配置"><img src="./icon-x.svg" alt=""></button></header>
-    <div class="install-body">
-      <p id="appleReportsIdentity" class="hint"></p>
-      <p id="appleReportsStatus" class="account-feedback" role="status" aria-live="polite"></p>
-      <button id="appleReportsUpgrade" type="button" class="quiet" hidden>查看节点升级</button>
-      <form id="appleReportsForm" hidden>
-        <label for="appleReportsApp">iOS 应用</label><select id="appleReportsApp"></select>
-        <label for="appleReportsKeyId">报表 Key ID</label><input id="appleReportsKeyId" maxlength="40" autocomplete="off" pattern="[A-Za-z0-9]+" required>
-        <label for="appleReportsFile">报表 Key 私钥</label><input id="appleReportsFile" type="file" accept=".p8" required>
-        <p class="hint">使用与现有 Apple 凭据同团队的 Key。凭据加密发送到节点，由节点验证并保存。</p>
-        <div class="apple-report-actions"><button id="appleReportsVerify" type="button" class="quiet">验证现有 Key</button><button id="appleReportsSave" type="submit">保存并验证</button></div>
-      </form>
-      <p id="appleReportsOpenHint" class="hint" hidden>升级商店节点后可以在这里开通持续报表。</p>
-      <form id="appleReportsOpenForm" hidden>
-        <h3>开通持续报表</h3>
-        <label for="appleReportsAdminKeyId">Admin Key ID</label><input id="appleReportsAdminKeyId" maxlength="40" autocomplete="off" pattern="[A-Za-z0-9]+" required>
-        <label for="appleReportsAdminFile">Admin 私钥（.p8）</label><input id="appleReportsAdminFile" type="file" accept=".p8" required>
-        <p class="hint">仅本次开通使用。后续下载继续使用原有报表 Key。</p>
-        <div class="apple-report-actions"><button id="appleReportsOpenOngoing" type="submit">开通持续报表</button></div>
-      </form>
-    </div>
-  </dialog>
   <dialog id="nodeCreateDialog" class="node-install-dialog account-dialog node-create-dialog" aria-labelledby="nodeCreateHeading" data-create-kind="store">
     <header class="install-header"><h2 id="nodeCreateHeading">添加节点</h2><button id="nodeCreateClose" type="button" class="quiet icon-button" aria-label="关闭添加节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
     <div class="install-body">
@@ -238,8 +215,13 @@
   </dialog>
   <dialog id="nodeInstallDialog" class="node-install-dialog" aria-labelledby="nodeInstallHeading" data-install-kind="store">
     <header class="install-header"><h2 id="nodeInstallHeading">安装节点</h2><button id="nodeInstallClose" type="button" class="quiet icon-button" aria-label="关闭安装节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
+    <div id="nodeInstallTabs" class="install-tabs" role="tablist" aria-label="商店节点设置" hidden>
+      <button id="nodeInstallPackageTab" type="button" role="tab" aria-selected="true" aria-controls="nodeInstallPackage">安装程序</button>
+      <button id="nodeInstallReportsTab" type="button" role="tab" aria-selected="false" aria-controls="nodeInstallReports" tabindex="-1">Apple 报表</button>
+    </div>
     <div class="install-body">
       <p id="nodeInstallIdentity" class="inspector-account"></p>
+      <section id="nodeInstallPackage" role="tabpanel" aria-labelledby="nodeInstallPackageTab">
       <div id="nodeInstallStatus"></div>
       <form id="setupForm" data-install-section="store" hidden>
         <section class="install-form-fields">
@@ -266,6 +248,34 @@
           </div>
         </section>
       </form>
+      </section>
+      <section id="nodeInstallReports" role="tabpanel" aria-labelledby="nodeInstallReportsTab" hidden>
+        <dl class="apple-report-summary">
+          <div><dt>报表 Key</dt><dd id="appleReportsKeyState" class="apple-report-state"></dd></div>
+          <div id="appleReportsAppStateRow" hidden><dt>所选应用</dt><dd id="appleReportsAppState" class="apple-report-state"></dd></div>
+        </dl>
+        <p id="appleReportsStatus" class="account-feedback" role="status" aria-live="polite"></p>
+        <button id="appleReportsUpgrade" type="button" class="quiet" hidden>查看节点升级</button>
+        <div id="appleReportsAppField" class="apple-report-app" hidden>
+          <div><label for="appleReportsApp">iOS 应用</label><select id="appleReportsApp"></select></div>
+          <button id="appleReportsVerify" type="button" class="quiet">验证现有 Key</button>
+        </div>
+        <form id="appleReportsForm" class="apple-report-form" hidden>
+          <h3>日常下载凭据</h3>
+          <label for="appleReportsKeyId">报表 Key ID</label><input id="appleReportsKeyId" maxlength="40" autocomplete="off" pattern="[A-Za-z0-9]+" required>
+          <label for="appleReportsFile">报表 Key 私钥</label><input id="appleReportsFile" type="file" accept=".p8" required>
+          <p class="hint">使用同团队的报表 Key，凭据加密发送到节点并保存。</p>
+          <div class="apple-report-actions"><button id="appleReportsSave" type="submit">保存并验证</button></div>
+        </form>
+        <p id="appleReportsOpenHint" class="hint" hidden>升级商店节点后可以在这里开通持续报表。</p>
+        <form id="appleReportsOpenForm" class="apple-report-form" hidden>
+          <h3>开通持续报表</h3>
+          <label for="appleReportsAdminKeyId">Admin Key ID</label><input id="appleReportsAdminKeyId" maxlength="40" autocomplete="off" pattern="[A-Za-z0-9]+" required>
+          <label for="appleReportsAdminFile">Admin 私钥（.p8）</label><input id="appleReportsAdminFile" type="file" accept=".p8" required>
+          <p class="hint">仅本次开通使用。后续下载继续使用原有报表 Key。</p>
+          <div class="apple-report-actions"><button id="appleReportsOpenOngoing" type="submit">开通持续报表</button></div>
+        </form>
+      </section>
       <section id="screenshotWorkspace" data-install-section="screenshot" hidden>
         <h3>截图节点部署</h3>
         <p class="muted">下载绑定截图节点的 macOS · Apple Silicon（arm64）部署包。项目与模拟器在对应 Mac 上配置。</p>
@@ -276,7 +286,7 @@
       </section>
 
     </div>
-    <footer class="install-footer">
+    <footer id="nodeInstallFooter" class="install-footer">
       <p><img src="./icon-lock.svg" alt="">安装包含节点凭据，请妥善保管。</p>
       <button id="downloadButton" data-install-section="store" type="submit" form="setupForm">生成并下载安装包</button>
       <button id="screenshotDownload" data-install-section="screenshot" type="button" disabled>下载 macOS 部署包</button>

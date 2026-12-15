@@ -98,8 +98,6 @@ export function bindWorkspace(onNavigate = () => {}) {
     () => { document.getElementById("nodeCreateStatus").append(status, screenshotStatus); status.hidden = true; screenshotStatus.textContent = ""; },
     () => document.getElementById("globalStatus").append(status, screenshotStatus));
   const closeUpgrade = bindOverlay(document.getElementById("storeUpgradeDialog"), document.getElementById("storeUpgradeOpen"), document.getElementById("storeUpgradeClose"), "node-upgrade-open");
-  const closeAppleReports = bindOverlay(document.getElementById("appleReportsDialog"), null, document.getElementById("appleReportsClose"), "node-install-open",
-    undefined, () => document.getElementById("appleReportsForm").reset());
   const closeAccountAndroid = bindOverlay(document.getElementById("accountAndroidDialog"), document.getElementById("accountAddAndroid"), document.getElementById("accountAndroidClose"), "account-overlay-open", undefined, undefined, "accounts");
   const closeAccountScreenshot = bindOverlay(document.getElementById("accountScreenshotDialog"), document.getElementById("accountScreenshotOpen"), document.getElementById("accountScreenshotClose"), "account-overlay-open", undefined, undefined, "accounts");
   const closePlayReportSource = bindOverlay(document.getElementById("playReportSourceDialog"), document.getElementById("playReportSourceOpen"), document.getElementById("playReportSourceClose"), "account-overlay-open", undefined, undefined, "accounts");
@@ -152,7 +150,6 @@ export function bindWorkspace(onNavigate = () => {}) {
     }
     closeInstaller(false);
     closeNodeCreator(false);
-    closeAppleReports(false);
     closeUpgrade(false);
     closeAccountPanels();
     clearToast();
@@ -195,7 +192,6 @@ export function bindWorkspace(onNavigate = () => {}) {
       closeInstaller(false);
       closeNodeCreator(false);
       closeUpgrade(false);
-      closeAppleReports(false);
       closeAccountPanels();
       clearToast();
       unlocked = false; selected = "accounts"; settingsView = "screenshot";
@@ -210,9 +206,8 @@ export function bindWorkspace(onNavigate = () => {}) {
     closePlayReportSource,
     closeNodeCreator,
     openNodeInstaller(source) { return closeInstaller.open(source); },
-    openAppleReports(source) { return closeAppleReports.open(source); },
-    async openUpgradeFromAppleReports() {
-      await closeAppleReports();
+    async openUpgradeFromInstaller() {
+      await closeInstaller();
       closeUpgrade.open();
     },
     showScreenshotFeedback() { document.getElementById("globalStatus").append(screenshotStatus); },
