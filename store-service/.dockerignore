@@ -12,9 +12,7 @@ docs/*
 !docs/store-api.md
 !docs/openapi.yaml
 examples
-scripts/*
-!scripts/screenshot_connector.py
-!scripts/managed_workspace.py
+scripts
 *.p8
 *.pem
 *-service-account.json
