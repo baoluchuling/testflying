@@ -61,6 +61,7 @@ struct Connection {
     apple_report_config_supported: bool,
     apple_report_open_supported: bool,
     store_reports_supported: bool,
+    store_report_refresh_supported: bool,
     upgrade_logs_supported: bool,
     close: watch::Sender<bool>,
     screenshot_wake: watch::Sender<()>,
@@ -83,6 +84,7 @@ pub(crate) struct RegistrationContext<'a> {
     pub apple_report_config_supported: bool,
     pub apple_report_open_supported: bool,
     pub store_reports_supported: bool,
+    pub store_report_refresh_supported: bool,
     pub upgrade_logs_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
     pub catalog_registry: Option<(&'a Registry, &'a str)>,
@@ -252,6 +254,7 @@ impl Transport {
                 apple_report_config_supported: false,
                 apple_report_open_supported: false,
                 store_reports_supported: false,
+                store_report_refresh_supported: false,
                 upgrade_logs_supported: false,
                 close: watch::channel(false).0,
                 screenshot_wake: watch::channel(()).0,
@@ -801,6 +804,16 @@ impl Transport {
                     "Upgrade the Store Connector to download reports",
                 ));
             }
+            if matches!(&request, Outbound::StoreReport(report)
+                if matches!(&report.store_report.action, store_provider::reports::Action::Refresh { .. }))
+                && !connection.store_report_refresh_supported
+            {
+                return Err(StoreError::new(
+                    409,
+                    "store_report_refresh_upgrade_required",
+                    "Upgrade the Store Connector before refreshing reports",
+                ));
+            }
             if matches!(&request, Outbound::UpgradeLog(_)) && !connection.upgrade_logs_supported {
                 return Err(StoreError::new(
                     409,
@@ -872,6 +885,7 @@ impl Transport {
             apple_report_config_supported,
             apple_report_open_supported,
             store_reports_supported,
+            store_report_refresh_supported,
             upgrade_logs_supported,
             screenshot_registry,
             catalog_registry,
@@ -1004,6 +1018,7 @@ impl Transport {
                     apple_report_config_supported,
                     apple_report_open_supported,
                     store_reports_supported,
+                    store_report_refresh_supported,
                     upgrade_logs_supported,
                 },
             );
@@ -1291,6 +1306,7 @@ mod firebase_tests {
                     apple_report_config_supported: true,
                     apple_report_open_supported: false,
                     store_reports_supported: false,
+                    store_report_refresh_supported: false,
                     upgrade_logs_supported: false,
                     close,
                     screenshot_wake,

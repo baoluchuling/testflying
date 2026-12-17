@@ -24,6 +24,7 @@ struct Catalog {
     query: Query,
     expires: Instant,
     files: Vec<Entry>,
+    refresh_only: bool,
 }
 
 struct Entry {
@@ -39,12 +40,13 @@ struct Downloaded {
 }
 
 impl Catalog {
-    fn new(scope: Scope, query: Query, files: Vec<Entry>) -> Self {
+    fn new(scope: Scope, query: Query, files: Vec<Entry>, refresh_only: bool) -> Self {
         Self {
             scope,
             query,
             expires: Instant::now() + CACHE_TTL,
             files,
+            refresh_only,
         }
     }
 
@@ -141,6 +143,7 @@ impl Executor {
         let scope = &request.store_report.scope;
         let operation = match &request.store_report.action {
             Action::List { .. } => "list",
+            Action::Refresh { .. } => "refresh",
             Action::Open { .. } => "open",
             Action::Read { .. } => "read",
         };
@@ -193,7 +196,8 @@ impl Executor {
             ));
         }
         match &command.action {
-            Action::List { query } => self.list_reports(scope, query.clone()).await,
+            Action::List { query } => self.list_reports(scope, query.clone(), false).await,
+            Action::Refresh { query } => self.list_reports(scope, query.clone(), true).await,
             Action::Open { file_id } => self.open_report(scope, file_id).await,
             Action::Read {
                 file_id,
@@ -207,6 +211,7 @@ impl Executor {
         &self,
         scope: &Scope,
         mut query: Query,
+        refresh: bool,
     ) -> Result<serde_json::Value, StoreError> {
         query.validate(scope.platform)?;
         let _work = {
@@ -215,10 +220,13 @@ impl Executor {
             if work.is_ok() {
                 ReportCache::prune(&mut catalogs);
             }
-            if let Some(catalog) = catalogs
-                .iter()
-                .find(|c| &c.scope == scope && c.query == query && c.expires > Instant::now())
-            {
+            if let Some(catalog) = catalogs.iter().find(|c| {
+                !refresh
+                    && !c.refresh_only
+                    && &c.scope == scope
+                    && c.query == query
+                    && c.expires > Instant::now()
+            }) {
                 return Ok(catalog_response(catalog));
             }
             let work = work.map_err(|_| busy())?;
@@ -287,7 +295,7 @@ impl Executor {
                 downloaded: None,
             })
             .collect();
-        let catalog = Catalog::new(scope.clone(), query, files);
+        let catalog = Catalog::new(scope.clone(), query, files, refresh);
         let reply = catalog_response(&catalog);
         self.report_cache.catalogs.lock().await.push(catalog);
         Ok(reply)
@@ -473,7 +481,7 @@ mod tests {
             })
             .into_iter()
             .collect();
-        Catalog::new(scope, query, files)
+        Catalog::new(scope, query, files, false)
     }
 
     fn cache_file(catalog: &mut Catalog) {
@@ -481,6 +489,132 @@ mod tests {
         file.write_all(b"abc").unwrap();
         let id = catalog.files[0].info.file_id.clone();
         catalog.cache_file(&id, File::from_std(file)).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn refresh_queries_apple_and_opens_a_new_file_without_replacing_the_regular_cache() {
+        use axum::{routing::get, Json, Router};
+        use p256::pkcs8::{EncodePrivateKey, LineEnding};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("connector.json");
+        std::fs::write(&config_path, "{}").unwrap();
+        let key_path = dir.path().join("fixture.p8");
+        let key = p256::SecretKey::from_slice(&[7; 32]).unwrap();
+        std::fs::write(
+            &key_path,
+            key.to_pkcs8_pem(LineEnding::LF).unwrap().as_bytes(),
+        )
+        .unwrap();
+        let list_calls = Arc::new(AtomicUsize::new(0));
+        let open_calls = Arc::new(AtomicUsize::new(0));
+        let upstream = Router::new()
+            .route(
+                "/v1/apps/123/analyticsReportRequests",
+                get(|| async { Json(json!({"data":[{"id":"ongoing","attributes":{}}]})) }),
+            )
+            .route(
+                "/v1/analyticsReportRequests/ongoing/reports",
+                get({
+                    let list_calls = list_calls.clone();
+                    move || async move {
+                        list_calls.fetch_add(1, Ordering::Relaxed);
+                        Json(json!({"data":[{"id":"report","attributes":{"name":"App Store Discovery and Engagement Standard"}}]}))
+                    }
+                }),
+            )
+            .route(
+                "/v1/analyticsReports/report/instances",
+                get(|| async {
+                    Json(json!({"data":[{"id":"instance","attributes":{
+                        "processingDate":"2026-12-16","granularity":"DAILY"
+                    }}]}))
+                }),
+            )
+            .route(
+                "/v1/analyticsReportInstances/instance/segments",
+                get(|| async {
+                    Json(json!({"data":[{"id":"fresh-segment","attributes":{
+                        "sizeInBytes":3,"checksum":"900150983cd24fb0d6963f7d28e17f72"
+                    }}]}))
+                }),
+            )
+            .route(
+                "/v1/analyticsReportSegments/fresh-segment",
+                get({
+                    let open_calls = open_calls.clone();
+                    move || async move {
+                        open_calls.fetch_add(1, Ordering::Relaxed);
+                        StatusCode::NOT_FOUND
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let upstream_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, upstream).await.unwrap();
+        });
+        let executor = Executor::new(
+            serde_json::from_value(json!({
+                "connectorId":"refresh-reports-test", "token":"fixture-token-0123456789",
+                "messageKey":"01".repeat(32), "uploadKey":"02".repeat(32),
+                "serverUrl":"http://127.0.0.1:1", "platformMode":"ios",
+                "provider":{"appleBaseUrl":upstream_url,"appleIssuerId":"fixture-issuer",
+                    "appleKeyId":"fixtureKey","applePrivateKeyPath":key_path}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        executor
+            .report_config
+            .configure(&config_path, &executor.config.connector_id);
+        let mut cached = catalog(Platform::Ios, "com.example.refresh", Some(3));
+        cached.scope.apple_app_id = Some("123".into());
+        cache_file(&mut cached);
+        let scope = cached.scope.clone();
+        let query = cached.query.clone();
+        let old_id = cached.files[0].info.file_id.clone();
+        executor.report_cache.catalogs.lock().await.push(cached);
+        let hit = executor
+            .list_reports(&scope, query.clone(), false)
+            .await
+            .unwrap();
+        assert_eq!(hit["files"][0]["fileId"], old_id);
+        assert_eq!(list_calls.load(Ordering::Relaxed), 0);
+
+        let fresh = executor
+            .list_reports(&scope, query.clone(), true)
+            .await
+            .unwrap();
+        let fresh_id = fresh["files"][0]["fileId"].as_str().unwrap();
+        assert_ne!(fresh_id, old_id);
+        assert_eq!(fresh["files"][0]["origin"]["segment"], "fresh-segment");
+        assert_eq!(list_calls.load(Ordering::Relaxed), 1);
+        assert_eq!(
+            executor
+                .open_report(&scope, fresh_id)
+                .await
+                .unwrap_err()
+                .status,
+            404,
+        );
+        assert_eq!(open_calls.load(Ordering::Relaxed), 1);
+
+        let again = executor
+            .list_reports(&scope, query.clone(), true)
+            .await
+            .unwrap();
+        assert_ne!(again["files"][0]["fileId"], fresh_id);
+        assert_eq!(list_calls.load(Ordering::Relaxed), 2);
+        let still_cached = executor.list_reports(&scope, query, false).await.unwrap();
+        assert_eq!(still_cached["files"][0]["fileId"], old_id);
+        assert!(executor.open_report(&scope, &old_id).await.is_ok());
+        assert_eq!(list_calls.load(Ordering::Relaxed), 2);
+        assert_eq!(open_calls.load(Ordering::Relaxed), 1);
+        server.abort();
+        let _ = server.await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -505,9 +639,15 @@ mod tests {
         }
         tokio::time::advance(Duration::from_secs(59 * 60)).await;
         for (empty, report, query) in &catalog_keys {
-            let cached = executor.list_reports(empty, query.clone()).await.unwrap();
+            let cached = executor
+                .list_reports(empty, query.clone(), false)
+                .await
+                .unwrap();
             assert_eq!(cached["files"], json!([]));
-            let cached = executor.list_reports(report, query.clone()).await.unwrap();
+            let cached = executor
+                .list_reports(report, query.clone(), false)
+                .await
+                .unwrap();
             assert_eq!(cached["files"][0]["fileId"], report.identifier);
             assert!(executor
                 .open_report(report, &report.identifier)
@@ -557,7 +697,7 @@ mod tests {
 
         let miss = catalog(Platform::Ios, "com.example.miss", None);
         let error = executor
-            .list_reports(&miss.scope, miss.query)
+            .list_reports(&miss.scope, miss.query, false)
             .await
             .unwrap_err();
         assert_eq!(error.code, "store_report_busy");
@@ -566,7 +706,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, "store_report_busy");
-        assert!(executor.list_reports(&cached, query).await.is_ok());
+        assert!(executor.list_reports(&cached, query, false).await.is_ok());
         assert!(executor
             .open_report(&cached, &cached.identifier)
             .await

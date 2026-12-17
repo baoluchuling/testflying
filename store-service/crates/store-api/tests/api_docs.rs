@@ -72,6 +72,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
     let raw = body(response).await;
     assert!(!raw.contains(CLIENT));
     assert!(!raw.contains(ADMIN));
+    assert!(!raw.contains("refresh-download"));
     let catalog: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(catalog["schemaVersion"], 1);
     assert_eq!(catalog["contractVersion"], "2026-12-15");
@@ -105,10 +106,10 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "0.2.9"
     );
     let endpoints = catalog["endpoints"].as_array().unwrap();
-    assert_eq!(endpoints.len(), 27);
+    assert_eq!(endpoints.len(), 28);
     assert_eq!(
         catalog["endpointCounts"],
-        json!({"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":2,"uploads":4})
+        json!({"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":3,"uploads":4})
     );
     assert_eq!(
         endpoints
@@ -155,7 +156,21 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
             )
         })
         .collect();
-    assert_eq!(unique.len(), 27);
+    assert_eq!(unique.len(), 28);
+    let list_reports = endpoints
+        .iter()
+        .find(|endpoint| endpoint["id"] == "list-store-reports")
+        .unwrap();
+    let download_reports = endpoints
+        .iter()
+        .find(|endpoint| endpoint["id"] == "query-and-download-store-reports")
+        .unwrap();
+    assert_eq!(download_reports["parameters"], list_reports["parameters"]);
+    assert_eq!(
+        download_reports["contentTypes"]["multiple"],
+        "application/zip"
+    );
+    assert_eq!(download_reports["emptyError"]["code"], "store_report_empty");
     assert_eq!(
         catalog["androidBinaryUploads"]["autoSubmitForReview"],
         false

@@ -1,6 +1,6 @@
 [package]
 name = "store-api"
-version = "0.1.22"
+version = "0.1.23"
 edition.workspace = true
 
 [dependencies]
@@ -22,6 +22,7 @@ aes-gcm = "0.10"
 chrono = "0.4"
 subtle = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+tempfile.workspace = true
 
 [dev-dependencies]
 p256 = { version = "0.13", features = ["pkcs8", "pem"] }
@@ -30,7 +31,6 @@ rand = "0.8"
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 http-body-util.workspace = true
-tempfile.workspace = true
 tokio-tungstenite.workspace = true
 store-connector = { path = "../store-connector" }
 image = { version = "0.25", default-features = false, features = ["png"] }

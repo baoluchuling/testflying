@@ -190,6 +190,11 @@ pub fn router_with_screenshots(
         .route("/v1/forwarding", get(forwarding::read))
         .route("/v1/forwarding/{platform}", put(forwarding::update))
         .route("/v1/logs", get(logs::read))
+        .route(
+            "/v1/admin/apps/{platform}/{identifier}/reports/refresh-download",
+            post(reports::refresh_download)
+                .route_layer(middleware::from_fn(integrations::authorize_https)),
+        )
         .route("/v1/connectors/{id}/logs/latest", get(node_logs::latest))
         .route(
             "/v1/connectors/{id}/firebase/projects",
@@ -262,6 +267,10 @@ pub fn router_with_screenshots(
         .route(
             "/v1/store-management/apps/{platform}/{identifier}/reports",
             get(reports::list),
+        )
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/reports/download",
+            get(reports::download_query),
         )
         .route(
             "/v1/store-management/apps/{platform}/{identifier}/reports/{fileId}",
@@ -500,6 +509,10 @@ async fn connect_ws(
         && headers
             .get("x-store-report-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let store_report_refresh_supported = store_reports_supported
+        && headers
+            .get("x-store-report-refresh-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let firebase_supported = headers
         .get("x-firebase-protocol")
         .is_some_and(|v| v.as_bytes() == b"1");
@@ -556,6 +569,7 @@ async fn connect_ws(
                             apple_report_config_supported,
                             apple_report_open_supported,
                             store_reports_supported,
+                            store_report_refresh_supported,
                             upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),

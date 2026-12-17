@@ -1,4 +1,6 @@
 //! Authorized, read-only relay for original store analytics reports.
+mod archive;
+
 use super::*;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
@@ -7,6 +9,7 @@ use store_provider::reports::{
 };
 
 pub(super) const APP_DOWNLOADS_DETAILED: &str = "App Downloads Detailed";
+pub(super) const MAX_ARCHIVE_REPORT_BYTES: u64 = 2 * report::MAX_FILE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +82,20 @@ impl ReportQuery {
         query.validate(platform)?;
         Ok(query)
     }
+}
+
+fn parse_query(
+    query: std::result::Result<Query<ReportQuery>, QueryRejection>,
+    platform: Platform,
+) -> Result<report::Query> {
+    let Query(query) = query.map_err(|_| {
+        StoreError::new(
+            422,
+            "invalid_store_report_query",
+            "Invalid report query parameters",
+        )
+    })?;
+    query.parse(platform)
 }
 
 fn invalid_reply() -> StoreError {
@@ -169,37 +186,107 @@ fn valid_file(info: &FileInfo, platform: Platform) -> bool {
         }
 }
 
+#[derive(Clone)]
+struct ReportAccess {
+    state: Arc<ApiState>,
+    context: logs::RequestContext,
+    node_id: String,
+    scope: Scope,
+}
+
+impl ReportAccess {
+    fn new(
+        state: Arc<ApiState>,
+        context: logs::RequestContext,
+        platform: Platform,
+        identifier: &str,
+    ) -> Result<Self> {
+        let (node_id, scope) = route(&state, platform, identifier)?;
+        Ok(Self {
+            state,
+            context,
+            node_id,
+            scope,
+        })
+    }
+
+    fn ensure_current_route(&self) -> std::result::Result<(), StoreError> {
+        let (node, scope) = route(&self.state, self.scope.platform, &self.scope.identifier)?;
+        if node != self.node_id || scope != self.scope {
+            return Err(StoreError::new(
+                409,
+                "store_report_account_changed",
+                "Report account or source changed; list reports again",
+            ));
+        }
+        Ok(())
+    }
+
+    async fn list_files(&self, query: report::Query, refresh: bool) -> Result<Vec<FileInfo>> {
+        let (event, action) = if refresh {
+            ("store.reports.refresh", Action::Refresh { query })
+        } else {
+            ("store.reports.list", Action::List { query })
+        };
+        let result = command(&self.state, &self.node_id, &self.scope, action).await;
+        self.state.registry.logs.record(logs::Event {
+            name: event,
+            request_id: Some(self.context.0.clone()),
+            connector_id: Some(self.node_id.clone()),
+            platform: Some(self.scope.platform),
+            identifier: Some(self.scope.identifier.clone()),
+            status: Some(result.as_ref().err().map_or(200, |e| e.status)),
+            details: json!({"errorCode":result.as_ref().err().map(|e| e.code.as_str())}),
+        });
+        let body = result?;
+        let files: Vec<FileInfo> =
+            serde_json::from_value(body["files"].clone()).map_err(|_| invalid_reply())?;
+        if files.len() > 200
+            || files
+                .iter()
+                .any(|file| !valid_file(file, self.scope.platform))
+        {
+            return Err(invalid_reply().into());
+        }
+        Ok(files)
+    }
+
+    async fn open(&self, id: String) -> Result<Download> {
+        self.ensure_current_route()?;
+        let body = command(
+            &self.state,
+            &self.node_id,
+            &self.scope,
+            Action::Open {
+                file_id: id.clone(),
+            },
+        )
+        .await?;
+        let info: FileInfo =
+            serde_json::from_value(body["file"].clone()).map_err(|_| invalid_reply())?;
+        if info.file_id != id || !valid_file(&info, self.scope.platform) {
+            return Err(invalid_reply().into());
+        }
+        let download = Download {
+            access: self.clone(),
+            info,
+            offset: 0,
+            finished: false,
+        };
+        download.record("store.reports.download_started", 200);
+        Ok(download)
+    }
+}
+
 pub(super) async fn list(
     State(state): State<Arc<ApiState>>,
     Extension(context): Extension<logs::RequestContext>,
     Path((platform, identifier)): Path<(Platform, String)>,
     query: std::result::Result<Query<ReportQuery>, QueryRejection>,
 ) -> Result<Json<Value>> {
-    let Query(query) = query.map_err(|_| {
-        StoreError::new(
-            422,
-            "invalid_store_report_query",
-            "Invalid report query parameters",
-        )
-    })?;
-    let query = query.parse(platform)?;
-    let (node_id, scope) = route(&state, platform, &identifier)?;
-    let result = command(&state, &node_id, &scope, Action::List { query }).await;
-    state.registry.logs.record(logs::Event {
-        name: "store.reports.list",
-        request_id: Some(context.0),
-        connector_id: Some(node_id),
-        platform: Some(platform),
-        identifier: Some(identifier.clone()),
-        status: Some(result.as_ref().err().map_or(200, |e| e.status)),
-        details: json!({"errorCode":result.as_ref().err().map(|e| e.code.as_str())}),
-    });
-    let body = result?;
-    let files: Vec<FileInfo> =
-        serde_json::from_value(body["files"].clone()).map_err(|_| invalid_reply())?;
-    if files.len() > 200 || files.iter().any(|file| !valid_file(file, platform)) {
-        return Err(invalid_reply().into());
-    }
+    let query = parse_query(query, platform)?;
+    let access = ReportAccess::new(state.clone(), context, platform, &identifier)?;
+    let files = access.list_files(query, false).await?;
     let collection = files.iter().map(|file| {
         let url = format!("{}/v1/store-management/apps/{platform}/{identifier}/reports/{}", state.public_url, file.file_id);
         match &file.origin {
@@ -219,10 +306,7 @@ pub(super) async fn list(
 }
 
 struct Download {
-    state: Arc<ApiState>,
-    context: logs::RequestContext,
-    node_id: String,
-    scope: Scope,
+    access: ReportAccess,
     info: FileInfo,
     offset: u64,
     finished: bool,
@@ -230,31 +314,26 @@ struct Download {
 
 impl Download {
     fn record(&self, event: &'static str, status: u16) {
-        self.state.registry.logs.record(logs::Event {
+        let access = &self.access;
+        access.state.registry.logs.record(logs::Event {
             name: event,
-            request_id: Some(self.context.0.clone()),
-            connector_id: Some(self.node_id.clone()),
-            platform: Some(self.scope.platform),
-            identifier: Some(self.scope.identifier.clone()),
+            request_id: Some(access.context.0.clone()),
+            connector_id: Some(access.node_id.clone()),
+            platform: Some(access.scope.platform),
+            identifier: Some(access.scope.identifier.clone()),
             status: Some(status),
             details: json!({"sizeBytes":self.info.size_bytes,"transferredBytes":self.offset}),
         });
     }
 
     async fn chunk(&self) -> std::result::Result<Vec<u8>, StoreError> {
-        let (node, scope) = route(&self.state, self.scope.platform, &self.scope.identifier)?;
-        if node != self.node_id || scope != self.scope {
-            return Err(StoreError::new(
-                409,
-                "store_report_account_changed",
-                "Report account or source changed; list reports again",
-            ));
-        }
+        let access = &self.access;
+        access.ensure_current_route()?;
         let length = (self.info.size_bytes - self.offset).min(u64::from(report::CHUNK)) as u32;
         let body = command(
-            &self.state,
-            &node,
-            &scope,
+            &access.state,
+            &access.node_id,
+            &access.scope,
             Action::Read {
                 file_id: self.info.file_id.clone(),
                 offset: self.offset,
@@ -279,7 +358,7 @@ impl Download {
         Ok(bytes)
     }
 
-    async fn next(mut self) -> std::result::Result<Option<(Vec<u8>, Self)>, std::io::Error> {
+    async fn read(&mut self) -> std::result::Result<Option<Vec<u8>>, StoreError> {
         if self.finished {
             return Ok(None);
         }
@@ -290,14 +369,31 @@ impl Download {
                     self.finished = true;
                     self.record("store.reports.download_completed", 200);
                 }
-                Ok(Some((bytes, self)))
+                Ok(Some(bytes))
             }
             Err(error) => {
                 self.finished = true;
                 self.record("store.reports.download_failed", error.status);
-                Err(std::io::Error::other("Store report transfer interrupted"))
+                Err(error)
             }
         }
+    }
+
+    fn into_response(self) -> Response {
+        let size = self.info.size_bytes;
+        let name = self.info.file_name.clone();
+        let content_type = match self.access.scope.platform {
+            Platform::Ios => "application/gzip",
+            Platform::Android => "text/csv",
+        };
+        let stream = futures_util::stream::try_unfold(self, |mut download| async move {
+            let bytes = download
+                .read()
+                .await
+                .map_err(|_| std::io::Error::other("Store report transfer interrupted"))?;
+            Ok::<_, std::io::Error>(bytes.map(|bytes| (bytes, download)))
+        });
+        attachment(content_type, &name, size, Body::from_stream(stream))
     }
 }
 
@@ -314,49 +410,66 @@ pub(super) async fn download(
     Extension(context): Extension<logs::RequestContext>,
     Path((platform, identifier, id)): Path<(Platform, String, Uuid)>,
 ) -> Result<Response> {
-    let (node_id, scope) = route(&state, platform, &identifier)?;
-    let id = id.to_string();
-    let body = command(
-        &state,
-        &node_id,
-        &scope,
-        Action::Open {
-            file_id: id.clone(),
-        },
-    )
-    .await?;
-    let info: FileInfo =
-        serde_json::from_value(body["file"].clone()).map_err(|_| invalid_reply())?;
-    if info.file_id != id || !valid_file(&info, platform) {
-        return Err(invalid_reply().into());
+    let access = ReportAccess::new(state, context, platform, &identifier)?;
+    Ok(access.open(id.to_string()).await?.into_response())
+}
+
+pub(super) async fn download_query(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, identifier)): Path<(Platform, String)>,
+    query: std::result::Result<Query<ReportQuery>, QueryRejection>,
+) -> Result<Response> {
+    let query = parse_query(query, platform)?;
+    download_matching_reports(state, context, platform, &identifier, query, false).await
+}
+
+pub(super) async fn refresh_download(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, identifier)): Path<(Platform, String)>,
+    query: std::result::Result<Query<ReportQuery>, QueryRejection>,
+) -> Result<Response> {
+    let query = parse_query(query, platform)?;
+    download_matching_reports(state, context, platform, &identifier, query, true).await
+}
+
+async fn download_matching_reports(
+    state: Arc<ApiState>,
+    context: logs::RequestContext,
+    platform: Platform,
+    identifier: &str,
+    query: report::Query,
+    refresh: bool,
+) -> Result<Response> {
+    let name = format!("{}-{}.zip", query.kind.slug(), query.period);
+    let access = ReportAccess::new(state, context, platform, identifier)?;
+    let files = access.list_files(query, refresh).await?;
+    match files.as_slice() {
+        [] => Err(StoreError::new(
+            404,
+            "store_report_empty",
+            "No report files are available for the requested period",
+        )
+        .into()),
+        [file] => Ok(access.open(file.file_id.clone()).await?.into_response()),
+        _ => archive::download(&access, &name, files).await,
     }
-    let headers = [
-        (
-            header::CONTENT_TYPE,
-            if platform == Platform::Ios {
-                "application/gzip".to_owned()
-            } else {
-                "text/csv".to_owned()
-            },
-        ),
-        (header::CONTENT_LENGTH, info.size_bytes.to_string()),
-        (
-            header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", info.file_name),
-        ),
-    ];
-    let download = Download {
-        state,
-        context,
-        node_id,
-        scope,
-        info,
-        offset: 0,
-        finished: false,
-    };
-    download.record("store.reports.download_started", 200);
-    let stream = futures_util::stream::try_unfold(download, Download::next);
-    Ok((headers, Body::from_stream(stream)).into_response())
+}
+
+fn attachment(content_type: &str, name: &str, size: u64, body: Body) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, content_type.to_owned()),
+            (header::CONTENT_LENGTH, size.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        body,
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

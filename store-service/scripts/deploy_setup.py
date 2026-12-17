@@ -592,6 +592,15 @@ if """ + repr(restart_center) + """ :
                 check(status == 404 and json.loads(body).get("error", {}).get("code") == "connector_not_found",
                       "Firebase administrator route rejects an absent node without provider access " + suffix)
             docs = "/v1/store-management/api-docs"
+            report_prefix = "/v1/store-management/apps/{platform}/{bundleIdentifier}/reports"
+            direct_report_path = report_prefix + "/download"
+            direct_reports = b'"query-and-download-store-reports"' in center_source("crates/store-api/src/api_docs.rs")
+            expected_report_routes = {("GET", report_prefix), ("GET", report_prefix + "/{fileId}")}
+            if direct_reports:
+                expected_report_routes.add(("GET", direct_report_path))
+            report_count = len(expected_report_routes)
+            endpoint_counts = {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": report_count, "uploads": 4}
+            core_endpoint_count = sum(endpoint_counts.values()) - endpoint_counts["uploads"]
             for asset in ("start.cmd", "install.ps1", "install.sh"):
                 status, content = request("/connector-setup/" + asset)
                 check(status == 200 and content == git_source(store_output["sourceCommit"],"packaging/connector/"+asset),
@@ -625,21 +634,23 @@ if """ + repr(restart_center) + """ :
                       and "update_release_notes" not in catalog["sync"]["operations"],
                       scheme + " optional version notes are part of metadata sync")
                 endpoints = catalog["endpoints"]
-                check(len(endpoints) == 27
+                check(len(endpoints) == core_endpoint_count
                       and sum(row["group"] == "store" for row in endpoints) == 11
                       and sum(row["group"] == "binary" for row in endpoints) == 2
                       and sum(row["group"] == "node" for row in endpoints) == 2
                       and sum(row["group"] == "screenshot" for row in endpoints) == 6
                       and sum(row["group"] == "account" for row in endpoints) == 4
-                      and sum(row["group"] == "reports" for row in endpoints) == 2
-                      and catalog["endpointCounts"] == {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": 2, "uploads": 4}
+                      and sum(row["group"] == "reports" for row in endpoints) == report_count
+                      and catalog["endpointCounts"] == endpoint_counts
                       and len(catalog["uploadEndpoints"]) == 4
                       and catalog["androidBinaryUploads"]["autoSubmitForReview"] is False
                       and catalog["androidBinaryUploads"]["releaseStatus"] == "draft",
                       scheme + " complete store, binary, node, screenshot, account and report API catalog")
-                report_prefix = "/v1/store-management/apps/{platform}/{bundleIdentifier}/reports"
                 report_contract = {(row["method"], row["path"]) for row in endpoints if row["group"] == "reports"}
-                check(report_contract == {("GET", report_prefix), ("GET", report_prefix + "/{fileId}")}
+                check(report_contract == expected_report_routes
+                      and (not direct_reports or (
+                          catalog["storeReports"]["queryAndDownload"]["path"] == direct_report_path
+                          and catalog["storeReports"]["queryAndDownload"]["multipleFiles"] == "application/zip"))
                       and catalog["storeReports"]["minimumStoreConnectorVersion"] == "0.2.14"
                       and catalog["storeReports"]["centerRetainsFiles"] is False,
                       scheme + " exact report query and download contract")
@@ -814,7 +825,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "actualStoreAccountsUsed": False,
                       "storeNodeUpgrades": {"verificationMode": "read-only administrator GET",
                                             "overviewShapeVerified": True, "upgradeRequestsCreatedByChecks": 0},
-                      "apiDocumentation": {"contractVersion": "2026-12-15", "coreEndpoints": 27, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
+                      "apiDocumentation": {"contractVersion": "2026-12-15", "coreEndpoints": core_endpoint_count, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
                                            "existingIntegrationTokenVerified": bool(existing_token)},
                       "cleanup": "See the supervisor cleanup report for this runId"}
             if account_migration is not None:

@@ -1,12 +1,16 @@
 use axum::{
     body::Body,
-    http::{Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     Router,
 };
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use std::{path::PathBuf, time::Duration};
+use std::{
+    io::{Cursor, Read},
+    path::PathBuf,
+    time::Duration,
+};
 use store_api::{
     registry::{ConnectorInput, Registry},
     ApiState,
@@ -32,7 +36,18 @@ async fn call(
     path: &str,
     token: &str,
     body: Value,
-) -> (StatusCode, Vec<u8>) {
+) -> (StatusCode, HeaderMap, Vec<u8>) {
+    call_with_scheme(app, method, path, token, body, "https").await
+}
+
+async fn call_with_scheme(
+    app: &Router,
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Value,
+    scheme: &str,
+) -> (StatusCode, HeaderMap, Vec<u8>) {
     let response = app
         .clone()
         .oneshot(
@@ -40,6 +55,7 @@ async fn call(
                 .method(method)
                 .uri(path)
                 .header("authorization", format!("Bearer {token}"))
+                .header("x-forwarded-proto", scheme)
                 .header("content-type", "application/json")
                 .body(Body::from(body.to_string()))
                 .unwrap(),
@@ -49,6 +65,7 @@ async fn call(
     let status = response.status();
     (
         status,
+        response.headers().clone(),
         response
             .into_body()
             .collect()
@@ -61,6 +78,15 @@ async fn call(
 
 #[tokio::test]
 async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
+    exercise_report_routes(false).await;
+}
+
+#[tokio::test]
+async fn internal_report_refresh_requires_https_administrator_and_node_capability() {
+    exercise_report_routes(true).await;
+}
+
+async fn exercise_report_routes(refresh_supported: bool) {
     let state = ApiState::new(
         Registry::open(":memory:", &"44".repeat(32)).unwrap(),
         ADMIN.into(),
@@ -112,10 +138,10 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        call(&app, "GET", &config, ADMIN, Value::Null).await.1,
+        call(&app, "GET", &config, ADMIN, Value::Null).await.2,
         br#"{"source":null}"#
     );
-    let (status, saved) = call(&app, "PUT", &config, ADMIN, source.clone()).await;
+    let (status, _, saved) = call(&app, "PUT", &config, ADMIN, source.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(serde_json::from_slice::<Value>(&saved).unwrap(), source);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -137,6 +163,11 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
     request
         .headers_mut()
         .insert("x-store-report-protocol", "1".parse().unwrap());
+    if refresh_supported {
+        request
+            .headers_mut()
+            .insert("x-store-report-refresh-protocol", "1".parse().unwrap());
+    }
     let (mut socket, _) = connect_async(request).await.unwrap();
     let key = state.registry.purpose_key(&node, "message");
     let mut handshake = crypto::handshake(&key, &node.connector_id, true).unwrap();
@@ -169,7 +200,11 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
 
     let bytes: Vec<u8> = (0..(CHUNK + 37)).map(|value| (value % 251) as u8).collect();
     let expected = bytes.clone();
+    let second_bytes = bytes.iter().rev().copied().collect::<Vec<_>>();
+    let second_expected = second_bytes.clone();
     let apple_id = uuid::Uuid::new_v4().to_string();
+    let apple_part_id = uuid::Uuid::new_v4().to_string();
+    let failed_part_id = uuid::Uuid::new_v4().to_string();
     let google_id = uuid::Uuid::new_v4().to_string();
     let worker = tokio::spawn(async move {
         while let Some(Ok(message)) = socket.next().await {
@@ -216,31 +251,69 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
                 size_bytes: bytes.len() as u64,
                 origin,
             };
-            let body = match command.action {
+            let mut second = info.clone();
+            second.file_id = apple_part_id.clone();
+            second.origin = Origin::Apple {
+                segment: "fixture-second-segment".into(),
+                checksum: "b".repeat(32),
+            };
+            let mut failed = second.clone();
+            failed.file_id = failed_part_id.clone();
+            let (status, body) = match command.action {
                 Action::List { query } => {
-                    if scope.platform == Platform::Ios {
+                    let files = if scope.platform == Platform::Ios {
                         assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
-                    }
-                    json!({"files":[info],"expiresIn":300})
+                        match query.period.as_str() {
+                            "2026-11-29" => vec![info, second],
+                            "2026-11-28" => vec![info, failed],
+                            "2026-11-27" => vec![],
+                            _ => vec![info],
+                        }
+                    } else {
+                        vec![info]
+                    };
+                    (200, json!({"files":files,"expiresIn":300}))
+                }
+                Action::Refresh { query } => {
+                    assert!(refresh_supported);
+                    assert_eq!(scope.platform, Platform::Ios);
+                    assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
+                    assert_eq!(query.period, "2026-11-30");
+                    (200, json!({"files":[second],"expiresIn":300}))
+                }
+                Action::Open { file_id: id } if id == failed_part_id => (
+                    503,
+                    json!({"error":{"code":"connector_unavailable","message":"Fixture unavailable"}}),
+                ),
+                Action::Open { file_id: id } if id == apple_part_id => {
+                    (200, json!({"file":second}))
                 }
                 Action::Open { file_id: id } => {
                     assert_eq!(&id, file_id);
-                    json!({"file":info})
+                    (200, json!({"file":info}))
                 }
                 Action::Read {
                     file_id: id,
                     offset,
                     length,
                 } => {
-                    assert_eq!(&id, file_id);
+                    assert!(&id == file_id || id == apple_part_id);
+                    let bytes = if id == apple_part_id {
+                        &second_bytes
+                    } else {
+                        &bytes
+                    };
                     let start = offset as usize;
-                    json!({"fileId":id,"offset":offset,"sizeBytes":bytes.len(),
-                        "data":upload::encode_chunk(&bytes[start..start + length as usize])})
+                    (
+                        200,
+                        json!({"fileId":id,"offset":offset,"sizeBytes":bytes.len(),
+                        "data":upload::encode_chunk(&bytes[start..start + length as usize])}),
+                    )
                 }
             };
             let reply = StoreReply {
                 request_id: request.request_id,
-                status: 200,
+                status,
                 body,
             };
             for record in channel
@@ -258,7 +331,7 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
         ("android", "reportType=storePerformanceCountry&month=2026-11"),
     ] {
         let list = format!("/v1/store-management/apps/{platform}/{APP}/reports?{query}");
-        let (status, body) = call(&app, "GET", &list, CLIENT, Value::Null).await;
+        let (status, _, body) = call(&app, "GET", &list, CLIENT, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         let listed: Value = serde_json::from_slice(&body).unwrap();
         let url = if platform == "ios" {
@@ -272,8 +345,106 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
         };
         let path = url.strip_prefix("https://store.example.test").unwrap();
         assert_eq!(call(&app, "GET", path, "invalid-token", Value::Null).await.0, StatusCode::UNAUTHORIZED);
-        assert_eq!(call(&app, "GET", path, CLIENT, Value::Null).await, (StatusCode::OK, expected.clone()));
+        let (status, _, body) = call(&app, "GET", path, CLIENT, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, expected);
+
+        let direct = format!("/v1/store-management/apps/{platform}/{APP}/reports/download?{query}");
+        let (status, headers, body) = call(&app, "GET", &direct, CLIENT, Value::Null).await;
+        let (content_type, name) = if platform == "ios" {
+            ("application/gzip", "apple.txt.gz")
+        } else {
+            ("text/csv", "google.csv")
+        };
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], content_type);
+        assert_eq!(
+            headers[header::CONTENT_DISPOSITION],
+            format!("attachment; filename=\"{name}\""),
+        );
+        assert_eq!(headers[header::CONTENT_LENGTH], expected.len().to_string());
+        assert_eq!(body, expected);
     }
+    let direct = |day| {
+        format!("/v1/store-management/apps/ios/{APP}/reports/download?filter%5Bname%5D=App+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-{day}")
+    };
+    assert_eq!(
+        call(&app, "GET", &direct(29), "invalid-token", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, headers, zip_bytes) = call(&app, "GET", &direct(29), CLIENT, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
+    assert_eq!(
+        headers[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"apple-downloads-detailed-2026-11-29.zip\""
+    );
+    assert_eq!(headers[header::CONTENT_LENGTH], zip_bytes.len().to_string());
+    let mut zip = zip::ZipArchive::new(Cursor::new(zip_bytes)).unwrap();
+    assert_eq!(zip.len(), 2);
+    for (entry, data) in [
+        ("001-apple.txt.gz", &expected),
+        ("002-apple.txt.gz", &second_expected),
+    ] {
+        let mut original = Vec::new();
+        zip.by_name(entry)
+            .unwrap()
+            .read_to_end(&mut original)
+            .unwrap();
+        assert_eq!(&original, data);
+    }
+    for (day, status, error) in [
+        (27, StatusCode::NOT_FOUND, "store_report_empty"),
+        (28, StatusCode::SERVICE_UNAVAILABLE, "connector_unavailable"),
+    ] {
+        let (actual, headers, body) = call(&app, "GET", &direct(day), CLIENT, Value::Null).await;
+        assert_eq!(actual, status);
+        assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+            error
+        );
+    }
+    let refresh = format!("/v1/admin/apps/ios/{APP}/reports/refresh-download?filter%5Bname%5D=App+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-30");
+    assert_eq!(
+        call(&app, "POST", &refresh, CLIENT, Value::Null).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_with_scheme(&app, "POST", &refresh, ADMIN, Value::Null, "http")
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&app, "GET", &refresh, ADMIN, Value::Null).await.0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    let public_refresh = format!("{}&forceRefresh=true", direct(30));
+    assert_eq!(
+        call(&app, "GET", &public_refresh, CLIENT, Value::Null)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let (status, headers, contents) = call(&app, "POST", &refresh, ADMIN, Value::Null).await;
+    if refresh_supported {
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert_eq!(headers[header::CONTENT_TYPE], "application/gzip");
+        assert_eq!(contents, second_expected);
+    } else {
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&contents).unwrap()["error"]["code"],
+            "store_report_refresh_upgrade_required"
+        );
+    }
+    let (status, _, contents) = call(&app, "GET", &direct(30), CLIENT, Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(contents, expected);
     worker.abort();
     server.abort();
 }

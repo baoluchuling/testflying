@@ -1,6 +1,6 @@
 # 中心统一接口文档
 
-外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **27 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、2 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
+外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **28 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、3 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
 
 ## 在线获取文档和功能目录
 
@@ -13,7 +13,7 @@ Authorization: Bearer INTEGRATION_TOKEN
 
 | format 参数 | 响应类型 | 内容 |
 |---|---|---|
-| 省略或 json | application/json | schemaVersion、contractVersion、27 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、storeReports、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
+| 省略或 json | application/json | schemaVersion、contractVersion、28 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、storeReports、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
 | markdown | text/markdown | 本文完整内容 |
 | openapi | application/yaml | 可导入工具的完整 OpenAPI 定义 |
 
@@ -1102,7 +1102,7 @@ Get-Content -LiteralPath $logFile.FullName -Tail 50 -Wait
 
 新节点声明 `X-Screenshot-Protocol: 3` 和 `X-Screenshot-Skill-Protocol: 1`。发布 Skill 后，缺少新能力的旧节点领取待执行任务返回 `409 screenshot_skill_upgrade_required`，不会消费任务或绕过技能执行。节点用自己的凭据 HTTPS GET `/v1/connectors/{id}/screenshot-skill/{version}` 获取标准化完整包，中心不提供外部下载地址。包最大 8 MiB，校验 SHA 后原子更新本机缓存，并为本次任务准备独立的 `.agents/skills/{name}`；不覆盖全机 Codex Skills 或修改 `CODEX_HOME`。相同版本复用已校验缓存；有新版但下载或校验失败时任务明确失败。
 
-Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 27 个公开核心接口。
+Codex 启动后，连接器调用原生 `skills/list` 确认准确的技能名、绝对路径和启用状态，再在 `turn/start` 中显式加入 `{"type":"skill","name":"技能名","path":"本任务SKILL.md绝对路径"}`。无法识别或加载返回 `codex_skill_unavailable`，不启动无 Skill 的任务。节点日志记录检查、更新、缓存命中、版本和 SHA；技能负责准备、导航和原图检查，上传继续使用 Connector 的截图／OSS 送达工具。任务运行中不切换版本，也不会因更新重做已完成任务。此管理及节点内部接口不计入 28 个公开核心接口。
 
 正常业务链路无需外部轮询：中心生成并持久保存 jobId，将它返回给调用方并转给节点；节点完成截图与 OSS 上传后向中心确认，再由中心带同一个 jobId 和目标图片结果通知外部。查询接口仅作排障或核对备用，不参与任务执行和完成判定。当前外部回调 POST 协议尚未补齐，本版先完成任务字段、节点转发和 OSS 结果关联，暂不发送外部通知。
 
@@ -1370,8 +1370,20 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | --- | --- | --- |
 | GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports | 查询指定应用和期间的报表分片或对象 |
 | GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId} | 下载列表链接对应的原始文件 |
+| GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/download | 一次查询并下载指定期间的报表 |
 
-两个请求都使用现有商店接口的 Bearer Token。中心按平台和包名定位账号及商店节点，应用和平台的转发开关也适用。外部只需跟随查询结果里的 URL，携带同一 Token。URL 指向 Testflying 中心，文件临时缓存在商店节点，中心流式转发。每个文件最大 128 MiB。链接失效时重新查询。
+这些接口都使用现有商店接口的 Bearer Token。中心按平台和包名定位账号及商店节点，应用和平台的转发开关也适用。分两步调用时，外部跟随查询结果里的 URL，携带同一 Token。URL 指向 Testflying 中心，文件临时缓存在商店节点，中心流式转发。每个文件最大 128 MiB。链接失效时重新查询。
+
+`/reports/download` 接收与列表接口相同的平台参数。成功返回 HTTP 200，并通过 `Content-Disposition` 提供文件名。
+
+| 查询结果 | 返回 |
+| --- | --- |
+| 1 个 Apple 分片 | Apple 原始 `.txt.gz`，`application/gzip` |
+| 1 个 Google 对象 | Google 原始 `.csv`，`text/csv` |
+| 多个文件 | `application/zip`，包含全部原始文件，ZIP 内文件名加序号区分 |
+| 无可用文件 | HTTP 404，`store_report_empty` |
+
+单次 ZIP 中原文件合计最多 256 MiB，超限返回 HTTP 413 `store_report_archive_too_large`，可改用列表和分片下载接口。节点缓存或中心 ZIP 下载繁忙时返回 HTTP 409 `store_report_busy`。中心在单次请求内临时组装 ZIP，传输结束后自动释放。
 
 商店节点 0.2.17 起，Apple 和 Google Play 共用一小时缓存。相同账号、应用和查询参数复用已有查询结果，空结果也缓存一小时。文件首次下载后缓存一小时，并延长对应查询结果和下载链接的有效期。节点重启会清除缓存。节点缓存满时，新查询或新文件下载会返回 `409 store_report_busy`，已有缓存仍可使用。
 

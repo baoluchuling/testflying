@@ -218,6 +218,9 @@ pub enum Action {
     List {
         query: Query,
     },
+    Refresh {
+        query: Query,
+    },
     Open {
         file_id: String,
     },

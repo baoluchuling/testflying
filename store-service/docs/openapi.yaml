@@ -6,7 +6,7 @@ info:
     Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
     Screenshot images upload directly from nodes to OSS; center stores no image bytes. Screenshot routes require HTTPS.
-    Public core endpoints total 27 (store 11, binary 2, node 2, screenshot 6, account 4, reports 2), plus four upload helpers.
+    Public core endpoints total 28 (store 11, binary 2, node 2, screenshot 6, account 4, reports 3), plus four upload helpers.
     Ownership is determined before availability; disabled candidates remain ambiguous. Merchant disable stops store execution only;
     account disable stops both store and screenshot execution. Account queries use cached directories, never provider calls.
     Directory discovery requires upgraded store nodes (program-only upgrade preserves node credentials/configuration).
@@ -47,6 +47,30 @@ components:
       in: path
       required: true
       schema: {type: string, minLength: 1, maxLength: 180, pattern: '^[A-Za-z0-9_.-]+$'}
+    appleReportName:
+      name: 'filter[name]'
+      in: query
+      description: Required for iOS. App Downloads Detailed and App Store Downloads Detailed are aliases for the same report. Use Detailed for per-custom-product-page data.
+      schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
+    appleReportDate:
+      name: 'filter[processingDate]'
+      in: query
+      description: Required for iOS. Apple report generation date.
+      schema: {type: string, format: date}
+    appleReportGranularity:
+      name: 'filter[granularity]'
+      in: query
+      schema: {type: string, enum: [DAILY, WEEKLY, MONTHLY], default: DAILY}
+    playReportType:
+      name: reportType
+      in: query
+      description: Required for Android.
+      schema: {type: string, enum: [storePerformanceCountry, storePerformanceTrafficSource, promotionalContent, customStoreListing]}
+    playReportMonth:
+      name: month
+      in: query
+      description: Required for Android, in YYYY-MM format.
+      schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
     id:
       name: id
       in: path
@@ -691,25 +715,11 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/platform'}
         - {$ref: '#/components/parameters/bundleIdentifier'}
-        - name: 'filter[name]'
-          in: query
-          description: Required for iOS. App Downloads Detailed and App Store Downloads Detailed are aliases for the same report. Use Detailed for per-custom-product-page data.
-          schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
-        - name: 'filter[processingDate]'
-          in: query
-          description: Required for iOS. Apple report generation date.
-          schema: {type: string, format: date}
-        - name: 'filter[granularity]'
-          in: query
-          schema: {type: string, enum: [DAILY, WEEKLY, MONTHLY], default: DAILY}
-        - name: reportType
-          in: query
-          description: Required for Android.
-          schema: {type: string, enum: [storePerformanceCountry, storePerformanceTrafficSource, promotionalContent, customStoreListing]}
-        - name: month
-          in: query
-          description: Required for Android, in YYYY-MM format.
-          schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
+        - {$ref: '#/components/parameters/appleReportName'}
+        - {$ref: '#/components/parameters/appleReportDate'}
+        - {$ref: '#/components/parameters/appleReportGranularity'}
+        - {$ref: '#/components/parameters/playReportType'}
+        - {$ref: '#/components/parameters/playReportMonth'}
       responses:
         '200':
           description: Apple segments or Google objects, with center download URLs.
@@ -719,6 +729,39 @@ paths:
         '409': {description: The report capability or configuration is unavailable, or the node is busy.}
         '422': {description: Parameters do not match the requested platform or period.}
         '503': {description: Store Connector disconnected or forwarding disabled.}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/download:
+    get:
+      operationId: queryAndDownloadStoreReports
+      summary: Query and download reports in one request
+      description: >-
+        Accepts the same query parameters and uses the same node cache as the report list.
+        One file is returned in its original format. Multiple files are returned in one ZIP with indexed names and unmodified contents.
+        Maximum source size is 128 MiB per file and 256 MiB in a ZIP.
+      security: [{integrationToken: []}, {clientToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/platform'}
+        - {$ref: '#/components/parameters/bundleIdentifier'}
+        - {$ref: '#/components/parameters/appleReportName'}
+        - {$ref: '#/components/parameters/appleReportDate'}
+        - {$ref: '#/components/parameters/appleReportGranularity'}
+        - {$ref: '#/components/parameters/playReportType'}
+        - {$ref: '#/components/parameters/playReportMonth'}
+      responses:
+        '200':
+          description: Original Apple or Google file, or one ZIP of all original files.
+          headers:
+            Content-Disposition: {description: Attachment with the suggested filename., schema: {type: string}}
+          content:
+            application/gzip: {schema: {type: string, format: binary}}
+            text/csv: {schema: {type: string, format: binary}}
+            application/zip: {schema: {type: string, format: binary}}
+        '404':
+          description: No report files for the period (store_report_empty), or app or file unavailable.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '409': {description: Report configuration unavailable, or the center or node is busy.}
+        '413': {description: A file exceeds 128 MiB, or combined report files exceed 256 MiB.}
+        '422': {description: Parameters do not match the requested platform or period.}
+        default: {$ref: '#/components/responses/Error'}
   /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId}:
     get:
       operationId: downloadStoreReport

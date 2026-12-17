@@ -598,6 +598,10 @@ async fn connection(
         "x-store-report-protocol",
         header::HeaderValue::from_static("1"),
     );
+    request.headers_mut().insert(
+        "x-store-report-refresh-protocol",
+        header::HeaderValue::from_static("1"),
+    );
     if executor.config.platform_mode != PlatformMode::Android && url.scheme() == "wss" {
         request.headers_mut().insert(
             "x-apple-report-config-protocol",
