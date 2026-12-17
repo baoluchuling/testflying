@@ -686,6 +686,7 @@ paths:
         For iOS, filter[name] and filter[processingDate] are required and filter[granularity] is optional.
         For Android, reportType and month are required. Files are fetched on demand.
         Promotional content and custom listings require verified Play Storage object paths.
+        Store Connector 0.2.17 and later caches matching query results, including empty results, for one hour.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
         - {$ref: '#/components/parameters/platform'}
@@ -722,6 +723,7 @@ paths:
     get:
       operationId: downloadStoreReport
       summary: Stream the original report file via the center
+      description: Store Connector 0.2.17 and later caches the original file for one hour after fetching it and extends the matching list and link lifetime through the same period.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
         - {$ref: '#/components/parameters/platform'}
@@ -734,6 +736,7 @@ paths:
             application/gzip: {schema: {type: string, format: binary}}
             text/csv: {schema: {type: string, format: binary}}
         '404': {description: The original file or download reference is unavailable; list reports again.}
+        '409': {description: The Connector is busy or its report cache is full.}
         '413': {description: The file is larger than 128 MiB.}
   /v1/accounts/{accountId}/report-source:
     get:

@@ -1373,6 +1373,8 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 两个请求都使用现有商店接口的 Bearer Token。中心按平台和包名定位账号及商店节点，应用和平台的转发开关也适用。外部只需跟随查询结果里的 URL，携带同一 Token。URL 指向 Testflying 中心，文件临时缓存在商店节点，中心流式转发。每个文件最大 128 MiB。链接失效时重新查询。
 
+商店节点 0.2.17 起，Apple 和 Google Play 共用一小时缓存。相同账号、应用和查询参数复用已有查询结果，空结果也缓存一小时。文件首次下载后缓存一小时，并延长对应查询结果和下载链接的有效期。节点重启会清除缓存。节点缓存满时，新查询或新文件下载会返回 `409 store_report_busy`，已有缓存仍可使用。
+
 ### Apple
 
 传入 Apple 官方名称、报表生成日期（YYYY-MM-DD）及可选粒度。粒度支持 DAILY、WEEKLY、MONTHLY，默认 DAILY。
@@ -1431,7 +1433,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 }
 ~~~
 
-对象尚未生成时返回 items 空数组。下载为 text/csv。节点按需读取，Google 上游元信息查询成功后缓存一小时，空结果缓存五分钟。实际下载复用节点仍保留的同代文件。
+对象尚未生成时返回 items 空数组。下载为 text/csv。节点按需读取，重复下载复用缓存中的原始文件。
 
 - [Google 月度导出](https://support.google.com/googleplay/android-developer/answer/6135870)
 - [Google 推广活动导出](https://support.google.com/googleplay/android-developer/answer/12932124)
