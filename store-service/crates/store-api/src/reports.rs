@@ -6,6 +6,8 @@ use store_provider::reports::{
     self as report, Action, Command, FileInfo, Granularity, Kind, Origin, PlaySource, Scope,
 };
 
+pub(super) const APP_DOWNLOADS_DETAILED: &str = "App Downloads Detailed";
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReportQuery {
@@ -44,10 +46,13 @@ impl ReportQuery {
         };
         let mut query = match platform {
             Platform::Ios if self.report_type.is_none() && self.month.is_none() => report::Query {
-                kind: Kind::APPLE
-                    .into_iter()
-                    .find(|kind| kind.apple_name() == self.name.as_deref())
-                    .ok_or_else(invalid)?,
+                kind: match self.name.as_deref() {
+                    Some(APP_DOWNLOADS_DETAILED) => Some(Kind::AppleDownloadsDetailed),
+                    name => Kind::APPLE
+                        .into_iter()
+                        .find(|kind| kind.apple_name() == name),
+                }
+                .ok_or_else(invalid)?,
                 period: self.processing_date.ok_or_else(invalid)?,
                 granularity: self.granularity.map(|value| match value {
                     AppleGranularity::Daily => Granularity::Daily,

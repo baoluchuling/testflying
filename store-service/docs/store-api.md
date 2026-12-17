@@ -1377,13 +1377,15 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 ### Apple
 
-传入 Apple 官方名称、报表生成日期（YYYY-MM-DD）及可选粒度。粒度支持 DAILY、WEEKLY、MONTHLY，默认 DAILY。
+传入报表名称、报表生成日期（YYYY-MM-DD）及可选粒度。粒度支持 DAILY、WEEKLY、MONTHLY，默认 DAILY。
 
 | 参数 | 取值 |
 | --- | --- |
-| filter[name] | App Store Discovery and Engagement Standard / App Store Discovery and Engagement Detailed / App Store Downloads Standard / App Store Downloads Detailed |
+| filter[name] | App Store Discovery and Engagement Standard / App Store Discovery and Engagement Detailed / App Store Downloads Standard / App Downloads Detailed / App Store Downloads Detailed |
 | filter[processingDate] | 如 2026-12-01 |
 | filter[granularity] | 如 DAILY |
+
+`App Downloads Detailed` 和 `App Store Downloads Detailed` 查询同一份下载明细。两种名称对应同一个内部报表类型，并复用相同期间和粒度的查询缓存。
 
 按单个自定义产品页分析时选择 Detailed。报表生成日期取 Apple 的 processingDate，数据所属日期以文件内的 Date 列为准。节点沿用本机的 Apple 报表 Key，或未设置独立报表 Key 时的 Apple 团队 Key，并读取已有的 ONGOING 报表请求。Apple 的报表实例自生成起可下载 35 天。对应期间可能有多个分片，需下载全部分片。[Apple 报表实例](https://developer.apple.com/documentation/analytics-reports)
 

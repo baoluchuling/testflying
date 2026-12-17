@@ -133,12 +133,18 @@ fn catalog() -> Value {
     endpoints.push(json!({"id":"read-store-image-sync-job","group":"store","method":"GET","path":format!("{APP}/sync-jobs/{{jobId}}"),"summary":"查询本人图片异步任务的实际执行状态和结果","authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[{"name":"jobId","in":"path","required":true,"type":"string"}]}));
     endpoints.push(json!({"id":"upload-android-binary","group":"binary","method":"POST","path":format!("{APP}/binary-uploads"),"platforms":["android"],"summary":"受理AAB/APK上传任务，仅保存草稿，不送审","authentication":["integrationToken","businessToken"],"requestSchema":"#/components/schemas/BinaryUploadInput"}));
     endpoints.push(json!({"id":"read-android-binary-job","group":"binary","method":"GET","path":format!("{APP}/binary-upload-jobs/{{jobId}}"),"summary":"查询本人安装包任务最终结果","authentication":["integrationToken","businessToken"]}));
+    let apple_report_names = store_provider::reports::Kind::APPLE
+        .into_iter()
+        .filter_map(store_provider::reports::Kind::apple_name)
+        .chain([reports::APP_DOWNLOADS_DETAILED])
+        .collect::<Vec<_>>();
     endpoints.extend([
         json!({"id":"list-store-reports","group":"reports","method":"GET","path":format!("{APP}/reports"),
             "summary":"按应用和期间列出 Apple 报表分片或 Google 报表对象","authentication":["integrationToken","businessToken"],
             "responseSchema":"#/components/schemas/StoreReportList",
             "parameters":[
-                {"name":"filter[name]","in":"query","type":"string","platforms":["ios"],"required":true,"enum":store_provider::reports::Kind::APPLE.map(|kind|kind.apple_name().unwrap())},
+                {"name":"filter[name]","in":"query","type":"string","platforms":["ios"],"required":true,"enum":apple_report_names,
+                    "description":"App Downloads Detailed 和 App Store Downloads Detailed 查询同一份下载明细"},
                 {"name":"filter[processingDate]","in":"query","type":"string","format":"date","platforms":["ios"],"required":true},
                 {"name":"filter[granularity]","in":"query","type":"string","platforms":["ios"],"enum":["DAILY","WEEKLY","MONTHLY"],"default":"DAILY"},
                 {"name":"reportType","in":"query","type":"string","platforms":["android"],"required":true,"enum":store_provider::reports::Kind::GOOGLE.map(|kind|kind.google_name().unwrap())},

@@ -15,7 +15,7 @@ use store_protocol::{
     catalog::{CatalogApp, CatalogReport, CatalogStatus},
     crypto, upload, Platform, StoreReply,
 };
-use store_provider::reports::{Action, FileInfo, Origin, Request as ReportRequest, CHUNK};
+use store_provider::reports::{Action, FileInfo, Kind, Origin, Request as ReportRequest, CHUNK};
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{client::IntoClientRequest, Message},
@@ -219,10 +219,7 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
             let body = match command.action {
                 Action::List { query } => {
                     if scope.platform == Platform::Ios {
-                        assert_eq!(
-                            query.kind.apple_name(),
-                            Some("App Store Downloads Detailed")
-                        );
+                        assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
                     }
                     json!({"files":[info],"expiresIn":300})
                 }
@@ -257,6 +254,7 @@ async fn report_routes_keep_vendor_shapes_and_stream_the_same_bytes() {
 
     for (platform, query) in [
         ("ios", "filter%5Bname%5D=App+Store+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-30&filter%5Bgranularity%5D=DAILY"),
+        ("ios", "filter%5Bname%5D=App+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-30&filter%5Bgranularity%5D=DAILY"),
         ("android", "reportType=storePerformanceCountry&month=2026-11"),
     ] {
         let list = format!("/v1/store-management/apps/{platform}/{APP}/reports?{query}");

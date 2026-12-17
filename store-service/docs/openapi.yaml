@@ -693,8 +693,8 @@ paths:
         - {$ref: '#/components/parameters/bundleIdentifier'}
         - name: 'filter[name]'
           in: query
-          description: Required for iOS. Use Detailed for per-custom-product-page data.
-          schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Store Downloads Detailed]}
+          description: Required for iOS. App Downloads Detailed and App Store Downloads Detailed are aliases for the same report. Use Detailed for per-custom-product-page data.
+          schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
         - name: 'filter[processingDate]'
           in: query
           description: Required for iOS. Apple report generation date.
