@@ -186,6 +186,11 @@ async fn create(
     } {
         return Ok(Json(batch));
     }
+    let package_lock = if kind == ConnectorKind::Store {
+        releases::lock_store_package_reads(&state.release_root).await?
+    } else {
+        None
+    };
     let (root, version) = match kind {
         ConnectorKind::Store => release_snapshot(&state.release_root)?,
         ConnectorKind::Screenshot => release_snapshot_for(&state.release_root, kind)?,
@@ -228,6 +233,7 @@ async fn create(
         .filter_map(|n| n.target.clone())
         .collect();
     let packages = tokio::task::spawn_blocking(move || {
+        let _package_lock = package_lock;
         targets
             .into_iter()
             .filter_map(|target| {

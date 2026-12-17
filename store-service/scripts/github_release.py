@@ -34,6 +34,7 @@ ASSETS = {
 MANIFEST = "release-manifest.json"
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_MANIFEST = 1024 * 1024
+STORE_ARCHIVE_MINIMUM = (0, 2, 13)
 
 
 def tag_component(tag: str) -> tuple[str, str]:
@@ -48,6 +49,32 @@ def tag_component(tag: str) -> tuple[str, str]:
 def github_read(*args: str):
     result = subprocess.check_output(["gh", *args], cwd=PROJECT, timeout=60)
     return json.loads(result)
+
+
+def store_release_archives() -> dict:
+    pages = github_read("api", "--paginate", "--slurp", f"repos/{REPOSITORY}/releases?per_page=100")
+    archives = {}
+    for release in (release for page in pages for release in page):
+        tag = release["tag_name"]
+        if release["draft"] or release["prerelease"] or not tag.startswith(TAG_PREFIX["store"]):
+            continue
+        _, version = tag_component(tag)
+        if version_tuple(version) < STORE_ARCHIVE_MINIMUM:
+            continue
+        assets = {asset["name"]: asset.get("digest") for asset in release["assets"]}
+        if MANIFEST not in assets:
+            continue
+        programs = {
+            relative.removeprefix("releases/"): assets.get(name)
+            for relative, name in ASSETS["store"].items()
+        }
+        if not all(isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+                   for digest in programs.values()):
+            continue
+        url = f"https://github.com/{REPOSITORY}/releases/tag/{tag}"
+        archives[version] = {"tag": tag, "url": url,
+                             "sha256": {name: digest[7:] for name, digest in programs.items()}}
+    return archives
 
 
 def release_identity(kind: str, commit: str) -> str:

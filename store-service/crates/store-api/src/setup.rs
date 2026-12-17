@@ -187,7 +187,10 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
         )
         .route(
             "/connector-setup/api/connectors/{id}/installer/{target}",
-            get(super::installer),
+            get(super::installer).layer(middleware::from_fn_with_state(
+                state.clone(),
+                super::releases::protect_store_installer,
+            )),
         )
         .route(
             "/connector-setup/api/connectors/{id}/screenshot-installer",
@@ -252,6 +255,9 @@ async fn asset(State(state): State<Arc<ApiState>>, Path(name): Path<String>) -> 
         name.as_str(),
         "start.cmd" | "start.sh" | "install.cmd" | "install.ps1" | "install.sh"
     ) {
+        let Ok(_lock) = super::releases::lock_store_package_reads(&state.release_root).await else {
+            return secure(StatusCode::SERVICE_UNAVAILABLE.into_response());
+        };
         return match super::installer_assets::read(
             &state.release_root,
             super::registry::ConnectorKind::Store,

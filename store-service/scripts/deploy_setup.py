@@ -18,7 +18,8 @@ import zipfile
 
 from verify_store_refactor import PROJECT, managed_root, source_hashes
 from release_catalog import deployment_outputs,git_source,installer_asset_names
-from github_release import download_release, tag_component
+from github_release import download_release, store_release_archives, tag_component
+from store_package_retention import DEPLOYMENT, INSTALLERS, PROGRAMS
 
 
 def deployment_url(public_url: str, path: str, scheme: str = "https", web_url: str | None = None) -> str:
@@ -55,7 +56,13 @@ def main() -> None:
     parser.add_argument("mode", nargs="?", default="changed")
     parser.add_argument("--github-release", action="append", default=[], metavar="TAG")
     parser.add_argument("--verify-only", action="store_true", help="Verify GitHub assets without opening SSH")
+    package_maintenance = parser.add_mutually_exclusive_group()
+    package_maintenance.add_argument("--prune-store-packages", action="store_true")
+    package_maintenance.add_argument("--restore-store-packages", metavar="DEPLOYMENT")
     args = parser.parse_args()
+    maintenance = args.prune_store_packages or args.restore_store_packages
+    if maintenance and (args.github_release or args.verify_only or args.mode != "changed"):
+        parser.error("Store package maintenance is a separate operation")
     if args.github_release:
         kinds = [tag_component(tag)[0] for tag in args.github_release]
         if args.mode != "changed" or len(kinds) != len(set(kinds)):
@@ -147,6 +154,64 @@ print(json.dumps(out))
     if pushed != commit:
         raise RuntimeError("Push the deployment commit first")
     previous_publication=json.loads((PROJECT/"docs/setup-deployment-verification.json").read_text())
+    if args.restore_store_packages and not DEPLOYMENT.fullmatch(args.restore_store_packages):
+        parser.error("Use the exact inactive deployment directory name")
+
+    def retention_source() -> str:
+        return git_source(commit, "scripts/store_package_retention.py").decode()
+
+    def package_action(action: str, data: dict, payload: bytes | None = None) -> dict:
+        code = retention_source() + "\nexecute(" + repr(action) + ",json.loads(" + repr(json.dumps(data)) + "))"
+        return json.loads(remote(code, payload))
+
+    def prune_store_packages(expected: str, center: dict) -> dict:
+        marker = b"pub(crate) async fn lock_store_package_reads("
+        if marker not in git_source(center["sourceCommit"], "crates/store-api/src/releases.rs"):
+            return {"status": "requires_lock_supported_center"}
+        healthy = json.loads(remote("""
+import hashlib,json,os,subprocess
+pid = int(subprocess.check_output(['systemctl','show','testflying-store-api','-p','MainPID','--value']).strip())
+with open('/proc/'+str(pid)+'/exe','rb') as source:
+    digest = hashlib.sha256(source.read()).hexdigest()
+with open('/proc/'+str(pid)+'/environ','rb') as source:
+    configured = b'STORE_API_CONNECTOR_RELEASE_ROOT=/opt/testflying-store-api/current/releases' in source.read().split(b'\\x00')
+print(json.dumps({'current':os.path.basename(os.path.realpath('/opt/testflying-store-api/current')),'sha256':digest,'guarded':configured}))
+"""))
+        if healthy != {"current": expected, "sha256": center["sha256"], "guarded": True}:
+            raise RuntimeError("Live center differs from the verified publication")
+        return {"status": "checked", **package_action("prune", {"current": expected,
+                                                                "archives": store_release_archives()})}
+
+    if args.prune_store_packages:
+        checked = previous_publication.get("deploymentDirectory")
+        if previous_publication.get("stage") != "deployed-and-verified" or not isinstance(checked, str) or not DEPLOYMENT.fullmatch(checked):
+            raise RuntimeError("Store cleanup requires a completed publication receipt")
+        package_action("finish", {"current": checked})
+        result = prune_store_packages(checked, previous_publication["publishedOutputs"]["releases/linux-amd64/store-api"])
+        print(json.dumps(result))
+        return
+    if args.restore_store_packages:
+        deployment = args.restore_store_packages
+        origin = package_action("describe", {"deployment": deployment})
+        tag = origin["tag"]
+        if tag_component(tag)[0] != "store":
+            raise RuntimeError("Only a registered Store Connector release can be restored")
+        outputs, paths, release_origin = download_release(tag, tmp / tag)
+        if {name: outputs["releases/" + name]["sha256"] for name in PROGRAMS} != origin["sha256"]:
+            raise RuntimeError("Signed release programs differ from the recorded rollback origin")
+        assets = {name: git_source(release_origin["sourceCommit"], "packaging/connector/" + name.rsplit("/", 1)[1])
+                  for name in INSTALLERS}
+        hashes = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()}
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w") as archive:
+            for name in (*PROGRAMS, *INSTALLERS):
+                data = paths["releases/" + name].read_bytes() if name in PROGRAMS else assets[name]
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+        print(json.dumps(package_action("restore", {"deployment": deployment, "origin": origin,
+                                                   "installerHashes": hashes}, payload.getvalue())))
+        return
     github_releases=[]
     binary_paths={}
     if args.github_release:
@@ -262,13 +327,15 @@ print(json.dumps({'current':current,'environmentSha256':hashlib.sha256(e).hexdig
     previous = snapshot["current"]
     if not previous.startswith("/opt/testflying-store-api/versions/") or previous == release:
         raise RuntimeError("Review the current deployment before replacing it")
-    remote("""
+    remote(retention_source() + """
 import os,sys,tarfile,io,shutil,hashlib,json
-p=""" + repr(release) + """
+final=""" + repr(release) + """
+p=final+""" + repr(".staging-" + root.name) + """
 old=""" + repr(previous) + """
 assert os.path.realpath('/opt/testflying-store-api/current')==old
-assert not os.path.lexists(p)
+assert not os.path.lexists(final)
 os.mkdir(p,493)
+with open(os.path.join(p,PENDING),'x'): pass
 with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()),mode='r:')as t:
  for m in t.getmembers():
   assert (m.isfile()or m.isdir())and not m.name.startswith('/')and '..'not in m.name.split('/')
@@ -296,6 +363,10 @@ for target,entry in replacements.items():
  staged=os.path.join(p,'bin/connector-'+target)
  assert hashlib.sha256(open(staged,'rb').read()).hexdigest()==entry['sha256']
  os.replace(staged,os.path.join(p,entry['relative']))
+with publication_lock(ROOT):
+ assert os.path.realpath('/opt/testflying-store-api/current')==old
+ assert not os.path.lexists(final)
+ os.rename(p,final)
 """, payload)
     checks = []
     connections = {}
@@ -359,14 +430,15 @@ for target,entry in replacements.items():
         checks.append(label)
 
     def select(target: str, expected: str) -> None:
-        remote("""
+        remote(retention_source() + """
 import os,subprocess
 p='/opt/testflying-store-api/setup-selector-""" + root.name + """'
-current=os.path.realpath('/opt/testflying-store-api/current')
-assert current in (""" + repr(expected) + "," + repr(target) + """ )
-assert not os.path.lexists(p)
-os.symlink(""" + repr(target) + """,p)
-os.replace(p,'/opt/testflying-store-api/current')
+with publication_lock(ROOT):
+ current=os.path.realpath('/opt/testflying-store-api/current')
+ assert current in (""" + repr(expected) + "," + repr(target) + """ )
+ assert not os.path.lexists(p)
+ os.symlink(""" + repr(target) + """,p)
+ os.replace(p,'/opt/testflying-store-api/current')
 if """ + repr(restart_center) + """ :
  subprocess.check_call(['systemctl','restart','testflying-store-api'])
 """)
@@ -726,7 +798,8 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
             previous_report = json.loads(report_path.read_text())
             report = {"runId": root.name, "stage": "deployed-and-verified", "production": True,
                       "finishedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                      "deploymentCommit": commit, "binarySourceCommit": center_output["sourceCommit"],
+                      "deploymentCommit": commit, "deploymentDirectory": os.path.basename(release),
+                      "binarySourceCommit": center_output["sourceCommit"],
                       "apiSha256": expected_api, "connectorBinarySha256": expected_connectors,
                       "connectorVersion": release_version, "connectorSourceFingerprint": release_fingerprint,
                       "centerVersion":release_versions["center"],"screenshotConnectorVersion":release_versions["screenshot"],
@@ -762,6 +835,15 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                     "actualStoreAccountsUsed": False}
             report_path.write_text(json.dumps(report, indent=2) + "\n")
             success = True
+            try:
+                selected = os.path.basename(release)
+                package_action("finish", {"current": selected})
+                report["storePackageRetention"] = prune_store_packages(selected, center_output)
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                # Publication passed. A cleanup or GitHub lookup failure must not roll it back.
+                report["storePackageRetention"] = {"status": "retry_required", "error": type(error).__name__}
+                print("Store package cleanup needs a separate retry", flush=True)
+            report_path.write_text(json.dumps(report, indent=2) + "\n")
             return
 
     finally:

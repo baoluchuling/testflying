@@ -112,6 +112,14 @@ artifact-run --adapter generic --project "$PWD" -- python3 -B scripts/deploy_set
 
 部署命令校验 GitHub 来源证明、tag 提交、组件版本和每个程序的摘要，再执行现有的 SSH 切换、健康检查和失败回退。授权的运维人员或 AI 可以执行中心部署。完成后保存更新的 `docs/setup-deployment-verification.json`，供下次部署核对服务器。GitHub Actions 构建并归档产物。商店节点升级必须由管理员本人在中心后台点击「升级全部在线商店节点」发起。
 
+### 商店节点包保留与恢复
+
+中心 0.1.21 起，新部署切换并通过验收后，清理历史部署目录中的商店节点程序和安装模板。发布切换和清理会等待正在读取安装包的请求结束，仍在等待验收的部署目录会保留。截图节点文件和数据库中的升级批次及其 ZIP 继续按原流程管理。
+
+对于 0.2.13 及以后的版本，清理前核对 GitHub Release 和已有程序的 SHA-256，并在原部署的 `releases/store-connector-github-release.json` 记录 Release 地址和程序摘要。缺少对应 Release 或摘要不一致的目录留待排查。0.2.13 以前的商店程序无需归档。
+
+如果发布验收回执的 `storePackageRetention` 标记为 `retry_required`，可用 `scripts/deploy_setup.py --prune-store-packages` 重试，仅清理服务器上旧的商店节点包。需要回退时，在受管环境运行 `scripts/deploy_setup.py --restore-store-packages <旧部署目录名>`，从已记录的 GitHub Release 重新下载程序、校验来源签名和摘要，并按签名清单的来源提交恢复安装模板。恢复入口只填充已停用的部署目录，随后由运维人员单独决定是否切回。
+
 ### 既有本地发布与首次安装
 
 `scripts/build_release.py` 在受信 artifact-run 内构建 Linux amd64 与 macOS arm64 发布程序，传 `windows` 只构建 Windows x64；工具链、Cargo、Zig 和临时配置均位于托管根。`scripts/deploy_prod.py` 通过已验证 SSH 上传正式发布文件，执行 `deploy/install-prod.sh` 首次安装并做外部 HTTPS、安装包和真实 WSS 连接验收。首次安装脚本拒绝覆盖已有安装；后续升级应先检查当前版本、注册表备份和代理状态，再做版本切换。`scripts/publish_windows.py` 额外发布 Windows 程序并验证下载，不重启 API。

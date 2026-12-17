@@ -209,7 +209,13 @@ pub fn router_with_screenshots(
         )
         .route("/v1/connectors/{id}/rotate-token", post(rotate_token))
         .route("/v1/connectors/{id}/installation", get(installation_config))
-        .route("/v1/connectors/{id}/installer/{target}", get(installer))
+        .route(
+            "/v1/connectors/{id}/installer/{target}",
+            get(installer).layer(middleware::from_fn_with_state(
+                state.clone(),
+                releases::protect_store_installer,
+            )),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             authorize_admin,
