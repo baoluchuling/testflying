@@ -484,7 +484,13 @@ impl Gateway {
         saved_request_id: Option<&str>,
         query: &Query,
     ) -> Result<Vec<Segment>> {
-        let name = query.kind.apple_name().ok_or_else(malformed)?;
+        // The public query names are already in use by callers. Apple's download
+        // reports omit "Store" in the actual API resource name.
+        let name = match query.kind {
+            Kind::AppleDownloads => "App Downloads Standard",
+            Kind::AppleDownloadsDetailed => "App Downloads Detailed",
+            kind => kind.apple_name().ok_or_else(malformed)?,
+        };
         let granularity = query.granularity.unwrap_or_default().apple();
         let request_id = match saved_request_id {
             Some(id) if self.saved_apple_report_is_active(token, id).await? => id.to_owned(),
@@ -840,6 +846,92 @@ async fn write_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{extract::Query as Parameters, routing::get, Json, Router};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn queries_apple_download_reports_by_their_upstream_names() {
+        let mock = Router::new()
+            .route(
+                "/v1/analyticsReportRequests/ongoing",
+                get(|| async {
+                    Json(json!({"data":{"id":"ongoing","attributes":{
+                        "accessType":"ONGOING","stoppedDueToInactivity":false
+                    }}}))
+                }),
+            )
+            .route(
+                "/v1/analyticsReportRequests/ongoing/reports",
+                get(
+                    |Parameters(params): Parameters<HashMap<String, String>>| async move {
+                        let name = params.get("filter[name]").map(String::as_str);
+                        let id = match name {
+                            Some("App Downloads Standard") => "standard",
+                            Some("App Downloads Detailed") => "detailed",
+                            _ => return Json(json!({"data":[]})),
+                        };
+                        Json(json!({"data":[{"id":id,"attributes":{"name":name}}]}))
+                    },
+                ),
+            )
+            .route(
+                "/v1/analyticsReports/{report}/instances",
+                get(
+                    |axum::extract::Path(report): axum::extract::Path<String>| async move {
+                        Json(json!({"data":[{"id":report,"attributes":{
+                            "processingDate":"2026-12-16","granularity":"DAILY"
+                        }}]}))
+                    },
+                ),
+            )
+            .route(
+                "/v1/analyticsReportInstances/{instance}/segments",
+                get(
+                    |axum::extract::Path(instance): axum::extract::Path<String>| async move {
+                        Json(json!({"data":[{"id":instance,"attributes":{
+                            "checksum":"0123456789abcdef0123456789abcdef","sizeInBytes":128
+                        }}]}))
+                    },
+                ),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+        let gateway = Gateway::new(crate::ProviderConfig {
+            apple_base_url: format!("http://{address}"),
+            ..Default::default()
+        })
+        .unwrap();
+        for (kind, public_name, expected_segment) in [
+            (
+                Kind::AppleDownloads,
+                "App Store Downloads Standard",
+                "standard",
+            ),
+            (
+                Kind::AppleDownloadsDetailed,
+                "App Store Downloads Detailed",
+                "detailed",
+            ),
+        ] {
+            assert_eq!(kind.apple_name(), Some(public_name));
+            let query = Query {
+                kind,
+                period: "2026-12-16".into(),
+                granularity: Some(Granularity::Daily),
+            };
+            let files = gateway
+                .apple_report_files("test-token", "123", Some("ongoing"), &query)
+                .await
+                .unwrap();
+            assert_eq!(files.len(), 1);
+            assert!(
+                matches!(&files[0].origin, Origin::Apple { segment, .. } if segment == expected_segment)
+            );
+        }
+        server.abort();
+        let _ = server.await;
+    }
 
     #[test]
     fn validates_period_and_platform_without_accepting_ambiguous_dates() {
