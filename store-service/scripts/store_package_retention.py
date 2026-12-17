@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import sys
 import tarfile
@@ -103,6 +104,20 @@ def store_version(root):
     if not isinstance(version, str) or not VERSION.fullmatch(version):
         raise ValueError("Invalid Store version catalog")
     return version
+
+
+def copy_release_assets(source, destination, next_store_version):
+    version_changed = store_version(source) != next_store_version
+
+    def excluded(directory, _names):
+        directory = Path(directory)
+        if directory == source and version_changed:
+            return {ORIGIN}
+        if directory == source / "darwin-universal":
+            return {"screenshot-connector"}
+        return set()
+
+    shutil.copytree(source, destination, symlinks=True, ignore=excluded)
 
 
 def validate_origin(record, version):

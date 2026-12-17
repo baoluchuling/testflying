@@ -340,15 +340,13 @@ with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()),mode='r:')as t:
  for m in t.getmembers():
   assert (m.isfile()or m.isdir())and not m.name.startswith('/')and '..'not in m.name.split('/')
  t.extractall(p)
-legacy=os.path.join(old,'releases/darwin-universal')
-shutil.copytree(os.path.join(old,'releases'),os.path.join(p,'releases'),symlinks=True,
-                ignore=lambda source,names: {'screenshot-connector'} if source==legacy else set())
+catalog=""" + repr({"store":release_versions["store"],"screenshot":release_versions["screenshot"]}) + """
+copy_release_assets(Path(old)/'releases',Path(p)/'releases',catalog['store'])
 assets=os.path.join(p,'releases/installer-assets')
 if os.path.exists(assets): shutil.rmtree(assets)
 os.replace(os.path.join(p,'node-assets'),assets)
 if not os.path.isfile(os.path.join(p,'bin/store-api')):
  shutil.copy2(os.path.join(old,'bin/store-api'),os.path.join(p,'bin/store-api'))
-catalog=""" + repr({"store":release_versions["store"],"screenshot":release_versions["screenshot"]}) + """
 with open(os.path.join(p,'releases/connector-versions.json'),'w') as f: json.dump(catalog,f)
 assert hashlib.sha256(open(os.path.join(p,'bin/store-api'),'rb').read()).hexdigest()==""" + repr(expected_api) + """
 worker_sha=""" + repr(worker["sha256"] if worker else None) + """

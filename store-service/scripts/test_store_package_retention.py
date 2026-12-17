@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from store_package_retention import (
-    INSTALLERS, ORIGIN, PENDING, PROGRAMS, describe, finish_publication, prune, restore,
+    INSTALLERS, ORIGIN, PENDING, PROGRAMS, copy_release_assets, describe, finish_publication, prune, restore,
 )
 
 
@@ -85,6 +85,24 @@ class StorePackageRetentionTest(unittest.TestCase):
         self.assertEqual(restore(*args)["restoredFiles"], 0)
         self.assertEqual((self.old_root / PROGRAMS[0]).read_bytes(), self.content(PROGRAMS[0], "0.2.16"))
         self.assertEqual((self.base / "current").resolve(), self.active_root.parent)
+
+    def test_copy_release_assets_only_carries_origin_for_the_same_store_version(self):
+        origin = self.active_root / ORIGIN
+        origin.write_text(json.dumps(self.archives["0.2.17"]))
+        legacy_screenshot = self.active_root / "darwin-universal/screenshot-connector"
+        legacy_screenshot.parent.mkdir()
+        legacy_screenshot.write_bytes(b"legacy screenshot")
+        site_release = self.base / "site-release"
+        store_release = self.base / "store-release"
+
+        copy_release_assets(self.active_root, site_release, "0.2.17")
+        copy_release_assets(self.active_root, store_release, "0.2.18")
+
+        self.assertEqual((site_release / ORIGIN).read_bytes(), origin.read_bytes())
+        self.assertFalse((store_release / ORIGIN).exists())
+        self.assertTrue((store_release / PROGRAMS[0]).is_file())
+        self.assertFalse((store_release / "darwin-universal/screenshot-connector").exists())
+        self.assertTrue(legacy_screenshot.is_file())
 
     def test_prune_waits_for_publication_receipt_and_leaves_staged_packages(self):
         current_marker = self.active_root.parent / PENDING
