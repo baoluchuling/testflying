@@ -136,17 +136,27 @@ fn catalog() -> Value {
     let apple_report_names = store_provider::reports::Kind::APPLE
         .into_iter()
         .filter_map(store_provider::reports::Kind::apple_name)
-        .chain([reports::APP_DOWNLOADS_DETAILED])
+        .chain(["App Downloads Standard", reports::APP_DOWNLOADS_DETAILED])
         .collect::<Vec<_>>();
     let report_query = json!([
         {"name":"filter[name]","in":"query","type":"string","platforms":["ios"],"required":true,"enum":apple_report_names,
             "description":"App Downloads Detailed 和 App Store Downloads Detailed 查询同一份下载明细"},
         {"name":"filter[processingDate]","in":"query","type":"string","format":"date","platforms":["ios"],"required":true},
         {"name":"filter[granularity]","in":"query","type":"string","platforms":["ios"],"enum":["DAILY","WEEKLY","MONTHLY"],"default":"DAILY"},
+        {"name":"filter[instanceId]","in":"query","type":"string","platforms":["ios"],"description":"只返回对应 Apple 实例的分片，沿用实例的生成日和粒度"},
         {"name":"reportType","in":"query","type":"string","platforms":["android"],"required":true,"enum":store_provider::reports::Kind::GOOGLE.map(|kind|kind.google_name().unwrap())},
         {"name":"month","in":"query","type":"string","platforms":["android"],"required":true,"format":"YYYY-MM"}
     ]);
     endpoints.extend([
+        json!({"id":"list-apple-report-instances","group":"reports","method":"GET","path":format!("{APP}/reports/instances"),
+            "platforms":["ios"],"summary":"分页查询 Apple 报表实例，返回分片列表和下载链接",
+            "authentication":["integrationToken","businessToken"],
+            "parameters":[
+                {"name":"filter[name]","in":"query","type":"string","required":true,"enum":apple_report_names},
+                {"name":"filter[processingDate]","in":"query","type":"string","description":"一个或多个逗号分隔的 Apple 生成日，YYYY-MM-DD"},
+                {"name":"filter[granularity]","in":"query","type":"string","description":"DAILY、WEEKLY、MONTHLY，可用逗号分隔"},
+                {"name":"limit","in":"query","type":"integer","minimum":1,"maximum":200,"default":50},
+                {"name":"cursor","in":"query","type":"string","description":"沿用 links.next 提供的游标"}]}),
         json!({"id":"list-store-reports","group":"reports","method":"GET","path":format!("{APP}/reports"),
             "summary":"按应用和期间列出 Apple 报表分片或 Google 报表对象","authentication":["integrationToken","businessToken"],
             "responseSchema":"#/components/schemas/StoreReportList",
@@ -217,15 +227,17 @@ fn catalog() -> Value {
             "adminToken":{"transport":["http","https"],"canReadApiDocs":false,"canBind":true}},
         "applicationIdentity":{"platform":["ios","android"],"identifier":"iOS Bundle ID / Android 包名，大小写精确匹配"},
         "endpoints":endpoints,
-        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":3,"uploads":4},
+        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":4,"uploads":4},
         "androidBinaryUploads":{"minimumStoreConnectorVersion":"0.2.12","sources":["downloadUrl","assetId"],"formats":["aab","apk"],"maxBytes":1073741824,"trackFixed":"internal","callerTrackAllowed":false,"releaseStatus":"draft","autoSubmitForReview":false,"autoDistributeToTesters":false,"replaceDraft":{"default":false,"requiresExplicitTrue":true,"preservesReleaseNotes":true},"pendingReviewOrApprovedUnpublished":"reject; handle in Google Play Console","versionCode":"read from package; each new build must use an unused versionCode","initialSuccessMeaning":"validated and accepted, not Google upload completion","states":["queued","running","succeeded","failed","unknown"],"unknownOutcome":"reconcile in Console; never automatically replay","queryPath":format!("{APP}/binary-upload-jobs/{{jobId}}"),"retentionDays":7},
         "storeReports":{
             "minimumStoreConnectorVersion":"0.2.14","schedule":"on-demand","maxFileBytes":134217728,
             "centerRetainsFiles":false,"requestUsesExistingStoreAuthorization":true,
+            "cache":{"querySeconds":store_provider::reports::CACHE_SECONDS,"fileSeconds":store_provider::reports::CACHE_SECONDS,"minimumStoreConnectorVersion":"0.2.20"},
             "queryAndDownload":{"method":"GET","path":format!("{APP}/reports/download"),
                 "usesListParameters":true,"multipleFiles":"application/zip","maxArchiveReportBytes":reports::MAX_ARCHIVE_REPORT_BYTES},
-            "apple":{"format":"txt.gz","list":"data","downloadField":"attributes.url","period":"Apple processingDate","requiresExistingOngoingRequest":true,"customProductPages":"Detailed"},
-            "google":{"format":"csv","list":"items","downloadField":"mediaLink","period":"YYYY-MM","catalogCacheSeconds":3600,
+            "apple":{"format":"txt.gz","list":"data","downloadField":"attributes.url","period":"Apple processingDate","requiresExistingOngoingRequest":true,"customProductPages":"Detailed",
+                "instances":{"path":format!("{APP}/reports/instances"),"minimumStoreConnectorVersion":"0.2.20","nextPage":"links.next","download":"data[].links.download"}},
+            "google":{"format":"csv","list":"items","downloadField":"mediaLink","period":"YYYY-MM","catalogCacheSeconds":store_provider::reports::CACHE_SECONDS,
                 "customListingRequiresVerifiedObject":true,"promotionRequiresConfiguredObject":true,
                 "sourceAdminPath":"/v1/accounts/{accountId}/report-source","sourceSetupPath":"/connector-setup/api/accounts/{accountId}/report-source",
                 "sourceMethods":["GET","PUT"],"sourceFields":["bucket","promotionObject","customListingObject"]}},

@@ -167,6 +167,9 @@ async fn exercise_report_routes(refresh_supported: bool) {
         request
             .headers_mut()
             .insert("x-store-report-refresh-protocol", "1".parse().unwrap());
+        request
+            .headers_mut()
+            .insert("x-apple-report-instances-protocol", "1".parse().unwrap());
     }
     let (mut socket, _) = connect_async(request).await.unwrap();
     let key = state.registry.purpose_key(&node, "message");
@@ -263,6 +266,10 @@ async fn exercise_report_routes(refresh_supported: bool) {
                 Action::List { query } => {
                     let files = if scope.platform == Platform::Ios {
                         assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
+                        if let Some(id) = query.instance_id.as_deref() {
+                            assert_eq!(id, "instance-1");
+                            assert_eq!(query.period, "2026-11-30");
+                        }
                         match query.period.as_str() {
                             "2026-11-29" => vec![info, second],
                             "2026-11-28" => vec![info, failed],
@@ -280,6 +287,26 @@ async fn exercise_report_routes(refresh_supported: bool) {
                     assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
                     assert_eq!(query.period, "2026-11-30");
                     (200, json!({"files":[second],"expiresIn":300}))
+                }
+                Action::AppleInstances { query } => {
+                    assert!(refresh_supported);
+                    assert_eq!(scope.platform, Platform::Ios);
+                    assert_eq!(query.kind, Kind::AppleDownloadsDetailed);
+                    assert_eq!(query.limit, 1);
+                    assert!(query.processing_dates.is_empty());
+                    assert!(query.granularities.is_empty());
+                    let next = match query.cursor.as_deref() {
+                        None => Some("next+/="),
+                        Some("next+/=") => None,
+                        value => panic!("unexpected cursor {value:?}"),
+                    };
+                    (
+                        200,
+                        json!({
+                            "instances":[{"id":"instance-1","processingDate":"2026-11-30","granularity":"daily"}],
+                            "nextCursor":next,
+                        }),
+                    )
                 }
                 Action::Open { file_id: id } if id == failed_part_id => (
                     503,
@@ -364,6 +391,38 @@ async fn exercise_report_routes(refresh_supported: bool) {
         );
         assert_eq!(headers[header::CONTENT_LENGTH], expected.len().to_string());
         assert_eq!(body, expected);
+    }
+    let instances = format!("/v1/store-management/apps/ios/{APP}/reports/instances?filter%5Bname%5D=App+Downloads+Detailed&limit=1");
+    let (status, _, body) = call(&app, "GET", &instances, CLIENT, Value::Null).await;
+    let page: Value = serde_json::from_slice(&body).unwrap();
+    if refresh_supported {
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            page["data"][0]["attributes"]["processingDate"],
+            "2026-11-30"
+        );
+        let next = page["links"]["next"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("https://store.example.test")
+            .unwrap();
+        let (status, _, body) = call(&app, "GET", next, CLIENT, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(serde_json::from_slice::<Value>(&body).unwrap()["links"]["next"].is_null());
+        let download = page["data"][0]["links"]["download"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("https://store.example.test")
+            .unwrap();
+        let (status, _, body) = call(&app, "GET", download, CLIENT, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, expected);
+    } else {
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            page["error"]["code"],
+            "store_report_instances_upgrade_required"
+        );
     }
     let direct = |day| {
         format!("/v1/store-management/apps/ios/{APP}/reports/download?filter%5Bname%5D=App+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-{day}")

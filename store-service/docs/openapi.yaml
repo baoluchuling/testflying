@@ -6,7 +6,7 @@ info:
     Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
     Screenshot images upload directly from nodes to OSS; center stores no image bytes. Screenshot routes require HTTPS.
-    Public core endpoints total 28 (store 11, binary 2, node 2, screenshot 6, account 4, reports 3), plus four upload helpers.
+    Public core endpoints total 29 (store 11, binary 2, node 2, screenshot 6, account 4, reports 4), plus four upload helpers.
     Ownership is determined before availability; disabled candidates remain ambiguous. Merchant disable stops store execution only;
     account disable stops both store and screenshot execution. Account queries use cached directories, never provider calls.
     Directory discovery requires upgraded store nodes (program-only upgrade preserves node credentials/configuration).
@@ -50,8 +50,8 @@ components:
     appleReportName:
       name: 'filter[name]'
       in: query
-      description: Required for iOS. App Downloads Detailed and App Store Downloads Detailed are aliases for the same report. Use Detailed for per-custom-product-page data.
-      schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
+      description: Required for iOS. Both names for each App Downloads report select the same file. Use Detailed for per-custom-product-page data.
+      schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Downloads Standard, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
     appleReportDate:
       name: 'filter[processingDate]'
       in: query
@@ -61,6 +61,11 @@ components:
       name: 'filter[granularity]'
       in: query
       schema: {type: string, enum: [DAILY, WEEKLY, MONTHLY], default: DAILY}
+    appleReportInstanceId:
+      name: 'filter[instanceId]'
+      in: query
+      description: iOS only. Selects an instance of the report for this app, date and granularity.
+      schema: {type: string}
     playReportType:
       name: reportType
       in: query
@@ -710,7 +715,7 @@ paths:
         For iOS, filter[name] and filter[processingDate] are required and filter[granularity] is optional.
         For Android, reportType and month are required. Files are fetched on demand.
         Promotional content and custom listings require verified Play Storage object paths.
-        Store Connector 0.2.17 and later caches matching query results, including empty results, for one hour.
+        Store Connector 0.2.20 and later caches matching query results, including empty results, for six hours.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
         - {$ref: '#/components/parameters/platform'}
@@ -718,6 +723,7 @@ paths:
         - {$ref: '#/components/parameters/appleReportName'}
         - {$ref: '#/components/parameters/appleReportDate'}
         - {$ref: '#/components/parameters/appleReportGranularity'}
+        - {$ref: '#/components/parameters/appleReportInstanceId'}
         - {$ref: '#/components/parameters/playReportType'}
         - {$ref: '#/components/parameters/playReportMonth'}
       responses:
@@ -729,6 +735,67 @@ paths:
         '409': {description: The report capability or configuration is unavailable, or the node is busy.}
         '422': {description: Parameters do not match the requested platform or period.}
         '503': {description: Store Connector disconnected or forwarding disabled.}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/instances:
+    get:
+      operationId: listAppleReportInstances
+      summary: Page through Apple report instances for the routed iOS app
+      description: Optional filters select specific Apple processing dates and granularities. Follow links.next unchanged and use each instance's links to list or download its files. Available on Store Connector 0.2.20 and later, with a six-hour page cache.
+      security: [{integrationToken: []}, {clientToken: []}]
+      parameters:
+        - {name: platform, in: path, required: true, schema: {type: string, const: ios}}
+        - {$ref: '#/components/parameters/bundleIdentifier'}
+        - name: 'filter[name]'
+          in: query
+          required: true
+          schema: {type: string, enum: [App Store Discovery and Engagement Standard, App Store Discovery and Engagement Detailed, App Downloads Standard, App Store Downloads Standard, App Downloads Detailed, App Store Downloads Detailed]}
+        - {name: 'filter[processingDate]', in: query, description: One or more comma-separated generation dates in YYYY-MM-DD format., schema: {type: string}}
+        - {name: 'filter[granularity]', in: query, description: One or more comma-separated values from DAILY or WEEKLY or MONTHLY., schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+        - {name: cursor, in: query, description: The opaque cursor from links.next., schema: {type: string, maxLength: 2048}}
+      responses:
+        '200':
+          description: Report instances and the next page URL when available.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, links]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, id, attributes, relationships, links]
+                      properties:
+                        type: {type: string, const: analyticsReportInstances}
+                        id: {type: string}
+                        attributes:
+                          type: object
+                          required: [processingDate, granularity]
+                          properties:
+                            processingDate: {type: string, format: date}
+                            granularity: {type: string, enum: [DAILY, WEEKLY, MONTHLY]}
+                        relationships:
+                          type: object
+                          properties:
+                            segments:
+                              type: object
+                              properties:
+                                links:
+                                  type: object
+                                  properties:
+                                    related: {type: string, format: uri}
+                        links:
+                          type: object
+                          properties:
+                            download: {type: string, format: uri}
+                  links:
+                    type: object
+                    properties:
+                      next: {type: [string, 'null'], format: uri}
+        '409': {description: A compatible Store Connector or an active Apple report request is required.}
+        '422': {description: Invalid platform or report instance filters.}
+        default: {$ref: '#/components/responses/Error'}
   /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/download:
     get:
       operationId: queryAndDownloadStoreReports
@@ -744,6 +811,7 @@ paths:
         - {$ref: '#/components/parameters/appleReportName'}
         - {$ref: '#/components/parameters/appleReportDate'}
         - {$ref: '#/components/parameters/appleReportGranularity'}
+        - {$ref: '#/components/parameters/appleReportInstanceId'}
         - {$ref: '#/components/parameters/playReportType'}
         - {$ref: '#/components/parameters/playReportMonth'}
       responses:
@@ -766,7 +834,7 @@ paths:
     get:
       operationId: downloadStoreReport
       summary: Stream the original report file via the center
-      description: Store Connector 0.2.17 and later caches the original file for one hour after fetching it and extends the matching list and link lifetime through the same period.
+      description: Store Connector 0.2.20 and later caches the original file for six hours after fetching it and extends the matching list and link lifetime through the same period.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
         - {$ref: '#/components/parameters/platform'}

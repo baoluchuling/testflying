@@ -23,6 +23,8 @@ pub(super) struct ReportQuery {
     #[serde(rename = "reportType")]
     report_type: Option<String>,
     month: Option<String>,
+    #[serde(rename = "filter[instanceId]")]
+    instance_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -49,24 +51,24 @@ impl ReportQuery {
         };
         let mut query = match platform {
             Platform::Ios if self.report_type.is_none() && self.month.is_none() => report::Query {
-                kind: match self.name.as_deref() {
-                    Some(APP_DOWNLOADS_DETAILED) => Some(Kind::AppleDownloadsDetailed),
-                    name => Kind::APPLE
-                        .into_iter()
-                        .find(|kind| kind.apple_name() == name),
-                }
-                .ok_or_else(invalid)?,
+                kind: self
+                    .name
+                    .as_deref()
+                    .and_then(report::apple_kind)
+                    .ok_or_else(invalid)?,
                 period: self.processing_date.ok_or_else(invalid)?,
                 granularity: self.granularity.map(|value| match value {
                     AppleGranularity::Daily => Granularity::Daily,
                     AppleGranularity::Weekly => Granularity::Weekly,
                     AppleGranularity::Monthly => Granularity::Monthly,
                 }),
+                instance_id: self.instance_id,
             },
             Platform::Android
                 if self.name.is_none()
                     && self.processing_date.is_none()
-                    && self.granularity.is_none() =>
+                    && self.granularity.is_none()
+                    && self.instance_id.is_none() =>
             {
                 report::Query {
                     kind: Kind::GOOGLE
@@ -75,12 +77,82 @@ impl ReportQuery {
                         .ok_or_else(invalid)?,
                     period: self.month.ok_or_else(invalid)?,
                     granularity: None,
+                    instance_id: None,
                 }
             }
             _ => return Err(invalid().into()),
         };
         query.validate(platform)?;
         Ok(query)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AppleInstanceFilters {
+    #[serde(rename = "filter[name]")]
+    name: String,
+    #[serde(rename = "filter[processingDate]")]
+    processing_dates: Option<String>,
+    #[serde(rename = "filter[granularity]")]
+    granularities: Option<String>,
+    limit: Option<u16>,
+    cursor: Option<String>,
+}
+
+fn invalid_instances() -> StoreError {
+    StoreError::new(
+        422,
+        "invalid_store_report_query",
+        "Invalid Apple report instance filters",
+    )
+}
+
+impl AppleInstanceFilters {
+    fn parse(&self) -> Result<report::AppleInstancesQuery> {
+        let mut query = report::AppleInstancesQuery {
+            kind: report::apple_kind(&self.name).ok_or_else(invalid_instances)?,
+            processing_dates: self
+                .processing_dates
+                .iter()
+                .flat_map(|dates| dates.split(','))
+                .map(str::to_owned)
+                .collect(),
+            granularities: self
+                .granularities
+                .iter()
+                .flat_map(|values| values.split(','))
+                .map(|value| match value {
+                    "DAILY" => Ok(Granularity::Daily),
+                    "WEEKLY" => Ok(Granularity::Weekly),
+                    "MONTHLY" => Ok(Granularity::Monthly),
+                    _ => Err(invalid_instances()),
+                })
+                .collect::<std::result::Result<_, _>>()?,
+            limit: self.limit.unwrap_or(50),
+            cursor: self.cursor.clone(),
+        };
+        query.validate()?;
+        Ok(query)
+    }
+
+    fn next_url(&self, base: &str, cursor: &str) -> Result<reqwest::Url> {
+        let mut url = reqwest::Url::parse(base).map_err(|_| invalid_reply())?;
+        let mut pairs = url.query_pairs_mut();
+        pairs
+            .append_pair("filter[name]", &self.name)
+            .append_pair("cursor", cursor);
+        if let Some(dates) = &self.processing_dates {
+            pairs.append_pair("filter[processingDate]", dates);
+        }
+        if let Some(granularities) = &self.granularities {
+            pairs.append_pair("filter[granularity]", granularities);
+        }
+        if let Some(limit) = self.limit {
+            pairs.append_pair("limit", &limit.to_string());
+        }
+        drop(pairs);
+        Ok(url)
     }
 }
 
@@ -303,6 +375,68 @@ pub(super) async fn list(
         Platform::Ios => json!({"data":collection}),
         Platform::Android => json!({"kind":"storage#objects","items":collection}),
     }))
+}
+
+pub(super) async fn list_apple_instances(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, identifier)): Path<(Platform, String)>,
+    filters: std::result::Result<Query<AppleInstanceFilters>, QueryRejection>,
+) -> Result<Json<Value>> {
+    if platform != Platform::Ios {
+        return Err(invalid_instances().into());
+    }
+    let Query(filters) = filters.map_err(|_| invalid_instances())?;
+    let query = filters.parse()?;
+    let access = ReportAccess::new(state.clone(), context, platform, &identifier)?;
+    let page: report::AppleInstancePage = serde_json::from_value(
+        command(
+            &state,
+            &access.node_id,
+            &access.scope,
+            Action::AppleInstances { query },
+        )
+        .await?,
+    )
+    .map_err(|_| invalid_reply())?;
+    if page.instances.len() > usize::from(report::MAX_APPLE_INSTANCES) {
+        return Err(invalid_reply().into());
+    }
+    let base = format!(
+        "{}/v1/store-management/apps/ios/{identifier}/reports",
+        state.public_url
+    );
+    let mut data = Vec::with_capacity(page.instances.len());
+    for instance in page.instances {
+        let file_url = |endpoint: &str| -> Result<String> {
+            let mut url = reqwest::Url::parse(endpoint).map_err(|_| invalid_reply())?;
+            url.query_pairs_mut()
+                .append_pair("filter[name]", &filters.name)
+                .append_pair("filter[processingDate]", &instance.processing_date)
+                .append_pair("filter[granularity]", instance.granularity.apple())
+                .append_pair("filter[instanceId]", &instance.id);
+            Ok(url.to_string())
+        };
+        data.push(json!({
+            "type":"analyticsReportInstances",
+            "id":instance.id,
+            "attributes":{"processingDate":instance.processing_date,"granularity":instance.granularity.apple()},
+            "relationships":{"segments":{"links":{"related":file_url(&base)?}}},
+            "links":{"download":file_url(&format!("{base}/download"))?},
+        }));
+    }
+    let next = page
+        .next_cursor
+        .map(|cursor| {
+            if !report::apple_cursor_is_valid(&cursor) || Some(&cursor) == filters.cursor.as_ref() {
+                return Err(invalid_reply().into());
+            }
+            filters
+                .next_url(&format!("{base}/instances"), &cursor)
+                .map(|url| url.to_string())
+        })
+        .transpose()?;
+    Ok(Json(json!({"data":data,"links":{"next":next}})))
 }
 
 struct Download {

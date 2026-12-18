@@ -269,6 +269,10 @@ pub fn router_with_screenshots(
             get(reports::list),
         )
         .route(
+            "/v1/store-management/apps/{platform}/{identifier}/reports/instances",
+            get(reports::list_apple_instances),
+        )
+        .route(
             "/v1/store-management/apps/{platform}/{identifier}/reports/download",
             get(reports::download_query),
         )
@@ -513,6 +517,10 @@ async fn connect_ws(
         && headers
             .get("x-store-report-refresh-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let apple_report_instances_supported = store_reports_supported
+        && headers
+            .get("x-apple-report-instances-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let firebase_supported = headers
         .get("x-firebase-protocol")
         .is_some_and(|v| v.as_bytes() == b"1");
@@ -570,6 +578,7 @@ async fn connect_ws(
                             apple_report_open_supported,
                             store_reports_supported,
                             store_report_refresh_supported,
+                            apple_report_instances_supported,
                             upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),

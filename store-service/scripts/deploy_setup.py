@@ -594,10 +594,15 @@ if """ + repr(restart_center) + """ :
             docs = "/v1/store-management/api-docs"
             report_prefix = "/v1/store-management/apps/{platform}/{bundleIdentifier}/reports"
             direct_report_path = report_prefix + "/download"
-            direct_reports = b'"query-and-download-store-reports"' in center_source("crates/store-api/src/api_docs.rs")
+            apple_instances_path = report_prefix + "/instances"
+            report_catalog_source = center_source("crates/store-api/src/api_docs.rs")
+            direct_reports = b'"query-and-download-store-reports"' in report_catalog_source
+            apple_instances = b'"list-apple-report-instances"' in report_catalog_source
             expected_report_routes = {("GET", report_prefix), ("GET", report_prefix + "/{fileId}")}
             if direct_reports:
                 expected_report_routes.add(("GET", direct_report_path))
+            if apple_instances:
+                expected_report_routes.add(("GET", apple_instances_path))
             report_count = len(expected_report_routes)
             endpoint_counts = {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": report_count, "uploads": 4}
             core_endpoint_count = sum(endpoint_counts.values()) - endpoint_counts["uploads"]
@@ -651,6 +656,10 @@ if """ + repr(restart_center) + """ :
                       and (not direct_reports or (
                           catalog["storeReports"]["queryAndDownload"]["path"] == direct_report_path
                           and catalog["storeReports"]["queryAndDownload"]["multipleFiles"] == "application/zip"))
+                      and (not apple_instances or (
+                          catalog["storeReports"]["apple"]["instances"]["path"] == apple_instances_path
+                          and catalog["storeReports"]["cache"]["querySeconds"] == 21600
+                          and catalog["storeReports"]["cache"]["fileSeconds"] == 21600))
                       and catalog["storeReports"]["minimumStoreConnectorVersion"] == "0.2.14"
                       and catalog["storeReports"]["centerRetainsFiles"] is False,
                       scheme + " exact report query and download contract")

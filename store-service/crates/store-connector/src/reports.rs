@@ -1,5 +1,8 @@
 use super::*;
-use store_provider::reports::{self, Action, Command, FileInfo, Query, Request, Scope, Segment};
+use store_provider::reports::{
+    self, Action, AppleInstancePage, AppleInstancesQuery, Command, FileInfo, Query, Request, Scope,
+    Segment,
+};
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt},
@@ -7,7 +10,7 @@ use tokio::{
     time::Instant,
 };
 
-const CACHE_TTL: Duration = Duration::from_secs(3600);
+const CACHE_TTL: Duration = Duration::from_secs(reports::CACHE_SECONDS);
 const TRANSFER_IDLE: Duration = Duration::from_secs(120);
 const MAX_CATALOGS: usize = 48;
 const MAX_STORED: u64 = 256 * 1024 * 1024;
@@ -17,6 +20,14 @@ const MAX_CACHED_FILES: usize = 32;
 pub(crate) struct ReportCache {
     work: Mutex<()>,
     catalogs: Mutex<Vec<Catalog>>,
+    apple_pages: Mutex<Vec<CachedApplePage>>,
+}
+
+struct CachedApplePage {
+    scope: Scope,
+    query: AppleInstancesQuery,
+    expires: Instant,
+    page: AppleInstancePage,
 }
 
 struct Catalog {
@@ -120,6 +131,9 @@ impl ReportCache {
         if let (Ok(_work), Ok(mut catalogs)) = (self.work.try_lock(), self.catalogs.try_lock()) {
             Self::prune(&mut catalogs);
         }
+        if let Ok(mut pages) = self.apple_pages.try_lock() {
+            pages.retain(|page| page.expires > Instant::now());
+        }
     }
 
     fn reserve_file(catalogs: &[Catalog], expected: u64) -> Result<(), StoreError> {
@@ -144,6 +158,7 @@ impl Executor {
         let operation = match &request.store_report.action {
             Action::List { .. } => "list",
             Action::Refresh { .. } => "refresh",
+            Action::AppleInstances { .. } => "instances",
             Action::Open { .. } => "open",
             Action::Read { .. } => "read",
         };
@@ -198,6 +213,9 @@ impl Executor {
         match &command.action {
             Action::List { query } => self.list_reports(scope, query.clone(), false).await,
             Action::Refresh { query } => self.list_reports(scope, query.clone(), true).await,
+            Action::AppleInstances { query } => {
+                self.list_apple_instances(scope, query.clone()).await
+            }
             Action::Open { file_id } => self.open_report(scope, file_id).await,
             Action::Read {
                 file_id,
@@ -205,6 +223,61 @@ impl Executor {
                 length,
             } => self.read_report(scope, file_id, *offset, *length).await,
         }
+    }
+
+    async fn list_apple_instances(
+        &self,
+        scope: &Scope,
+        mut query: AppleInstancesQuery,
+    ) -> Result<serde_json::Value, StoreError> {
+        if scope.platform != Platform::Ios {
+            return Err(StoreError::new(
+                422,
+                "invalid_store_report_query",
+                "Apple report instances require the iOS platform",
+            ));
+        }
+        query.validate()?;
+        let _work = {
+            let mut pages = self.report_cache.apple_pages.lock().await;
+            pages.retain(|entry| entry.expires > Instant::now());
+            if let Some(entry) = pages
+                .iter()
+                .find(|entry| &entry.scope == scope && entry.query == query)
+            {
+                return Ok(json!(entry.page));
+            }
+            let work = self.report_cache.work.try_lock().map_err(|_| busy())?;
+            if pages.len() >= MAX_CATALOGS {
+                return Err(busy());
+            }
+            work
+        };
+        let app_id = scope
+            .apple_app_id
+            .as_deref()
+            .ok_or_else(reports::unavailable)?;
+        let page = self
+            .gateway
+            .apple_report_instances(
+                &self.apple_analytics_token()?,
+                app_id,
+                self.saved_apple_report_request(app_id).as_deref(),
+                &query,
+            )
+            .await?;
+        let reply = json!(page);
+        self.report_cache
+            .apple_pages
+            .lock()
+            .await
+            .push(CachedApplePage {
+                scope: scope.clone(),
+                query,
+                expires: Instant::now() + CACHE_TTL,
+                page,
+            });
+        Ok(reply)
     }
 
     async fn list_reports(
@@ -466,6 +539,7 @@ mod tests {
             kind,
             period: period.into(),
             granularity: None,
+            instance_id: None,
         };
         query.validate(platform).unwrap();
         let files = size
@@ -618,8 +692,27 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn both_platforms_reuse_lists_and_files_through_the_hour() {
+    async fn both_platforms_reuse_lists_and_files_for_six_hours() {
         let executor = executor();
+        let apple = catalog(Platform::Ios, "com.example.report", None).scope;
+        let instances_query = AppleInstancesQuery {
+            kind: Kind::AppleDownloadsDetailed,
+            processing_dates: Vec::new(),
+            granularities: Vec::new(),
+            limit: 50,
+            cursor: None,
+        };
+        executor
+            .report_cache
+            .apple_pages
+            .lock()
+            .await
+            .push(CachedApplePage {
+                scope: apple.clone(),
+                query: instances_query.clone(),
+                expires: Instant::now() + CACHE_TTL,
+                page: AppleInstancePage::default(),
+            });
         let mut catalog_keys = Vec::new();
         for platform in [Platform::Ios, Platform::Android] {
             let empty = catalog(platform, "com.example.empty", None);
@@ -637,7 +730,14 @@ mod tests {
                 .await
                 .extend([empty, report]);
         }
-        tokio::time::advance(Duration::from_secs(59 * 60)).await;
+        tokio::time::advance(Duration::from_secs(359 * 60)).await;
+        assert_eq!(
+            executor
+                .list_apple_instances(&apple, instances_query)
+                .await
+                .unwrap()["instances"],
+            json!([])
+        );
         for (empty, report, query) in &catalog_keys {
             let cached = executor
                 .list_reports(empty, query.clone(), false)
@@ -661,6 +761,7 @@ mod tests {
         }
         tokio::time::advance(Duration::from_secs(60)).await;
         executor.report_cache.maintenance();
+        assert!(executor.report_cache.apple_pages.lock().await.is_empty());
         for (_, report, _) in &catalog_keys {
             let error = executor
                 .open_report(report, &report.identifier)

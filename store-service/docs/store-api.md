@@ -1369,6 +1369,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 方法 | 路径 | 结果 |
 | --- | --- | --- |
 | GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports | 查询指定应用和期间的报表分片或对象 |
+| GET | /v1/store-management/apps/ios/{bundleIdentifier}/reports/instances | 分页查询 Apple 报表实例，返回分片列表和下载链接 |
 | GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId} | 下载列表链接对应的原始文件 |
 | GET | /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/download | 一次查询并下载指定期间的报表 |
 
@@ -1385,7 +1386,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 单次 ZIP 中原文件合计最多 256 MiB，超限返回 HTTP 413 `store_report_archive_too_large`，可改用列表和分片下载接口。节点缓存或中心 ZIP 下载繁忙时返回 HTTP 409 `store_report_busy`。中心在单次请求内临时组装 ZIP，传输结束后自动释放。
 
-商店节点 0.2.17 起，Apple 和 Google Play 共用一小时缓存。相同账号、应用和查询参数复用已有查询结果，空结果也缓存一小时。文件首次下载后缓存一小时，并延长对应查询结果和下载链接的有效期。节点重启会清除缓存。节点缓存满时，新查询或新文件下载会返回 `409 store_report_busy`，已有缓存仍可使用。
+商店节点 0.2.20 起，Apple 和 Google Play 的查询结果、Apple 实例页和已下载文件缓存六小时。相同账号、应用和查询参数复用结果，空结果也缓存六小时。文件首次下载后会延长对应查询结果和下载链接的有效期。节点重启会清除缓存。节点缓存满时，新查询或新文件下载会返回 `409 store_report_busy`，已有缓存仍可使用。旧版节点沿用其原有缓存时间。
 
 ### Apple
 
@@ -1393,11 +1394,26 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 | 参数 | 取值 |
 | --- | --- |
-| filter[name] | App Store Discovery and Engagement Standard / App Store Discovery and Engagement Detailed / App Store Downloads Standard / App Downloads Detailed / App Store Downloads Detailed |
+| filter[name] | App Store Discovery and Engagement Standard / App Store Discovery and Engagement Detailed / App Store Downloads Standard / App Downloads Standard / App Downloads Detailed / App Store Downloads Detailed |
 | filter[processingDate] | 如 2026-12-01 |
 | filter[granularity] | 如 DAILY |
+| filter[instanceId] | 可选，按 Apple 实例 ID 限定分片；同时传该实例的生成日和粒度 |
 
 `App Downloads Detailed` 和 `App Store Downloads Detailed` 查询同一份下载明细。两种名称对应同一个内部报表类型，并复用相同期间和粒度的查询缓存。
+
+#### 分页查看实例
+
+`GET /v1/store-management/apps/ios/{bundleIdentifier}/reports/instances` 需要商店节点 0.2.20 或更新版本。
+
+| 参数 | 用法 |
+| --- | --- |
+| filter[name] | 必填，与分片查询相同 |
+| filter[processingDate] | 可省略。传一个生成日或逗号分隔的多个生成日，格式为 YYYY-MM-DD |
+| filter[granularity] | 可省略。可以用逗号组合 DAILY、WEEKLY、MONTHLY |
+| limit | 1–200，默认 50 |
+| cursor | 使用上一页 `links.next` 中的游标，保持筛选条件 |
+
+每条 `analyticsReportInstances` 返回 Apple 实例 ID、生成日和粒度。使用 `relationships.segments.links.related` 查询该实例的分片，或用 `links.download` 下载全部原始分片。继续分页时直接请求响应的 `links.next`。Apple 下载标准报表提供日报，下载明细和发现与互动报表提供日、周、月粒度。需要任意数据日期范围时，可以分页取实例并根据文件内的 `Date` 列筛选。
 
 按单个自定义产品页分析时选择 Detailed。报表生成日期取 Apple 的 processingDate，数据所属日期以文件内的 Date 列为准。节点沿用本机的 Apple 报表 Key，或未设置独立报表 Key 时的 Apple 团队 Key，并读取已有的 ONGOING 报表请求。Apple 的报表实例自生成起可下载 35 天。对应期间可能有多个分片，需下载全部分片。[Apple 报表实例](https://developer.apple.com/documentation/analytics-reports)
 
@@ -1473,6 +1489,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | --- | --- | --- |
 | 403 | store_report_access_denied | 核对节点凭据和报表读取权限 |
 | 409 | store_report_upgrade_required | 升级对应商店节点 |
+| 409 | store_report_instances_upgrade_required | 升级对应商店节点后查询或指定 Apple 报表实例 |
 | 409 | apple_report_request_required | 由 Apple Admin 初始化该应用的 ONGOING 报表 |
 | 409 | apple_report_app_id_unavailable | 刷新当前账号的应用列表 |
 | 409 | google_report_bucket_unconfigured | 在 Android 账号设置中填写 Bucket |

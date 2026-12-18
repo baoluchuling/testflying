@@ -4,6 +4,8 @@ use serde::de::DeserializeOwned;
 use tokio::{fs::File, io::AsyncWriteExt};
 
 pub const MAX_FILE: u64 = 128 * 1024 * 1024;
+pub const CACHE_SECONDS: u64 = 6 * 60 * 60;
+pub const MAX_APPLE_INSTANCES: u16 = 200;
 pub const CHUNK: u32 = store_protocol::crypto::CHUNK_BYTES as u32;
 const STORAGE_SCOPE: &str = "https://www.googleapis.com/auth/devstorage.read_only";
 const STORAGE_ORIGIN: &str = "https://storage.googleapis.com";
@@ -118,7 +120,9 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Granularity {
     #[default]
@@ -128,7 +132,7 @@ pub enum Granularity {
 }
 
 impl Granularity {
-    fn apple(self) -> &'static str {
+    pub fn apple(self) -> &'static str {
         match self {
             Self::Daily => "DAILY",
             Self::Weekly => "WEEKLY",
@@ -137,12 +141,87 @@ impl Granularity {
     }
 }
 
+pub fn apple_kind(name: &str) -> Option<Kind> {
+    match name {
+        "App Downloads Standard" => Some(Kind::AppleDownloads),
+        "App Downloads Detailed" => Some(Kind::AppleDownloadsDetailed),
+        _ => Kind::APPLE
+            .into_iter()
+            .find(|kind| kind.apple_name() == Some(name)),
+    }
+}
+
+fn date_is_valid(date: &str) -> bool {
+    date.len() == 10
+        && date.bytes().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+        && NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+}
+
+pub fn apple_cursor_is_valid(cursor: &str) -> bool {
+    !cursor.is_empty() && cursor.len() <= 2048 && cursor.bytes().all(|b| b.is_ascii_graphic())
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppleInstancesQuery {
+    pub kind: Kind,
+    pub processing_dates: Vec<String>,
+    pub granularities: Vec<Granularity>,
+    pub limit: u16,
+    pub cursor: Option<String>,
+}
+
+impl AppleInstancesQuery {
+    pub fn validate(&mut self) -> Result<()> {
+        if self.kind.apple_name().is_none()
+            || !(1..=MAX_APPLE_INSTANCES).contains(&self.limit)
+            || self.processing_dates.len() > usize::from(MAX_APPLE_INSTANCES)
+            || !self.processing_dates.iter().all(|date| date_is_valid(date))
+            || self.granularities.len() > 3
+            || self
+                .cursor
+                .as_deref()
+                .is_some_and(|v| !apple_cursor_is_valid(v))
+        {
+            return Err(invalid("Invalid Apple report instance filters"));
+        }
+        self.processing_dates.sort_unstable();
+        self.processing_dates.dedup();
+        self.granularities.sort_unstable();
+        self.granularities.dedup();
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppleInstance {
+    pub id: String,
+    pub processing_date: String,
+    pub granularity: Granularity,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppleInstancePage {
+    pub instances: Vec<AppleInstance>,
+    pub next_cursor: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
     pub kind: Kind,
     pub period: String,
     pub granularity: Option<Granularity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_id: Option<String>,
 }
 
 impl Query {
@@ -158,15 +237,7 @@ impl Query {
         } else {
             format!("{}-01", self.period)
         };
-        if date.len() != 10
-            || date.as_bytes()[4] != b'-'
-            || date.as_bytes()[7] != b'-'
-            || !date
-                .bytes()
-                .enumerate()
-                .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
-            || NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_err()
-        {
+        if !date_is_valid(&date) {
             return Err(invalid(if ios {
                 "Apple period must be YYYY-MM-DD"
             } else {
@@ -174,8 +245,15 @@ impl Query {
             }));
         }
         if ios {
+            if self
+                .instance_id
+                .as_deref()
+                .is_some_and(|id| apple_id(id).is_err())
+            {
+                return Err(invalid("Invalid Apple report instance ID"));
+            }
             self.granularity = Some(self.granularity.unwrap_or_default());
-        } else if self.granularity.is_some() {
+        } else if self.granularity.is_some() || self.instance_id.is_some() {
             return Err(invalid("Google reports are monthly; omit granularity"));
         }
         Ok(())
@@ -221,6 +299,9 @@ pub enum Action {
     Refresh {
         query: Query,
     },
+    AppleInstances {
+        query: AppleInstancesQuery,
+    },
     Open {
         file_id: String,
     },
@@ -229,6 +310,16 @@ pub enum Action {
         offset: u64,
         length: u32,
     },
+}
+
+impl Action {
+    pub fn requires_apple_instances(&self) -> bool {
+        match self {
+            Self::AppleInstances { .. } => true,
+            Self::List { query } | Self::Refresh { query } => query.instance_id.is_some(),
+            Self::Open { .. } | Self::Read { .. } => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -480,21 +571,20 @@ impl Gateway {
         Err(malformed())
     }
 
-    pub async fn apple_report_files(
+    async fn apple_report_id(
         &self,
         token: &str,
         app_id: &str,
         saved_request_id: Option<&str>,
-        query: &Query,
-    ) -> Result<Vec<Segment>> {
+        kind: Kind,
+    ) -> Result<Option<String>> {
         // The public query names are already in use by callers. Apple's download
         // reports omit "Store" in the actual API resource name.
-        let name = match query.kind {
+        let name = match kind {
             Kind::AppleDownloads => "App Downloads Standard",
             Kind::AppleDownloadsDetailed => "App Downloads Detailed",
             kind => kind.apple_name().ok_or_else(malformed)?,
         };
-        let granularity = query.granularity.unwrap_or_default().apple();
         let request_id = match saved_request_id {
             Some(id) if self.saved_apple_report_is_active(token, id).await? => id.to_owned(),
             _ => self
@@ -529,16 +619,128 @@ impl Gateway {
                 &[("filter[name]", name)],
             )
             .await?;
-        let report = reports
-            .iter()
-            .find(|r| r.attributes.as_ref().and_then(|a| a.name.as_deref()) == Some(name));
-        let Some(report) = report else {
+        reports
+            .into_iter()
+            .find(|r| r.attributes.as_ref().and_then(|a| a.name.as_deref()) == Some(name))
+            .map(|report| apple_id(&report.id).map(str::to_owned))
+            .transpose()
+    }
+
+    pub async fn apple_report_instances(
+        &self,
+        token: &str,
+        app_id: &str,
+        saved_request_id: Option<&str>,
+        query: &AppleInstancesQuery,
+    ) -> Result<AppleInstancePage> {
+        let Some(report_id) = self
+            .apple_report_id(token, app_id, saved_request_id, query.kind)
+            .await?
+        else {
+            return Ok(AppleInstancePage::default());
+        };
+        let mut url = Url::parse(&format!(
+            "{}/v1/analyticsReports/{report_id}/instances",
+            self.inner.config.apple_base_url.trim_end_matches('/')
+        ))
+        .map_err(|_| malformed())?;
+        {
+            let mut pairs = url.query_pairs_mut();
+            pairs.append_pair("limit", &query.limit.to_string());
+            if !query.processing_dates.is_empty() {
+                pairs.append_pair("filter[processingDate]", &query.processing_dates.join(","));
+            }
+            if !query.granularities.is_empty() {
+                let values = query
+                    .granularities
+                    .iter()
+                    .map(|g| g.apple())
+                    .collect::<Vec<_>>();
+                pairs.append_pair("filter[granularity]", &values.join(","));
+            }
+            if let Some(cursor) = query.cursor.as_deref() {
+                pairs.append_pair("cursor", cursor);
+            }
+        }
+        self.limit(Platform::Ios).await?;
+        let page: ApplePage =
+            read_json(send(self.inner.client.get(url.clone()).bearer_auth(token)).await?).await?;
+        if page.data.len() > usize::from(query.limit) {
+            return Err(malformed());
+        }
+        let next_cursor = page
+            .links
+            .and_then(|links| links.next)
+            .map(|next| {
+                let next = apple_next(&url, &next)?;
+                let mut cursors = next.query_pairs().filter(|(field, _)| field == "cursor");
+                let cursor = cursors
+                    .next()
+                    .map(|(_, value)| value.into_owned())
+                    .filter(|value| {
+                        apple_cursor_is_valid(value) && Some(value) != query.cursor.as_ref()
+                    })
+                    .ok_or_else(malformed)?;
+                if cursors.next().is_some() {
+                    return Err(malformed());
+                }
+                Ok(cursor)
+            })
+            .transpose()?;
+        let instances = page
+            .data
+            .into_iter()
+            .map(|item| {
+                apple_id(&item.id)?;
+                let attributes = item.attributes.ok_or_else(malformed)?;
+                let processing_date = attributes
+                    .processing_date
+                    .filter(|date| date_is_valid(date))
+                    .ok_or_else(malformed)?;
+                let granularity = match attributes.granularity.as_deref() {
+                    Some("DAILY") => Granularity::Daily,
+                    Some("WEEKLY") => Granularity::Weekly,
+                    Some("MONTHLY") => Granularity::Monthly,
+                    _ => return Err(malformed()),
+                };
+                if (!query.processing_dates.is_empty()
+                    && !query.processing_dates.contains(&processing_date))
+                    || (!query.granularities.is_empty()
+                        && !query.granularities.contains(&granularity))
+                {
+                    return Err(malformed());
+                }
+                Ok(AppleInstance {
+                    id: item.id,
+                    processing_date,
+                    granularity,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(AppleInstancePage {
+            instances,
+            next_cursor,
+        })
+    }
+
+    pub async fn apple_report_files(
+        &self,
+        token: &str,
+        app_id: &str,
+        saved_request_id: Option<&str>,
+        query: &Query,
+    ) -> Result<Vec<Segment>> {
+        let granularity = query.granularity.unwrap_or_default().apple();
+        let Some(report_id) = self
+            .apple_report_id(token, app_id, saved_request_id, query.kind)
+            .await?
+        else {
             return Ok(Vec::new());
         };
         let instances = self
             .apple_report_page(
                 token,
-                &format!("/v1/analyticsReports/{}/instances", apple_id(&report.id)?),
+                &format!("/v1/analyticsReports/{report_id}/instances"),
                 &[
                     ("filter[granularity]", granularity),
                     ("filter[processingDate]", &query.period),
@@ -548,10 +750,15 @@ impl Gateway {
         let mut segments = Vec::new();
         let mut ids = std::collections::HashSet::new();
         for instance in instances {
-            if !instance.attributes.as_ref().is_some_and(|a| {
-                a.processing_date.as_deref() == Some(&query.period)
-                    && a.granularity.as_deref() == Some(granularity)
-            }) {
+            if query
+                .instance_id
+                .as_ref()
+                .is_some_and(|id| id != &instance.id)
+                || !instance.attributes.as_ref().is_some_and(|a| {
+                    a.processing_date.as_deref() == Some(&query.period)
+                        && a.granularity.as_deref() == Some(granularity)
+                })
+            {
                 continue;
             }
             let files = self
@@ -880,10 +1087,21 @@ mod tests {
             .route(
                 "/v1/analyticsReports/{report}/instances",
                 get(
-                    |axum::extract::Path(report): axum::extract::Path<String>| async move {
-                        Json(json!({"data":[{"id":report,"attributes":{
+                    |axum::extract::Path(report): axum::extract::Path<String>,
+                     Parameters(params): Parameters<HashMap<String, String>>| async move {
+                        let mut page = json!({"data":[{"id":report,"attributes":{
                             "processingDate":"2026-12-16","granularity":"DAILY"
-                        }}]}))
+                        }}]});
+                        if params.get("limit").is_some_and(|limit| limit == "1") {
+                            assert_eq!(params["filter[processingDate]"], "2026-12-15,2026-12-16");
+                            assert_eq!(params["filter[granularity]"], "DAILY,WEEKLY");
+                            if !params.contains_key("cursor") {
+                                page["links"] = json!({"next":"?cursor=second%2Bpage"});
+                            } else {
+                                assert_eq!(params["cursor"], "second+page");
+                            }
+                        }
+                        Json(page)
                     },
                 ),
             )
@@ -905,6 +1123,26 @@ mod tests {
             ..Default::default()
         })
         .unwrap();
+        let mut instances = AppleInstancesQuery {
+            kind: Kind::AppleDownloadsDetailed,
+            processing_dates: vec!["2026-12-16".into(), "2026-12-15".into()],
+            granularities: vec![Granularity::Weekly, Granularity::Daily],
+            limit: 1,
+            cursor: None,
+        };
+        instances.validate().unwrap();
+        let page = gateway
+            .apple_report_instances("test-token", "123", Some("ongoing"), &instances)
+            .await
+            .unwrap();
+        assert_eq!(page.instances[0].id, "detailed");
+        assert_eq!(page.next_cursor.as_deref(), Some("second+page"));
+        instances.cursor = page.next_cursor;
+        let page = gateway
+            .apple_report_instances("test-token", "123", Some("ongoing"), &instances)
+            .await
+            .unwrap();
+        assert!(page.next_cursor.is_none());
         for (kind, public_name, expected_segment) in [
             (
                 Kind::AppleDownloads,
@@ -918,10 +1156,11 @@ mod tests {
             ),
         ] {
             assert_eq!(kind.apple_name(), Some(public_name));
-            let query = Query {
+            let mut query = Query {
                 kind,
                 period: "2026-12-16".into(),
                 granularity: Some(Granularity::Daily),
+                instance_id: None,
             };
             let files = gateway
                 .apple_report_files("test-token", "123", Some("ongoing"), &query)
@@ -931,6 +1170,12 @@ mod tests {
             assert!(
                 matches!(&files[0].origin, Origin::Apple { segment, .. } if segment == expected_segment)
             );
+            query.instance_id = Some("foreign-instance".into());
+            assert!(gateway
+                .apple_report_files("test-token", "123", Some("ongoing"), &query)
+                .await
+                .unwrap()
+                .is_empty());
         }
         server.abort();
         let _ = server.await;
@@ -942,6 +1187,7 @@ mod tests {
             kind: Kind::AppleDownloads,
             period: "2026-02-29".into(),
             granularity: None,
+            instance_id: None,
         };
         assert!(query.validate(Platform::Ios).is_err());
         query.period = "2024-02-29".into();
