@@ -1,6 +1,6 @@
 [package]
 name = "store-connector"
-version = "0.2.20"
+version = "0.2.21"
 edition.workspace = true
 
 [dependencies]
@@ -15,6 +15,7 @@ store-protocol.workspace = true
 store-provider.workspace = true
 store-update.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
+flate2 = "1"
 libc = "0.2"
 subtle = "2"
 hex.workspace = true

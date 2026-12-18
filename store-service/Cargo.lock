@@ -2169,10 +2169,11 @@ dependencies = [
 
 [[package]]
 name = "store-connector"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "aes-gcm",
  "axum",
+ "flate2",
  "futures-util",
  "hex",
  "image",

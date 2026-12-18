@@ -1,3 +1,5 @@
+mod csv;
+
 use super::*;
 use store_provider::reports::{
     self, Action, AppleInstancePage, AppleInstancesQuery, Command, FileInfo, Query, Request, Scope,
@@ -18,7 +20,7 @@ const MAX_CACHED_FILES: usize = 32;
 
 #[derive(Default)]
 pub(crate) struct ReportCache {
-    work: Mutex<()>,
+    work: Arc<Mutex<()>>,
     catalogs: Mutex<Vec<Catalog>>,
     apple_pages: Mutex<Vec<CachedApplePage>>,
 }
@@ -46,6 +48,7 @@ struct Entry {
 
 struct Downloaded {
     file: File,
+    size_bytes: u64,
     expires: Instant,
     used_at: Instant,
 }
@@ -61,7 +64,7 @@ impl Catalog {
         }
     }
 
-    fn cache_file(&mut self, id: &str, file: File) -> Option<&FileInfo> {
+    fn cache_file(&mut self, id: &str, file: File, size_bytes: u64) -> Option<serde_json::Value> {
         let entry = self
             .files
             .iter_mut()
@@ -71,10 +74,11 @@ impl Catalog {
         self.expires = expires;
         entry.downloaded = Some(Downloaded {
             file,
+            size_bytes,
             expires,
             used_at: now,
         });
-        Some(&entry.info)
+        opened(entry)
     }
 }
 
@@ -136,19 +140,19 @@ impl ReportCache {
         }
     }
 
-    fn reserve_file(catalogs: &[Catalog], expected: u64) -> Result<(), StoreError> {
+    fn reserve_file(catalogs: &[Catalog], expected: u64) -> Result<u64, StoreError> {
         let mut bytes = 0;
         let mut count = 0;
         for file in catalogs.iter().flat_map(|catalog| &catalog.files) {
-            if file.downloaded.is_some() {
-                bytes += file.info.size_bytes;
+            if let Some(downloaded) = &file.downloaded {
+                bytes += downloaded.size_bytes;
                 count += 1;
             }
         }
         if bytes + expected > MAX_STORED || count >= MAX_CACHED_FILES {
             return Err(busy());
         }
-        Ok(())
+        Ok(MAX_STORED - bytes)
     }
 }
 
@@ -381,8 +385,13 @@ impl Executor {
                 return Ok(reply);
             }
         }
-        let _work = self.report_cache.work.try_lock().map_err(|_| busy())?;
-        let segment = {
+        let work = self
+            .report_cache
+            .work
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| busy())?;
+        let (segment, cache_space) = {
             let mut catalogs = self.report_cache.catalogs.lock().await;
             ReportCache::prune(&mut catalogs);
             let file = find(&mut catalogs, scope, id)?;
@@ -390,8 +399,8 @@ impl Executor {
                 return Ok(reply);
             }
             let segment = file.segment.clone();
-            ReportCache::reserve_file(&catalogs, segment.size)?;
-            segment
+            let cache_space = ReportCache::reserve_file(&catalogs, segment.size)?;
+            (segment, cache_space)
         };
         let apple_token = (scope.platform == Platform::Ios)
             .then(|| self.apple_analytics_token())
@@ -400,6 +409,17 @@ impl Executor {
         self.gateway
             .stage_report(scope, &segment, apple_token.as_deref(), &mut file)
             .await?;
+        let (file, size_bytes, _work) = if scope.platform == Platform::Android {
+            let source = file.into_std().await;
+            tokio::task::spawn_blocking(move || {
+                let (file, size_bytes) = csv::normalize(source, segment.size, cache_space)?;
+                Ok::<_, StoreError>((File::from_std(file), size_bytes, work))
+            })
+            .await
+            .map_err(|_| reports::local_error())??
+        } else {
+            (file, segment.size, work)
+        };
         let mut catalogs = self.report_cache.catalogs.lock().await;
         // A valid reference can expire while its upstream download is in progress.
         // The active preparation lock keeps the catalog around until staging completes.
@@ -409,10 +429,9 @@ impl Executor {
                 &catalog.scope == scope && catalog.files.iter().any(|file| file.info.file_id == id)
             })
             .ok_or_else(reports::unavailable)?;
-        let info = catalog
-            .cache_file(id, file)
-            .ok_or_else(reports::unavailable)?;
-        Ok(json!({"file":info}))
+        catalog
+            .cache_file(id, file, size_bytes)
+            .ok_or_else(reports::unavailable)
     }
 
     async fn read_report(
@@ -429,11 +448,15 @@ impl Executor {
             .flat_map(|c| &mut c.files)
             .find(|f| f.info.file_id == id)
             .ok_or_else(reports::unavailable)?;
+        let size_bytes = entry
+            .downloaded
+            .as_ref()
+            .map_or(entry.info.size_bytes, |file| file.size_bytes);
         if length == 0
             || length > reports::CHUNK
             || offset
                 .checked_add(u64::from(length))
-                .is_none_or(|end| end > entry.info.size_bytes)
+                .is_none_or(|end| end > size_bytes)
         {
             return Err(StoreError::new(
                 422,
@@ -458,7 +481,7 @@ impl Executor {
             .map_err(|_| reports::local_error())?;
         downloaded.used_at = Instant::now();
         Ok(
-            json!({"fileId":id,"sizeBytes":entry.info.size_bytes,"offset":offset,"data":upload::encode_chunk(&bytes)}),
+            json!({"fileId":id,"sizeBytes":size_bytes,"offset":offset,"data":upload::encode_chunk(&bytes)}),
         )
     }
 }
@@ -477,7 +500,10 @@ fn opened(entry: &mut Entry) -> Option<serde_json::Value> {
         return None;
     }
     downloaded.used_at = now;
-    Some(json!({"file":entry.info}))
+    Some(json!({"file":FileInfo {
+        size_bytes: downloaded.size_bytes,
+        ..entry.info.clone()
+    }}))
 }
 
 fn download_extension(platform: Platform) -> &'static str {
@@ -490,6 +516,7 @@ fn download_extension(platform: Platform) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::{write::GzEncoder, Compression};
     use reports::{Kind, Origin};
     use std::io::Write;
 
@@ -562,7 +589,10 @@ mod tests {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(b"abc").unwrap();
         let id = catalog.files[0].info.file_id.clone();
-        catalog.cache_file(&id, File::from_std(file)).unwrap();
+        let size_bytes = catalog.files[0].info.size_bytes;
+        catalog
+            .cache_file(&id, File::from_std(file), size_bytes)
+            .unwrap();
     }
 
     #[cfg(not(windows))]
@@ -776,6 +806,46 @@ mod tests {
         tokio::time::advance(TRANSFER_IDLE).await;
         executor.report_cache.maintenance();
         assert!(executor.report_cache.catalogs.lock().await.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn android_cache_keeps_object_size_and_reads_decoded_csv() {
+        let executor = executor();
+        let expected = b"Date,Count\n2026-11-17,42\n";
+        let mut writer = GzEncoder::new(tempfile::tempfile().unwrap(), Compression::default());
+        writer.write_all(expected).unwrap();
+        let compressed = writer.finish().unwrap();
+        let source_size = compressed.metadata().unwrap().len();
+        let (csv, size_bytes) = csv::normalize(compressed, source_size, MAX_STORED).unwrap();
+        assert_eq!(size_bytes, expected.len() as u64);
+        assert_ne!(source_size, size_bytes);
+
+        let id = "com.example.decoded";
+        let mut cached = catalog(Platform::Android, id, Some(source_size));
+        let scope = cached.scope.clone();
+        let initial = cached
+            .cache_file(id, File::from_std(csv), size_bytes)
+            .unwrap();
+        assert_eq!(initial["file"]["sizeBytes"], size_bytes);
+        assert_eq!(
+            catalog_response(&cached)["files"][0]["sizeBytes"],
+            source_size
+        );
+        assert_eq!(
+            ReportCache::reserve_file(std::slice::from_ref(&cached), 0).unwrap(),
+            MAX_STORED - size_bytes
+        );
+        executor.report_cache.catalogs.lock().await.push(cached);
+
+        tokio::time::advance(Duration::from_secs(359 * 60)).await;
+        let opened = executor.open_report(&scope, id).await.unwrap();
+        assert_eq!(opened["file"]["sizeBytes"], size_bytes);
+        let chunk = executor
+            .read_report(&scope, id, 0, expected.len() as u32)
+            .await
+            .unwrap();
+        assert_eq!(chunk["sizeBytes"], size_bytes);
+        assert_eq!(chunk["data"], upload::encode_chunk(expected));
     }
 
     #[tokio::test(start_paused = true)]

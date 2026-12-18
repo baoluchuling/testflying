@@ -203,6 +203,8 @@ async fn exercise_report_routes(refresh_supported: bool) {
 
     let bytes: Vec<u8> = (0..(CHUNK + 37)).map(|value| (value % 251) as u8).collect();
     let expected = bytes.clone();
+    // The Google object can be compressed, while Open and Read describe the decoded CSV.
+    let google_object_size = bytes.len() - 37;
     let second_bytes = bytes.iter().rev().copied().collect::<Vec<_>>();
     let second_expected = second_bytes.clone();
     let apple_id = uuid::Uuid::new_v4().to_string();
@@ -277,7 +279,10 @@ async fn exercise_report_routes(refresh_supported: bool) {
                             _ => vec![info],
                         }
                     } else {
-                        vec![info]
+                        vec![FileInfo {
+                            size_bytes: google_object_size as u64,
+                            ..info
+                        }]
                     };
                     (200, json!({"files":files,"expiresIn":300}))
                 }
@@ -367,7 +372,7 @@ async fn exercise_report_routes(refresh_supported: bool) {
             listed["data"][0]["attributes"]["url"].as_str().unwrap()
         } else {
             assert_eq!(listed["items"][0]["generation"], "123456");
-            assert_eq!(listed["items"][0]["size"], expected.len().to_string());
+            assert_eq!(listed["items"][0]["size"], google_object_size.to_string());
             listed["items"][0]["mediaLink"].as_str().unwrap()
         };
         let path = url.strip_prefix("https://store.example.test").unwrap();
