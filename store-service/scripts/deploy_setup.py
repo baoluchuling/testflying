@@ -604,7 +604,8 @@ if """ + repr(restart_center) + """ :
             if apple_instances:
                 expected_report_routes.add(("GET", apple_instances_path))
             report_count = len(expected_report_routes)
-            endpoint_counts = {"store": 11, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": report_count, "uploads": 4}
+            store_count = 14 if b'"store-reviews/{reviewId}/reply"' in report_catalog_source else 11
+            endpoint_counts = {"store": store_count, "binary": 2, "node": 2, "screenshot": 6, "account": 4, "reports": report_count, "uploads": 4}
             core_endpoint_count = sum(endpoint_counts.values()) - endpoint_counts["uploads"]
             for asset in ("start.cmd", "install.ps1", "install.sh"):
                 status, content = request("/connector-setup/" + asset)
@@ -640,7 +641,7 @@ if """ + repr(restart_center) + """ :
                       scheme + " optional version notes are part of metadata sync")
                 endpoints = catalog["endpoints"]
                 check(len(endpoints) == core_endpoint_count
-                      and sum(row["group"] == "store" for row in endpoints) == 11
+                      and sum(row["group"] == "store" for row in endpoints) == store_count
                       and sum(row["group"] == "binary" for row in endpoints) == 2
                       and sum(row["group"] == "node" for row in endpoints) == 2
                       and sum(row["group"] == "screenshot" for row in endpoints) == 6

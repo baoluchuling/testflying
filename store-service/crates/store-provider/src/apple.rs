@@ -43,6 +43,10 @@ impl Gateway {
             Operation::ProductPageOptimizations => self.apple_ppo(app, None).await,
             Operation::CreateProductPageOptimization => self.apple_ppo(app, Some(&r.payload)).await,
             Operation::StoreReviews => self.apple_reviews(app, &r.payload).await,
+            Operation::ReplyToStoreReview => self.apple_review_reply(app, r).await,
+            Operation::CustomProductPages | Operation::InAppEvents => {
+                self.apple_marketing_list(app, r).await
+            }
             Operation::StoreReleases => {
                 let versions = self.apple_versions(app).await?;
                 let body = json!({"releases":versions.iter().enumerate().map(|(i,v)|apple_release(v,i==0)).collect::<Vec<_>>()});
@@ -584,6 +588,124 @@ impl Gateway {
             .unwrap_or_else(|| next.into());
         Ok(json!({"reviews":reviews,"nextPageToken":token,"rawPageInfo":response["meta"]}))
     }
+    async fn apple_review_reply(&self, app: &str, request: &StoreRequest) -> Result<Value> {
+        let (review, text) = reviews::reply_input(request)?;
+        let path = format!("/v1/apps/{}/relationships/customerReviews", escape(app));
+        let mut cursor = String::new();
+        for _ in 0..20 {
+            let mut pairs = vec![("limit", "200")];
+            if !cursor.is_empty() {
+                pairs.push(("cursor", &cursor));
+            }
+            let page = self.apple(Method::GET, &query(&path, &pairs), None).await?;
+            if arr(&page, "data")
+                .iter()
+                .any(|item| s(item, "id") == review && s(item, "type") == "customerReviews")
+            {
+                let body = resource(
+                    "customerReviewResponses",
+                    None,
+                    json!({"responseBody":text}),
+                    json!({"review":{"data":{"type":"customerReviews","id":review}}}),
+                );
+                let result = self
+                    .apple(Method::POST, "/v1/customerReviewResponses", Some(body))
+                    .await?;
+                let data = &result["data"];
+                let attrs = &data["attributes"];
+                return Ok(json!({"reply":{
+                    "id":id(data)?, "reviewId":review, "text":attrs["responseBody"],
+                    "state":attrs["state"], "lastModifiedDate":attrs["lastModifiedDate"]
+                }}));
+            }
+            let next = apple_list_cursor(&page)?;
+            if next.is_empty() {
+                return Err(StoreError::new(
+                    404,
+                    "store_review_not_found",
+                    "Review does not belong to this app",
+                ));
+            }
+            if next == cursor {
+                return Err(upstream("Apple review pagination did not advance"));
+            }
+            cursor = next;
+        }
+        Err(StoreError::new(
+            409,
+            "store_review_scope_unverified",
+            "Review ownership could not be verified within the Apple list limit",
+        ))
+    }
+
+    async fn apple_marketing_list(&self, app: &str, request: &StoreRequest) -> Result<Value> {
+        let cpp = request.operation == Operation::CustomProductPages;
+        let limit = request.payload["pageSize"]
+            .as_u64()
+            .unwrap_or(25)
+            .to_string();
+        let mut pairs = vec![("limit", limit.as_str())];
+        if let Some(cursor) = request.payload["pageToken"].as_str() {
+            pairs.push(("cursor", cursor));
+        }
+        let collection = if cpp {
+            pairs.extend([
+                ("include", "appCustomProductPageVersions"),
+                (
+                    "fields[appCustomProductPages]",
+                    "name,url,visible,appCustomProductPageVersions",
+                ),
+                (
+                    "fields[appCustomProductPageVersions]",
+                    "version,state,deepLink",
+                ),
+                ("limit[appCustomProductPageVersions]", "10"),
+            ]);
+            "appCustomProductPages"
+        } else {
+            pairs.push(("fields[appEvents]", "referenceName,badge,eventState,deepLink,primaryLocale,territorySchedules,archivedTerritorySchedules"));
+            "appEvents"
+        };
+        let path = query(&format!("/v1/apps/{}/{collection}", escape(app)), &pairs);
+        let response = self.apple(Method::GET, &path, None).await?;
+        let next = apple_list_cursor(&response)?;
+        let data = response["data"]
+            .as_array()
+            .ok_or_else(|| upstream("Apple returned an invalid store content list"))?;
+        let items = if cpp {
+            let versions = arr(&response, "included")
+                .iter()
+                .filter(|v| s(v, "type") == "appCustomProductPageVersions")
+                .map(|v| (s(v, "id"), v))
+                .collect::<HashMap<_, _>>();
+            let pages = data.iter().map(|page| {
+                let attrs=&page["attributes"];
+                let links=&page["relationships"]["appCustomProductPageVersions"];
+                let versions=arr(links,"data").iter().map(|link| {
+                    let id=s(link,"id");
+                    let attrs=versions.get(id).map(|row| &row["attributes"]);
+                    json!({"id":id,"version":attrs.map(|a| &a["version"]),"state":attrs.map(|a| &a["state"]),"deepLink":attrs.map(|a| &a["deepLink"])})
+                }).collect::<Vec<_>>();
+                json!({"id":page["id"],"name":attrs["name"],"url":attrs["url"],"visible":attrs["visible"],"versions":versions})
+            }).collect::<Vec<_>>();
+            json!({"customProductPages":pages,"nextPageToken":next})
+        } else {
+            let events=data.iter().map(|event| {
+                let a=&event["attributes"];
+                json!({"id":event["id"],"referenceName":a["referenceName"],"badge":a["badge"],"eventState":a["eventState"],
+                    "deepLink":a["deepLink"],"primaryLocale":a["primaryLocale"],"territorySchedules":a["territorySchedules"],
+                    "archivedTerritorySchedules":a["archivedTerritorySchedules"]})
+            }).collect::<Vec<_>>();
+            json!({"events":events,"nextPageToken":next})
+        };
+        if items.to_string().len() > store_protocol::crypto::MAX_JSON_BYTES - 16384 {
+            return Err(upstream(
+                "Apple store content list exceeded reply limit; use a smaller pageSize",
+            ));
+        }
+        Ok(items)
+    }
+
     async fn apple_ppo(&self, app: &str, p: Option<&Value>) -> Result<Value> {
         if let Some(p) = p {
             let name = required(p, "name")?;
@@ -781,6 +903,24 @@ impl Gateway {
         Ok(result)
     }
 }
+fn apple_list_cursor(response: &Value) -> Result<String> {
+    let Some(next) = response["links"]["next"]
+        .as_str()
+        .filter(|url| !url.is_empty())
+    else {
+        return Ok(String::new());
+    };
+    let url = Url::parse("https://api.appstoreconnect.apple.com")
+        .expect("static App Store Connect origin")
+        .join(next)
+        .map_err(|_| upstream("Apple returned an invalid pagination link"))?;
+    url.query_pairs()
+        .find(|(key, _)| key == "cursor")
+        .map(|(_, cursor)| cursor.into_owned())
+        .filter(|cursor| reports::apple_cursor_is_valid(cursor))
+        .ok_or_else(|| upstream("Apple pagination response is missing a valid cursor"))
+}
+
 fn image_submission_result(result: &mut Value, submitted_images: usize) {
     if submitted_images > 0 {
         result["storeState"]["storeImagesSubmission"] = json!({

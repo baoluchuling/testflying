@@ -15,6 +15,8 @@ mod image_query;
 mod images;
 pub mod reports;
 mod reviews;
+#[cfg(test)]
+mod store_content_tests;
 pub mod upgrade_logs;
 mod upstream_error;
 mod validation;
@@ -350,6 +352,11 @@ impl Gateway {
                 json!({"release":{"id":"mock-version","versionString":r.payload["versionString"],"state":"PREPARE_FOR_SUBMISSION","editable":true,"isLatest":true}})
             }
             Operation::StoreReviews => json!({"reviews":[]}),
+            Operation::ReplyToStoreReview => {
+                json!({"reply":{"reviewId":r.payload["reviewId"],"text":r.payload["replyText"]}})
+            }
+            Operation::CustomProductPages => json!({"customProductPages":[],"nextPageToken":""}),
+            Operation::InAppEvents => json!({"events":[],"nextPageToken":""}),
             Operation::ProductPageOptimizations => json!({"experiments":[]}),
             Operation::CreateProductPageOptimization => {
                 json!({"experiment":{"id":"mock-experiment","name":r.payload["name"],"treatments":[]}})
@@ -682,6 +689,34 @@ fn copy_field(
 /// Validate caller data without network calls, consuming uploads or reading credentials.
 pub fn validate_request(request: &StoreRequest) -> Result<()> {
     request.validate()?;
+    if request.operation == Operation::ReplyToStoreReview {
+        return reviews::reply_input(request).map(|_| ());
+    }
+    if matches!(
+        request.operation,
+        Operation::CustomProductPages | Operation::InAppEvents
+    ) {
+        if request.platform != Platform::Ios {
+            return Err(StoreError::new(
+                422,
+                "unsupported_platform",
+                "This store list requires iOS",
+            ));
+        }
+        if request
+            .payload
+            .get("pageSize")
+            .is_some_and(|v| !v.as_u64().is_some_and(|n| (1..=50).contains(&n)))
+            || request
+                .payload
+                .get("pageToken")
+                .is_some_and(|v| !v.as_str().is_some_and(reports::apple_cursor_is_valid))
+        {
+            return Err(invalid(
+                "Use pageSize 1–50 and a pageToken from the list response",
+            ));
+        }
+    }
     if binary::is_request(request) {
         return binary::input(request).map(|_| ());
     }

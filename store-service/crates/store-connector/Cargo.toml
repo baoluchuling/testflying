@@ -1,6 +1,6 @@
 [package]
 name = "store-connector"
-version = "0.2.21"
+version = "0.2.22"
 edition.workspace = true
 
 [dependencies]
@@ -16,6 +16,8 @@ store-provider.workspace = true
 store-update.workspace = true
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
+csv = "1.4"
+encoding_rs_io = "0.1"
 libc = "0.2"
 subtle = "2"
 hex.workspace = true

@@ -75,6 +75,9 @@ pub(super) fn create_schema(db: &mut Connection) -> Result<()> {
       CREATE TABLE IF NOT EXISTS play_report_sources (
       account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
       settings TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS play_report_click_sources (
+      account_id TEXT PRIMARY KEY REFERENCES play_report_sources(account_id) ON DELETE CASCADE,
+      bucket TEXT NOT NULL, object TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS account_migrations (name TEXT PRIMARY KEY);").map_err(database_error)?;
     let migrated: bool = tx
         .query_row(
@@ -236,22 +239,27 @@ fn android_directory(value: &Account) -> Result<()> {
 }
 
 fn play_source(db: &Connection, id: &str) -> Result<Option<PlaySource>> {
-    let json: Option<String> = db
+    let row: Option<(String, Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT settings FROM play_report_sources WHERE account_id=?1",
+            "SELECT s.settings,c.bucket,c.object FROM play_report_sources s
+             LEFT JOIN play_report_click_sources c USING(account_id) WHERE s.account_id=?1",
             [id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(database_error)?;
-    json.map(|value| {
-        serde_json::from_str(&value).map_err(|_| {
+    row.map(|(value, bucket, object)| {
+        let mut source: PlaySource = serde_json::from_str(&value).map_err(|_| {
             StoreError::new(
                 500,
                 "invalid_report_source",
                 "Invalid stored Play report settings",
             )
-        })
+        })?;
+        if bucket.as_deref() == Some(source.bucket.as_str()) {
+            source.clicks_object = object;
+        }
+        Ok(source)
     })
     .transpose()
 }
@@ -931,28 +939,47 @@ impl Registry {
         id: &str,
         source: Option<&PlaySource>,
     ) -> Result<()> {
-        let db = self.db.lock().unwrap();
-        android_directory(&account(&db, id)?)?;
+        let mut db = self.db.lock().unwrap();
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(database_error)?;
+        android_directory(&account(&tx, id)?)?;
         if let Some(source) = source {
             source.validate()?;
-            let settings = serde_json::to_string(source).map_err(|_| {
+            let mut base = source.clone();
+            let click_object = base.clicks_object.take();
+            let settings = serde_json::to_string(&base).map_err(|_| {
                 StoreError::new(
                     500,
                     "invalid_report_source",
                     "Unable to encode Play report settings",
                 )
             })?;
-            db.execute(
+            tx.execute(
                 "INSERT INTO play_report_sources(account_id,settings) VALUES(?1,?2)
                  ON CONFLICT(account_id) DO UPDATE SET settings=excluded.settings",
                 params![id, settings],
             )
             .map_err(database_error)?;
+            if let Some(object) = click_object {
+                tx.execute(
+                    "INSERT INTO play_report_click_sources(account_id,bucket,object) VALUES(?1,?2,?3)
+                     ON CONFLICT(account_id) DO UPDATE SET bucket=excluded.bucket,object=excluded.object",
+                    params![id, source.bucket, object],
+                )
+                .map_err(database_error)?;
+            } else {
+                tx.execute(
+                    "DELETE FROM play_report_click_sources WHERE account_id=?1",
+                    [id],
+                )
+                .map_err(database_error)?;
+            }
         } else {
-            db.execute("DELETE FROM play_report_sources WHERE account_id=?1", [id])
+            tx.execute("DELETE FROM play_report_sources WHERE account_id=?1", [id])
                 .map_err(database_error)?;
         }
-        Ok(())
+        tx.commit().map_err(database_error)
     }
 
     pub fn bind_account(&self, platform: Platform, identifier: &str, id: &str) -> Result<Account> {

@@ -144,6 +144,14 @@ async fn exercise_report_routes(refresh_supported: bool) {
     let (status, _, saved) = call(&app, "PUT", &config, ADMIN, source.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(serde_json::from_slice::<Value>(&saved).unwrap(), source);
+    let mut source_with_clicks = source.clone();
+    source_with_clicks["source"]["clicksObject"] = json!("stats/clicks/{packageName}_{yyyyMM}.csv");
+    let (status, _, saved) = call(&app, "PUT", &config, ADMIN, source_with_clicks.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap(),
+        source_with_clicks
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ws_url = format!(
         "ws://{}/v1/connectors/{}/ws",
@@ -223,6 +231,12 @@ async fn exercise_report_routes(refresh_supported: bool) {
             };
             let Some(plain) = plain else { continue };
             let request: ReportRequest = serde_json::from_slice(&plain).unwrap();
+            assert!(request
+                .store_report
+                .scope
+                .play_source
+                .as_ref()
+                .is_none_or(|source| source.clicks_object.is_none()));
             let command = request.store_report;
             let scope = command.scope;
             assert_eq!(scope.identifier, APP);
@@ -356,6 +370,24 @@ async fn exercise_report_routes(refresh_supported: bool) {
             }
         }
     });
+
+    let clicks = format!("/v1/store-management/apps/android/{APP}/reports?reportType=storePerformanceClicksByLanguage&month=2026-11&language=en-US");
+    let (status, _, body) = call(&app, "GET", &clicks, CLIENT, Value::Null).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+        "store_report_clicks_upgrade_required"
+    );
+    let legacy_with_language = clicks.replace(
+        "storePerformanceClicksByLanguage",
+        "storePerformanceCountry",
+    );
+    assert_eq!(
+        call(&app, "GET", &legacy_with_language, CLIENT, Value::Null)
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 
     for (platform, query) in [
         ("ios", "filter%5Bname%5D=App+Store+Downloads+Detailed&filter%5BprocessingDate%5D=2026-11-30&filter%5Bgranularity%5D=DAILY"),

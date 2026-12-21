@@ -263,6 +263,10 @@ pub fn router_with_screenshots(
             "/v1/store-management/apps/{platform}/{identifier}/sync-jobs/{jobId}",
             get(store_jobs::read),
         )
+        .route(
+            "/v1/store-management/apps/{platform}/{identifier}/store-reviews/{reviewId}/reply",
+            post(reply_store_review),
+        )
         .route("/v1/store-management/api-docs", get(api_docs::read))
         .route(
             "/v1/store-management/apps/{platform}/{identifier}/reports",
@@ -521,6 +525,14 @@ async fn connect_ws(
         && headers
             .get("x-apple-report-instances-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let google_clicks_report_supported = store_reports_supported
+        && headers
+            .get("x-google-clicks-report-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
+    let store_content_supported = !screenshot
+        && headers
+            .get("x-store-content-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let firebase_supported = headers
         .get("x-firebase-protocol")
         .is_some_and(|v| v.as_bytes() == b"1");
@@ -579,6 +591,8 @@ async fn connect_ws(
                             store_reports_supported,
                             store_report_refresh_supported,
                             apple_report_instances_supported,
+                            google_clicks_report_supported,
+                            store_content_supported,
                             upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),
                             catalog_registry: Some((&state.registry, catalog_token.as_str())),
@@ -628,6 +642,9 @@ async fn execute(
         payload,
     };
     request.validate()?;
+    if request.operation.requires_store_content_protocol() {
+        store_provider::validate_request(&request)?;
+    }
     let reply = state
         .transport
         .dispatch(&node, &state.registry.token(&node), request)
@@ -665,6 +682,8 @@ async fn read_store(
         "store-releases" => Operation::StoreReleases,
         "store-reviews" => Operation::StoreReviews,
         "product-page-optimizations" => Operation::ProductPageOptimizations,
+        "custom-product-pages" => Operation::CustomProductPages,
+        "in-app-events" => Operation::InAppEvents,
         _ => return Err(StoreError::new(404, "not_found", "Unknown store resource").into()),
     };
     query.remove("version");
@@ -684,6 +703,29 @@ async fn read_store(
             .collect(),
     );
     execute(state, context, platform, identifier, operation, payload).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReviewReplyInput {
+    reply_text: String,
+}
+
+async fn reply_store_review(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path((platform, identifier, review_id)): Path<(Platform, String, String)>,
+    Json(input): Json<ReviewReplyInput>,
+) -> Result<Response> {
+    execute(
+        state,
+        context,
+        platform,
+        identifier,
+        Operation::ReplyToStoreReview,
+        json!({"reviewId":review_id,"replyText":input.reply_text}),
+    )
+    .await
 }
 async fn write_store(
     State(state): State<Arc<ApiState>>,

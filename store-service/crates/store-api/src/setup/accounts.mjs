@@ -32,6 +32,7 @@ export function bindPlayReportSource(request, getSession, workspace) {
   const bucket = $("playReportBucket");
   const promotion = $("playReportPromotionObject");
   const listing = $("playReportCustomObject");
+  const clicks = $("playReportClicksObject");
   const save = $("playReportSourceSave");
   let context;
 
@@ -40,12 +41,13 @@ export function bindPlayReportSource(request, getSession, workspace) {
   }
   function busy(value, pending) {
     value.busy = pending;
-    bucket.disabled = promotion.disabled = listing.disabled = save.disabled = pending;
+    bucket.disabled = promotion.disabled = listing.disabled = clicks.disabled = save.disabled = pending;
   }
   function render(source) {
     bucket.value = source?.bucket || "";
     promotion.value = source?.promotionObject || "";
     listing.value = source?.customListingObject || "";
+    clicks.value = source?.clicksObject || "";
     state.textContent = source ? "已配置" : "未配置";
     state.dataset.state = source ? "ready" : "pending";
   }
@@ -96,14 +98,15 @@ export function bindPlayReportSource(request, getSession, workspace) {
     const name = bucket.value.trim();
     const promotionObject = promotion.value.trim() || null;
     const customListingObject = listing.value.trim() || null;
-    if (!name && (promotionObject || customListingObject)) {
+    const clicksObject = clicks.value.trim() || null;
+    if (!name && (promotionObject || customListingObject || clicksObject)) {
       workspace.showToast("请填写 Bucket，或者同时清空 CSV 路径");
       return;
     }
     busy(value, true);
     status.textContent = "";
     try {
-      const source = name ? {bucket:name,promotionObject,customListingObject} : null;
+      const source = name ? {bucket:name,promotionObject,customListingObject,clicksObject} : null;
       const result = await request(value.active, value.path, {method:"PUT",body:{source}});
       if (!current(value)) return;
       render(result.source);

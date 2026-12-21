@@ -501,6 +501,8 @@ fn path_template(path: &str) -> String {
                     | "tvScreenshots"
                     | "wearScreenshots"
                     | "customerReviews"
+                    | "customerReviewResponses"
+                    | "appEvents"
             ) {
                 part
             } else {

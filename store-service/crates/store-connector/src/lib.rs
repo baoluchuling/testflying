@@ -606,6 +606,14 @@ async fn connection(
         "x-apple-report-instances-protocol",
         header::HeaderValue::from_static("1"),
     );
+    request.headers_mut().insert(
+        "x-google-clicks-report-protocol",
+        header::HeaderValue::from_static("1"),
+    );
+    request.headers_mut().insert(
+        "x-store-content-protocol",
+        header::HeaderValue::from_static("1"),
+    );
     if executor.config.platform_mode != PlatformMode::Android && url.scheme() == "wss" {
         request.headers_mut().insert(
             "x-apple-report-config-protocol",

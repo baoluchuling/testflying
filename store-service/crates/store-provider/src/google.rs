@@ -19,6 +19,28 @@ impl Gateway {
         if r.operation == Operation::StoreReviews {
             return self.google_reviews(r).await;
         }
+        if r.operation == Operation::ReplyToStoreReview {
+            let (review, text) = reviews::reply_input(r)?;
+            let response = self
+                .api(
+                    Platform::Android,
+                    Method::POST,
+                    &format!(
+                        "/androidpublisher/v3/applications/{}/reviews/{}:reply",
+                        escape(&r.bundle_identifier),
+                        escape(review)
+                    ),
+                    Some(json!({"replyText":text})),
+                )
+                .await?;
+            let result = &response["result"];
+            if !result["replyText"].is_string() {
+                return Err(upstream("Google Play review reply confirmation is missing"));
+            }
+            return Ok(
+                json!({"reply":{"reviewId":review,"text":result["replyText"],"lastEdited":result["lastEdited"]}}),
+            );
+        }
         if r.operation == Operation::ProductPageOptimizations {
             return Ok(json!({"experiments":[]}));
         }

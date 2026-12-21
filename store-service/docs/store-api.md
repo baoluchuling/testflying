@@ -1,6 +1,6 @@
 # 中心统一接口文档
 
-外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **28 个核心接口：11 个商店业务／任务查询接口、2 个安装包接口、3 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
+外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **32 个核心接口：14 个商店业务／任务查询接口、2 个安装包接口、4 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
 
 ## 在线获取文档和功能目录
 
@@ -148,8 +148,11 @@ HTTP 入口用同一枚业务 API Token 申请图片上传凭据，申请成功�
 | 9 | POST | {APP}/sync | 单项或多字段同步内容 |
 | 10 | POST | {APP}/store-releases | 创建 iOS App Store 新版本 |
 | 11 | GET | {APP}/sync-jobs/{jobId} | 查询纯图片异步同步的实际结果 |
+| 12 | GET | {APP}/custom-product-pages | 分页查询 iOS 自定义产品页 |
+| 13 | GET | {APP}/in-app-events | 分页查询 iOS 应用内活动排期 |
+| 14 | POST | {APP}/store-reviews/{reviewId}/reply | 发布或修改商店评论回复 |
 
-图片上传配套接口（不计入上述 11 个商店业务／任务查询接口）：
+图片上传配套接口（不计入上述 14 个商店业务／任务查询接口）：
 
 | 序号 | 方法 | 路径 | 用途 |
 |---|---|---|---|
@@ -566,6 +569,20 @@ GET /v1/store-management/apps/ios/com.example.reader/product-page-optimizations
 ```
 
 Android 当前返回 `{"experiments":[]}`。列表不扩展查询 treatment 的语言和图片内容。
+
+### 自定义产品页与应用内活动排期
+
+商店节点 0.2.22 起，`GET {APP}/custom-product-pages` 返回 `customProductPages` 和 `nextPageToken`。页面含 `id`、`name`、`url`、`visible`、`versions`，包含 Apple 返回的最多十个相关版本及版本状态。
+
+`GET {APP}/in-app-events` 返回 `events` 和 `nextPageToken`。活动含 `id`、`referenceName`、`eventState` 和 `territorySchedules`。每个地区排期包含 `territories`、`publishStart`、`eventStart`、`eventEnd`。Apple 提供的归档排期放在 `archivedTerritorySchedules`。
+
+两条均仅支持 iOS，`pageSize` 默认 25，范围 1–50。下一页原样传回 `pageToken`，空字符串表示没有下一页。
+
+### 发布或修改商店评论回复
+
+商店节点 0.2.22 起，`POST {APP}/store-reviews/{reviewId}/reply` 支持 iOS 和 Android。使用评论列表里的 `id`，请求正文为 `{"replyText":"Thanks for your feedback."}`。调用会把回复提交给真实商店，同一条评论已有回复时更新。Android 文本最多 350 字符。iOS 节点会先验证这条评论属于当前应用，无法确认归属时不提交。若请求超时，先核对商店里的结果再决定是否重试。
+
+成功返回 `reply.reviewId` 和 `reply.text`。iOS 还返回 `reply.id`、`reply.state` 和 `reply.lastModifiedDate`，Android 返回 `reply.lastEdited`。Apple 的公开展示时间以商店状态为准。
 
 ## 7. 创建 Apple PPO 实验
 
@@ -1380,7 +1397,7 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 查询结果 | 返回 |
 | --- | --- |
 | 1 个 Apple 分片 | Apple 原始 `.txt.gz`，`application/gzip` |
-| 1 个 Google 对象 | Google 原始 `.csv`，`text/csv` |
+| 1 个 Google 对象 | `text/csv`。节点解压 gzip，按语言的新版点击报表返回校验或筛选后的 UTF-8 CSV |
 | 多个文件 | `application/zip`，包含全部原始文件，ZIP 内文件名加序号区分 |
 | 无可用文件 | HTTP 404，`store_report_empty` |
 
@@ -1443,10 +1460,13 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | --- | --- |
 | storePerformanceCountry | 旧版商店获客转化 CSV，按国家或地区 |
 | storePerformanceTrafficSource | 旧版商店获客转化 CSV，按流量来源 |
+| storePerformanceClicksByLanguage | 新版商店页点击 CSV，需配置含语言和点击指标的实际对象路径，商店节点需 0.2.22 |
 | promotionalContent | 推广活动月报 CSV，需配置实际对象路径 |
 | customStoreListing | 已确认存在于 Play Bucket 的自定义商店页 CSV，需配置实际对象路径 |
 
-旧版 CSV 的获客转化率与 Play Console 新版点击率使用不同口径。Google 公布了旧版获客 CSV 的国家、流量来源对象命名。只有在 Play Bucket 确认存在对应导出时，才配置自定义商店页对象路径。下载保留原始 CSV 全部字节，元信息保持 Cloud Storage 的类型。
+旧版 CSV 的获客转化率与 Play Console 新版点击率使用不同口径。Google 公布了旧版获客 CSV 的国家、流量来源对象命名。只有在 Play Bucket 确认存在对应导出时，才配置自定义商店页或新版点击对象路径。新版点击报表可选传 `language`，按 CSV 中原有的语言代码或名称匹配，忽略大小写。省略返回所有语言，无匹配时返回表头。其他报表不接受这个参数。新版点击 CSV 由节点校验列并输出 UTF-8，结果沿用六小时缓存。
+
+`GET /v1/store-management/apps/android/com.example.demo/reports/download?reportType=storePerformanceClicksByLanguage&month=2026-11&language=en-US`
 
 ~~~json
 {
@@ -1480,7 +1500,8 @@ Duo 的 `items` 示例（其他外层字段不变）：
   "source": {
     "bucket": "pubsite_prod_rev_123456",
     "promotionObject": null,
-    "customListingObject": null
+    "customListingObject": null,
+    "clicksObject": null
   }
 }
 ~~~
@@ -1490,10 +1511,12 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 403 | store_report_access_denied | 核对节点凭据和报表读取权限 |
 | 409 | store_report_upgrade_required | 升级对应商店节点 |
 | 409 | store_report_instances_upgrade_required | 升级对应商店节点后查询或指定 Apple 报表实例 |
+| 409 | store_report_clicks_upgrade_required | 升级商店节点后读取 Google 按语言点击报表 |
 | 409 | apple_report_request_required | 由 Apple Admin 初始化该应用的 ONGOING 报表 |
 | 409 | apple_report_app_id_unavailable | 刷新当前账号的应用列表 |
 | 409 | google_report_bucket_unconfigured | 在 Android 账号设置中填写 Bucket |
 | 409 | google_report_object_unconfigured | 配置该报表的实际 CSV 对象路径 |
+| 502 | google_clicks_invalid_csv | 确认 CSV 含语言列和新版点击数或点击率列 |
 | 409 | store_report_busy | 节点正在准备报表，稍后重试 |
 | 404 | store_report_unavailable | 链接已失效或文件已变化，重新查询列表 |
 | 413 | store_report_file_too_large | 单个原始文件超过 128 MiB |

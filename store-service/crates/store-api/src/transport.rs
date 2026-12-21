@@ -23,7 +23,7 @@ type Pending = Arc<Mutex<HashMap<String, PendingRequest>>>;
 #[serde(untagged)]
 enum Outbound {
     Existing(NodeRequest),
-    StoreReport(store_provider::reports::Request),
+    StoreReport(Box<store_provider::reports::Request>),
     UpgradeLog(store_provider::upgrade_logs::UpgradeLogRequest),
     AppleReport {
         #[serde(rename = "requestId")]
@@ -63,6 +63,8 @@ struct Connection {
     store_reports_supported: bool,
     store_report_refresh_supported: bool,
     apple_report_instances_supported: bool,
+    google_clicks_report_supported: bool,
+    store_content_supported: bool,
     upgrade_logs_supported: bool,
     close: watch::Sender<bool>,
     screenshot_wake: watch::Sender<()>,
@@ -87,6 +89,8 @@ pub(crate) struct RegistrationContext<'a> {
     pub store_reports_supported: bool,
     pub store_report_refresh_supported: bool,
     pub apple_report_instances_supported: bool,
+    pub google_clicks_report_supported: bool,
+    pub store_content_supported: bool,
     pub upgrade_logs_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
     pub catalog_registry: Option<(&'a Registry, &'a str)>,
@@ -258,6 +262,8 @@ impl Transport {
                 store_reports_supported: false,
                 store_report_refresh_supported: false,
                 apple_report_instances_supported: false,
+                google_clicks_report_supported: false,
+                store_content_supported: false,
                 upgrade_logs_supported: false,
                 close: watch::channel(false).0,
                 screenshot_wake: watch::channel(()).0,
@@ -775,10 +781,10 @@ impl Transport {
     ) -> Result<StoreReply> {
         self.websocket_request(
             node_id,
-            Outbound::StoreReport(store_provider::reports::Request {
+            Outbound::StoreReport(Box::new(store_provider::reports::Request {
                 request_id: format!("store-report:{}", Uuid::new_v4()),
                 store_report: command,
-            }),
+            })),
         )
         .await
     }
@@ -788,7 +794,7 @@ impl Transport {
         node_id: &str,
         request: impl Into<Outbound>,
     ) -> Result<StoreReply> {
-        let request = request.into();
+        let mut request = request.into();
         let report = matches!(&request, Outbound::StoreReport(_));
         let timeout = if report {
             Duration::from_secs(115)
@@ -817,6 +823,20 @@ impl Transport {
                     "Upgrade the Store Connector to list or select Apple report instances",
                 ));
             }
+            if let (false, Outbound::StoreReport(report)) =
+                (connection.google_clicks_report_supported, &mut request)
+            {
+                if report.store_report.action.requires_google_clicks() {
+                    return Err(StoreError::new(
+                        409,
+                        "store_report_clicks_upgrade_required",
+                        "Upgrade the Store Connector to download Google clicks by language",
+                    ));
+                }
+                if let Some(source) = &mut report.store_report.scope.play_source {
+                    source.clicks_object = None;
+                }
+            }
             if matches!(&request, Outbound::StoreReport(report)
                 if matches!(&report.store_report.action, store_provider::reports::Action::Refresh { .. }))
                 && !connection.store_report_refresh_supported
@@ -840,6 +860,16 @@ impl Transport {
                 && !connection.firebase_supported
             {
                 return Err(firebase_upgrade_required());
+            }
+            if matches!(&request, Outbound::Existing(NodeRequest::Store(request))
+                if request.operation.requires_store_content_protocol())
+                && !connection.store_content_supported
+            {
+                return Err(StoreError::new(
+                    409,
+                    "connector_upgrade_required",
+                    "Upgrade this node to use store content lists and review replies",
+                ));
             }
             if matches!(&request, Outbound::AppleReport { .. })
                 && !connection.apple_report_config_supported
@@ -900,6 +930,8 @@ impl Transport {
             store_reports_supported,
             store_report_refresh_supported,
             apple_report_instances_supported,
+            google_clicks_report_supported,
+            store_content_supported,
             upgrade_logs_supported,
             screenshot_registry,
             catalog_registry,
@@ -1034,6 +1066,8 @@ impl Transport {
                     store_reports_supported,
                     store_report_refresh_supported,
                     apple_report_instances_supported,
+                    google_clicks_report_supported,
+                    store_content_supported,
                     upgrade_logs_supported,
                 },
             );
@@ -1323,6 +1357,8 @@ mod firebase_tests {
                     store_reports_supported: false,
                     store_report_refresh_supported: false,
                     apple_report_instances_supported: false,
+                    google_clicks_report_supported: false,
+                    store_content_supported: false,
                     upgrade_logs_supported: false,
                     close,
                     screenshot_wake,

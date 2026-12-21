@@ -131,6 +131,36 @@ fn catalog() -> Value {
         Some("CreateStoreRelease"),
     ));
     endpoints.push(json!({"id":"read-store-image-sync-job","group":"store","method":"GET","path":format!("{APP}/sync-jobs/{{jobId}}"),"summary":"查询本人图片异步任务的实际执行状态和结果","authentication":["integrationToken","businessToken"],"requiresBinding":false,"parameters":[{"name":"jobId","in":"path","required":true,"type":"string"}]}));
+    for (number, resource, summary) in [
+        (
+            12,
+            "custom-product-pages",
+            "查询 iOS 自定义产品页及版本状态",
+        ),
+        (13, "in-app-events", "查询 iOS 应用内活动及各地区排期"),
+    ] {
+        let mut item = endpoint(
+            number,
+            "GET",
+            resource,
+            summary,
+            json!([
+                {"name":"pageSize","in":"query","type":"integer","minimum":1,"maximum":50,"default":25},
+                {"name":"pageToken","in":"query","type":"string"}
+            ]),
+            None,
+        );
+        item["platforms"] = json!(["ios"]);
+        endpoints.push(item);
+    }
+    endpoints.push(endpoint(
+        14,
+        "POST",
+        "store-reviews/{reviewId}/reply",
+        "发布或更新商店评论回复",
+        json!([{"name":"reviewId","in":"path","required":true,"type":"string"}]),
+        Some("StoreReviewReply"),
+    ));
     endpoints.push(json!({"id":"upload-android-binary","group":"binary","method":"POST","path":format!("{APP}/binary-uploads"),"platforms":["android"],"summary":"受理AAB/APK上传任务，仅保存草稿，不送审","authentication":["integrationToken","businessToken"],"requestSchema":"#/components/schemas/BinaryUploadInput"}));
     endpoints.push(json!({"id":"read-android-binary-job","group":"binary","method":"GET","path":format!("{APP}/binary-upload-jobs/{{jobId}}"),"summary":"查询本人安装包任务最终结果","authentication":["integrationToken","businessToken"]}));
     let apple_report_names = store_provider::reports::Kind::APPLE
@@ -145,7 +175,8 @@ fn catalog() -> Value {
         {"name":"filter[granularity]","in":"query","type":"string","platforms":["ios"],"enum":["DAILY","WEEKLY","MONTHLY"],"default":"DAILY"},
         {"name":"filter[instanceId]","in":"query","type":"string","platforms":["ios"],"description":"只返回对应 Apple 实例的分片，沿用实例的生成日和粒度"},
         {"name":"reportType","in":"query","type":"string","platforms":["android"],"required":true,"enum":store_provider::reports::Kind::GOOGLE.map(|kind|kind.google_name().unwrap())},
-        {"name":"month","in":"query","type":"string","platforms":["android"],"required":true,"format":"YYYY-MM"}
+        {"name":"month","in":"query","type":"string","platforms":["android"],"required":true,"format":"YYYY-MM"},
+        {"name":"language","in":"query","type":"string","platforms":["android"],"description":"仅 storePerformanceClicksByLanguage 可用，按 CSV 中的语言值筛选"}
     ]);
     endpoints.extend([
         json!({"id":"list-apple-report-instances","group":"reports","method":"GET","path":format!("{APP}/reports/instances"),
@@ -162,11 +193,11 @@ fn catalog() -> Value {
             "responseSchema":"#/components/schemas/StoreReportList",
             "parameters":report_query}),
         json!({"id":"download-store-report","group":"reports","method":"GET","path":format!("{APP}/reports/{{fileId}}"),
-            "summary":"下载官方原始报表文件","authentication":["integrationToken","businessToken"],
+            "summary":"下载节点准备的报表文件","authentication":["integrationToken","businessToken"],
             "parameters":[{"name":"fileId","in":"path","required":true,"type":"string","format":"uuid"}],
             "contentTypes":{"ios":"application/gzip","android":"text/csv"}}),
         json!({"id":"query-and-download-store-reports","group":"reports","method":"GET","path":format!("{APP}/reports/download"),
-            "summary":"按应用和期间查询并下载报表，单文件原样返回，多文件打包为 ZIP",
+            "summary":"按应用和期间查询并下载报表，单文件直接返回，多文件打包为 ZIP",
             "authentication":["integrationToken","businessToken"],"parameters":report_query,
             "contentTypes":{"single":{"ios":"application/gzip","android":"text/csv"},"multiple":"application/zip"},
             "emptyError":{"status":404,"code":"store_report_empty"},"maxArchiveReportBytes":reports::MAX_ARCHIVE_REPORT_BYTES}),
@@ -227,7 +258,7 @@ fn catalog() -> Value {
             "adminToken":{"transport":["http","https"],"canReadApiDocs":false,"canBind":true}},
         "applicationIdentity":{"platform":["ios","android"],"identifier":"iOS Bundle ID / Android 包名，大小写精确匹配"},
         "endpoints":endpoints,
-        "endpointCounts":{"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":4,"uploads":4},
+        "endpointCounts":{"store":14,"binary":2,"node":2,"screenshot":6,"account":4,"reports":4,"uploads":4},
         "androidBinaryUploads":{"minimumStoreConnectorVersion":"0.2.12","sources":["downloadUrl","assetId"],"formats":["aab","apk"],"maxBytes":1073741824,"trackFixed":"internal","callerTrackAllowed":false,"releaseStatus":"draft","autoSubmitForReview":false,"autoDistributeToTesters":false,"replaceDraft":{"default":false,"requiresExplicitTrue":true,"preservesReleaseNotes":true},"pendingReviewOrApprovedUnpublished":"reject; handle in Google Play Console","versionCode":"read from package; each new build must use an unused versionCode","initialSuccessMeaning":"validated and accepted, not Google upload completion","states":["queued","running","succeeded","failed","unknown"],"unknownOutcome":"reconcile in Console; never automatically replay","queryPath":format!("{APP}/binary-upload-jobs/{{jobId}}"),"retentionDays":7},
         "storeReports":{
             "minimumStoreConnectorVersion":"0.2.14","schedule":"on-demand","maxFileBytes":134217728,
@@ -239,8 +270,9 @@ fn catalog() -> Value {
                 "instances":{"path":format!("{APP}/reports/instances"),"minimumStoreConnectorVersion":"0.2.20","nextPage":"links.next","download":"data[].links.download"}},
             "google":{"format":"csv","list":"items","downloadField":"mediaLink","period":"YYYY-MM","catalogCacheSeconds":store_provider::reports::CACHE_SECONDS,
                 "customListingRequiresVerifiedObject":true,"promotionRequiresConfiguredObject":true,
+                "clicksByLanguage":{"reportType":"storePerformanceClicksByLanguage","minimumStoreConnectorVersion":"0.2.22","requiresConfiguredObject":true,"optionalLanguage":true},
                 "sourceAdminPath":"/v1/accounts/{accountId}/report-source","sourceSetupPath":"/connector-setup/api/accounts/{accountId}/report-source",
-                "sourceMethods":["GET","PUT"],"sourceFields":["bucket","promotionObject","customListingObject"]}},
+                "sourceMethods":["GET","PUT"],"sourceFields":["bucket","promotionObject","customListingObject","clicksObject"]}},
         "screenshots":screenshot_contract,
         "androidDirectoryManagement":{
             "platforms":["android"],"authentication":["adminToken","setupSession"],

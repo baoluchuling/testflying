@@ -6,7 +6,7 @@ info:
     Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
     Screenshot images upload directly from nodes to OSS; center stores no image bytes. Screenshot routes require HTTPS.
-    Public core endpoints total 29 (store 11, binary 2, node 2, screenshot 6, account 4, reports 4), plus four upload helpers.
+    Public core endpoints total 32 (store 14, binary 2, node 2, screenshot 6, account 4, reports 4), plus four upload helpers.
     Ownership is determined before availability; disabled candidates remain ambiguous. Merchant disable stops store execution only;
     account disable stops both store and screenshot execution. Account queries use cached directories, never provider calls.
     Directory discovery requires upgraded store nodes (program-only upgrade preserves node credentials/configuration).
@@ -70,12 +70,17 @@ components:
       name: reportType
       in: query
       description: Required for Android.
-      schema: {type: string, enum: [storePerformanceCountry, storePerformanceTrafficSource, promotionalContent, customStoreListing]}
+      schema: {type: string, enum: [storePerformanceCountry, storePerformanceTrafficSource, storePerformanceClicksByLanguage, promotionalContent, customStoreListing]}
     playReportMonth:
       name: month
       in: query
       description: Required for Android, in YYYY-MM format.
       schema: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
+    playReportLanguage:
+      name: language
+      in: query
+      description: Only for storePerformanceClicksByLanguage. Match a language value in the configured CSV.
+      schema: {type: string, minLength: 1, maxLength: 80}
     id:
       name: id
       in: path
@@ -153,6 +158,7 @@ components:
                 bucket: {type: string, maxLength: 63, pattern: '^pubsite_prod_[a-z0-9_]+$'}
                 promotionObject: {type: [string, 'null'], maxLength: 512, description: 'Verified monthly GCS path under stats/ with {packageName} and {yyyyMM} placeholders.'}
                 customListingObject: {type: [string, 'null'], maxLength: 512, description: 'Verified monthly GCS path under stats/ with {packageName} and {yyyyMM} placeholders.'}
+                clicksObject: {type: [string, 'null'], maxLength: 512, description: 'Verified clicks CSV path under stats/ with {packageName} and {yyyyMM} placeholders.'}
     StoreUpgradeNode:
       type: object
       required: [connectorId, name, kind, online, enabled, version, target, supported, reason]
@@ -408,6 +414,12 @@ components:
           description: All targets must be confirmed before status becomes succeeded. Review-capable nodes also explicitly finalize the task; old nodes preserve automatic completion after the last upload.
         error: {type: [string, 'null'], maxLength: 2000, description: 'Sanitized human-readable task failure details; null when there is no task error. Missing native cause is explicitly stated.'}
         errorCode: {type: [string, 'null'], description: 'Stable screenshot task failure code, such as codex_goal_unconfirmed; null when there is no task error. Notification delivery errors remain in result.notificationError.'}
+    StoreReviewReply:
+      type: object
+      additionalProperties: false
+      required: [replyText]
+      properties:
+        replyText: {type: string, minLength: 1, description: 'Plain-text reply. Google Play allows up to 350 characters.'}
     CreateStoreRelease:
       type: object
       required: [versionString]
@@ -726,6 +738,7 @@ paths:
         - {$ref: '#/components/parameters/appleReportInstanceId'}
         - {$ref: '#/components/parameters/playReportType'}
         - {$ref: '#/components/parameters/playReportMonth'}
+        - {$ref: '#/components/parameters/playReportLanguage'}
       responses:
         '200':
           description: Apple segments or Google objects, with center download URLs.
@@ -802,7 +815,7 @@ paths:
       summary: Query and download reports in one request
       description: >-
         Accepts the same query parameters and uses the same node cache as the report list.
-        One file is returned in its original format. Multiple files are returned in one ZIP with indexed names and unmodified contents.
+        Apple files retain their upstream format. Google CSVs are decompressed at the node. Clicks by language returns validated UTF-8 CSV. Multiple files are returned in one ZIP.
         Maximum source size is 128 MiB per file and 256 MiB in a ZIP.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
@@ -814,9 +827,10 @@ paths:
         - {$ref: '#/components/parameters/appleReportInstanceId'}
         - {$ref: '#/components/parameters/playReportType'}
         - {$ref: '#/components/parameters/playReportMonth'}
+        - {$ref: '#/components/parameters/playReportLanguage'}
       responses:
         '200':
-          description: Original Apple or Google file, or one ZIP of all original files.
+          description: Apple report, decoded Google CSV, or one ZIP containing the requested reports.
           headers:
             Content-Disposition: {description: Attachment with the suggested filename., schema: {type: string}}
           content:
@@ -833,8 +847,8 @@ paths:
   /v1/store-management/apps/{platform}/{bundleIdentifier}/reports/{fileId}:
     get:
       operationId: downloadStoreReport
-      summary: Stream the original report file via the center
-      description: Store Connector 0.2.20 and later caches the original file for six hours after fetching it and extends the matching list and link lifetime through the same period.
+      summary: Stream the report file via the center
+      description: Store Connector 0.2.20 and later caches the download for six hours. Clicks by language returns validated UTF-8 CSV.
       security: [{integrationToken: []}, {clientToken: []}]
       parameters:
         - {$ref: '#/components/parameters/platform'}
@@ -1643,6 +1657,21 @@ paths:
           description: Current task snapshot; initial sync success is not upload completion.
           content: {application/json: {schema: {$ref: '#/components/schemas/StoreImageSyncJob'}}}
         default: {$ref: '#/components/responses/Error'}
+  /v1/store-management/apps/{platform}/{bundleIdentifier}/store-reviews/{reviewId}/reply:
+    post:
+      operationId: replyToStoreReview
+      summary: Publish or update a reply to a store review
+      security: [{integrationToken: []}, {clientToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/platform'}
+        - {$ref: '#/components/parameters/bundleIdentifier'}
+        - {name: reviewId, in: path, required: true, schema: {type: string, maxLength: 256}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/StoreReviewReply'}}}
+      responses:
+        '200': {description: The upstream store accepted the reply. Apple may report pending publication.}
+        default: {$ref: '#/components/responses/Error'}
   /v1/store-management/apps/{platform}/{bundleIdentifier}/{resource}:
     parameters:
       - {$ref: '#/components/parameters/platform'}
@@ -1652,11 +1681,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [supported-locales, store-listings, store-images, store-releases, store-reviews, product-page-optimizations, preflight, sync]
+          enum: [supported-locales, store-listings, store-images, store-releases, store-reviews, product-page-optimizations, custom-product-pages, in-app-events, preflight, sync]
     get:
       description: >-
         supported-locales/store-listings/store-images/store-releases/store-reviews/
-        product-page-optimizations only. Other resources return 404.
+        product-page-optimizations/custom-product-pages/in-app-events only. The last two resources require iOS and support pageSize 1–50 (default 25) and pageToken.
       parameters:
         - {name: pageSize, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
         - {name: pageToken, in: query, schema: {type: string}}

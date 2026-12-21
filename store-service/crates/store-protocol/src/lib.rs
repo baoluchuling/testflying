@@ -38,6 +38,9 @@ pub enum Operation {
     StoreReleases,
     CreateStoreRelease,
     StoreReviews,
+    ReplyToStoreReview,
+    CustomProductPages,
+    InAppEvents,
     ProductPageOptimizations,
     CreateProductPageOptimization,
     Sync,
@@ -50,6 +53,13 @@ pub enum Operation {
 }
 
 impl Operation {
+    pub fn requires_store_content_protocol(self) -> bool {
+        matches!(
+            self,
+            Self::ReplyToStoreReview | Self::CustomProductPages | Self::InAppEvents
+        )
+    }
+
     pub fn is_upload(self) -> bool {
         matches!(
             self,

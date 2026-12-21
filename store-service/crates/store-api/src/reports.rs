@@ -23,6 +23,7 @@ pub(super) struct ReportQuery {
     #[serde(rename = "reportType")]
     report_type: Option<String>,
     month: Option<String>,
+    language: Option<String>,
     #[serde(rename = "filter[instanceId]")]
     instance_id: Option<String>,
 }
@@ -45,7 +46,9 @@ impl ReportQuery {
                     Platform::Ios => {
                         "Use filter[name], filter[processingDate], and optional filter[granularity]"
                     }
-                    Platform::Android => "Use reportType and month",
+                    Platform::Android => {
+                        "Use reportType and month, with optional language for clicks"
+                    }
                 },
             )
         };
@@ -63,6 +66,7 @@ impl ReportQuery {
                     AppleGranularity::Monthly => Granularity::Monthly,
                 }),
                 instance_id: self.instance_id,
+                language: self.language,
             },
             Platform::Android
                 if self.name.is_none()
@@ -78,6 +82,7 @@ impl ReportQuery {
                     period: self.month.ok_or_else(invalid)?,
                     granularity: None,
                     instance_id: None,
+                    language: self.language,
                 }
             }
             _ => return Err(invalid().into()),

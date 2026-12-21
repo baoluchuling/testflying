@@ -104,12 +104,17 @@ fn find<'a>(
     catalogs: &'a mut [Catalog],
     scope: &Scope,
     id: &str,
-) -> Result<&'a mut Entry, StoreError> {
+) -> Result<(&'a mut Entry, &'a Query), StoreError> {
     catalogs
         .iter_mut()
         .filter(|catalog| &catalog.scope == scope && catalog.expires > Instant::now())
-        .flat_map(|catalog| &mut catalog.files)
-        .find(|file| file.info.file_id == id)
+        .find_map(|catalog| {
+            catalog
+                .files
+                .iter_mut()
+                .find(|file| file.info.file_id == id)
+                .map(|file| (file, &catalog.query))
+        })
         .ok_or_else(reports::unavailable)
 }
 
@@ -381,7 +386,7 @@ impl Executor {
     async fn open_report(&self, scope: &Scope, id: &str) -> Result<serde_json::Value, StoreError> {
         {
             let mut catalogs = self.report_cache.catalogs.lock().await;
-            if let Some(reply) = opened(find(&mut catalogs, scope, id)?) {
+            if let Some(reply) = opened(find(&mut catalogs, scope, id)?.0) {
                 return Ok(reply);
             }
         }
@@ -391,16 +396,17 @@ impl Executor {
             .clone()
             .try_lock_owned()
             .map_err(|_| busy())?;
-        let (segment, cache_space) = {
+        let (segment, query, cache_space) = {
             let mut catalogs = self.report_cache.catalogs.lock().await;
             ReportCache::prune(&mut catalogs);
-            let file = find(&mut catalogs, scope, id)?;
+            let (file, query) = find(&mut catalogs, scope, id)?;
             if let Some(reply) = opened(file) {
                 return Ok(reply);
             }
             let segment = file.segment.clone();
+            let query = query.clone();
             let cache_space = ReportCache::reserve_file(&catalogs, segment.size)?;
-            (segment, cache_space)
+            (segment, query, cache_space)
         };
         let apple_token = (scope.platform == Platform::Ios)
             .then(|| self.apple_analytics_token())
@@ -413,6 +419,11 @@ impl Executor {
             let source = file.into_std().await;
             tokio::task::spawn_blocking(move || {
                 let (file, size_bytes) = csv::normalize(source, segment.size, cache_space)?;
+                let (file, size_bytes) = if query.kind == reports::Kind::GoogleClicksByLanguage {
+                    csv::clicks_by_language(file, query.language.as_deref(), cache_space)?
+                } else {
+                    (file, size_bytes)
+                };
                 Ok::<_, StoreError>((File::from_std(file), size_bytes, work))
             })
             .await
@@ -567,6 +578,7 @@ mod tests {
             period: period.into(),
             granularity: None,
             instance_id: None,
+            language: None,
         };
         query.validate(platform).unwrap();
         let files = size

@@ -1,6 +1,28 @@
 //! Public review filtering is page-local, preserving the upstream continuation cursor.
 use super::*;
 use chrono::{DateTime, Days, NaiveDate, TimeZone, Utc};
+
+pub(super) fn reply_input(request: &StoreRequest) -> Result<(&str, &str)> {
+    let review = required(&request.payload, "reviewId")?;
+    let text = required(&request.payload, "replyText")?;
+    if review.len() > 256
+        || matches!(review, "." | "..")
+        || !review
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(&byte))
+    {
+        return Err(invalid("Invalid store review ID"));
+    }
+    if text.trim().is_empty()
+        || (request.platform == Platform::Android && text.chars().count() > 350)
+    {
+        return Err(invalid(
+            "Review reply must be nonempty; Google Play allows up to 350 characters",
+        ));
+    }
+    Ok((review, text))
+}
+
 pub(super) struct Filters {
     start: Option<DateTime<Utc>>,
     end: Option<DateTime<Utc>>,

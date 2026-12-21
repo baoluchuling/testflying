@@ -106,10 +106,10 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "0.2.9"
     );
     let endpoints = catalog["endpoints"].as_array().unwrap();
-    assert_eq!(endpoints.len(), 29);
+    assert_eq!(endpoints.len(), 32);
     assert_eq!(
         catalog["endpointCounts"],
-        json!({"store":11,"binary":2,"node":2,"screenshot":6,"account":4,"reports":4,"uploads":4})
+        json!({"store":14,"binary":2,"node":2,"screenshot":6,"account":4,"reports":4,"uploads":4})
     );
     assert_eq!(
         endpoints
@@ -138,7 +138,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
             .iter()
             .filter(|endpoint| endpoint["group"] == "store")
             .count(),
-        11
+        14
     );
     assert_eq!(
         endpoints
@@ -156,7 +156,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
             )
         })
         .collect();
-    assert_eq!(unique.len(), 29);
+    assert_eq!(unique.len(), 32);
     let list_reports = endpoints
         .iter()
         .find(|endpoint| endpoint["id"] == "list-store-reports")

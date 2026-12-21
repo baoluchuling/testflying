@@ -16,6 +16,8 @@ pub struct PlaySource {
     pub bucket: String,
     pub promotion_object: Option<String>,
     pub custom_listing_object: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clicks_object: Option<String>,
 }
 
 impl PlaySource {
@@ -31,9 +33,13 @@ impl PlaySource {
                 "Use the Cloud Storage bucket name shown in Play Console",
             ));
         }
-        for object in [&self.promotion_object, &self.custom_listing_object]
-            .into_iter()
-            .flatten()
+        for object in [
+            &self.promotion_object,
+            &self.custom_listing_object,
+            &self.clicks_object,
+        ]
+        .into_iter()
+        .flatten()
         {
             if object.len() > 512
                 || !object.starts_with("stats/")
@@ -67,6 +73,7 @@ pub enum Kind {
     AppleDownloadsDetailed,
     GoogleConversionCountry,
     GoogleConversionTrafficSource,
+    GoogleClicksByLanguage,
     GoogleCustomListing,
     GooglePromotion,
 }
@@ -93,15 +100,17 @@ impl Kind {
         match self {
             Self::GoogleConversionCountry => Some("storePerformanceCountry"),
             Self::GoogleConversionTrafficSource => Some("storePerformanceTrafficSource"),
+            Self::GoogleClicksByLanguage => Some("storePerformanceClicksByLanguage"),
             Self::GoogleCustomListing => Some("customStoreListing"),
             Self::GooglePromotion => Some("promotionalContent"),
             _ => None,
         }
     }
 
-    pub const GOOGLE: [Self; 4] = [
+    pub const GOOGLE: [Self; 5] = [
         Self::GoogleConversionCountry,
         Self::GoogleConversionTrafficSource,
+        Self::GoogleClicksByLanguage,
         Self::GooglePromotion,
         Self::GoogleCustomListing,
     ];
@@ -114,6 +123,7 @@ impl Kind {
             Self::AppleDownloadsDetailed => "apple-downloads-detailed",
             Self::GoogleConversionCountry => "google-conversion-country",
             Self::GoogleConversionTrafficSource => "google-conversion-traffic-source",
+            Self::GoogleClicksByLanguage => "google-clicks-by-language",
             Self::GoogleCustomListing => "google-custom-listing",
             Self::GooglePromotion => "google-promotion",
         }
@@ -222,6 +232,8 @@ pub struct Query {
     pub granularity: Option<Granularity>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 impl Query {
@@ -231,6 +243,20 @@ impl Query {
             return Err(invalid(
                 "Report kind does not support the requested platform",
             ));
+        }
+        if let Some(language) = &mut self.language {
+            let normalized = language.trim().to_lowercase();
+            if self.kind != Kind::GoogleClicksByLanguage
+                || normalized.is_empty()
+                || language.len() > 80
+                || normalized.len() > 80
+                || language.chars().any(char::is_control)
+            {
+                return Err(invalid(
+                    "Use a language value from the Google clicks report",
+                ));
+            }
+            *language = normalized;
         }
         let date = if ios {
             self.period.clone()
@@ -313,6 +339,11 @@ pub enum Action {
 }
 
 impl Action {
+    pub fn requires_google_clicks(&self) -> bool {
+        matches!(self, Self::List { query } | Self::Refresh { query }
+            if query.kind == Kind::GoogleClicksByLanguage)
+    }
+
     pub fn requires_apple_instances(&self) -> bool {
         match self {
             Self::AppleInstances { .. } => true,
@@ -860,6 +891,12 @@ impl Gateway {
             Kind::GoogleConversionTrafficSource => format!(
                 "stats/store_performance/store_performance_{identifier}_{month}_traffic_source.csv"
             ),
+            Kind::GoogleClicksByLanguage => configured_object(
+                source.clicks_object.as_deref(),
+                "store listing clicks by language",
+                identifier,
+                &month,
+            )?,
             Kind::GoogleCustomListing => configured_object(
                 source.custom_listing_object.as_deref(),
                 "custom listing",
@@ -1161,6 +1198,7 @@ mod tests {
                 period: "2026-12-16".into(),
                 granularity: Some(Granularity::Daily),
                 instance_id: None,
+                language: None,
             };
             let files = gateway
                 .apple_report_files("test-token", "123", Some("ongoing"), &query)
@@ -1188,6 +1226,7 @@ mod tests {
             period: "2026-02-29".into(),
             granularity: None,
             instance_id: None,
+            language: None,
         };
         assert!(query.validate(Platform::Ios).is_err());
         query.period = "2024-02-29".into();
