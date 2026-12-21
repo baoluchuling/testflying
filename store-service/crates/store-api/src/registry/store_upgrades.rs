@@ -232,20 +232,6 @@ impl Registry {
         if let Some(id) = active {
             return read(&tx, &id);
         }
-        let retained: i64 = tx
-            .query_row(
-                "SELECT COUNT(*) FROM store_upgrade_batches WHERE kind=?1",
-                [kind_name],
-                |r| r.get(0),
-            )
-            .map_err(database_error)?;
-        if retained >= MAX_BATCHES {
-            return Err(StoreError::new(
-                409,
-                "upgrade_history_full",
-                "Store upgrade history is full; retained results expire after seven days",
-            ));
-        }
         let now = store_update::now();
         let id = Uuid::new_v4().to_string();
         for node in &mut nodes {
@@ -324,6 +310,16 @@ impl Registry {
                 .map_err(database_error)?;
             }
         }
+        // The active-batch check above guarantees that all earlier batches of
+        // this kind have ended. Keep the new batch and the newest older seven.
+        tx.execute(
+            "DELETE FROM store_upgrade_batches WHERE id IN (
+                SELECT id FROM store_upgrade_batches WHERE kind=?1 AND id<>?2
+                ORDER BY created DESC, rowid DESC LIMIT -1 OFFSET ?3
+            )",
+            params![kind_name, id, MAX_BATCHES - 1],
+        )
+        .map_err(database_error)?;
         tx.commit().map_err(database_error)?;
         drop(db);
         self.logs.record(crate::logs::Event {
@@ -615,6 +611,88 @@ mod tests {
         );
     }
     #[test]
+    fn full_history_rotates_when_a_new_batch_is_created() {
+        let registry = Registry::open(":memory:", KEY).unwrap();
+        let store = Uuid::new_v4().to_string();
+        let screenshot = Uuid::new_v4().to_string();
+        let package = || vec![("darwin-arm64".into(), b"package".to_vec())];
+        let oldest = registry
+            .create_upgrade_batch("1.0.1", vec![node(&store)], package())
+            .unwrap();
+        let command = registry.pending_upgrade(&store).unwrap().unwrap();
+        let receipt = UpgradeStatus {
+            node_id: store.clone(),
+            request_id: command.request.request_id,
+            state: "failed".into(),
+            error_code: None,
+        };
+        registry.upgrade_status(&store, &receipt).unwrap();
+        let screenshot_batch = registry
+            .create_node_upgrade_batch(
+                ConnectorKind::Screenshot,
+                "2.0.1",
+                vec![node(&screenshot)],
+                package(),
+            )
+            .unwrap();
+        let retained: Vec<_> = (1..MAX_BATCHES)
+            .map(|_| {
+                registry
+                    .create_upgrade_batch("1.0.2", vec![], vec![])
+                    .unwrap()
+            })
+            .collect();
+
+        let next = registry
+            .create_upgrade_batch("1.0.3", vec![node(&store)], package())
+            .unwrap();
+        let duplicate = registry
+            .create_upgrade_batch("1.0.4", vec![node(&store)], package())
+            .unwrap();
+        assert_eq!(duplicate.batch_id, next.batch_id);
+        assert_eq!(
+            registry.latest_upgrade_batch().unwrap().unwrap().batch_id,
+            next.batch_id
+        );
+        assert_eq!(
+            registry
+                .upgrade_batch(&oldest.batch_id)
+                .err()
+                .unwrap()
+                .status,
+            404
+        );
+        for batch in retained {
+            assert!(registry.upgrade_batch(&batch.batch_id).is_ok());
+        }
+        assert_eq!(
+            registry
+                .active_node_upgrade_batch(ConnectorKind::Screenshot)
+                .unwrap()
+                .unwrap()
+                .batch_id,
+            screenshot_batch.batch_id
+        );
+        assert!(registry
+            .upgrade_status_acknowledged(&store, &receipt)
+            .unwrap());
+        let counts: (i64, i64, i64) = registry
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT
+                (SELECT COUNT(*) FROM store_upgrade_batches WHERE kind='store'),
+                (SELECT COUNT(*) FROM store_upgrade_commands WHERE batch=?1),
+                (SELECT COUNT(*) FROM store_upgrade_packages WHERE batch=?1)",
+                [&oldest.batch_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(counts, (MAX_BATCHES, 0, 0));
+    }
+
+    #[test]
     fn persisted_snapshot_idempotence_identity_expiration_and_retention() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("registry.sqlite");
@@ -699,27 +777,6 @@ mod tests {
             registry.upgrade_batch(&next.batch_id).unwrap().nodes[0].state,
             "expired"
         );
-        // Capacity must reject a new click rather than erase seven-day evidence.
-        for _ in 2..MAX_BATCHES {
-            registry
-                .create_upgrade_batch("1.0.3", vec![], vec![])
-                .unwrap();
-        }
-        let count: i64 = registry
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT COUNT(*) FROM store_upgrade_batches", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, MAX_BATCHES);
-        let error = registry
-            .create_upgrade_batch("1.0.3", vec![], vec![])
-            .err()
-            .unwrap();
-        assert_eq!(error.status, 409);
-        assert_eq!(error.code, "upgrade_history_full");
         assert_eq!(
             registry.upgrade_batch(&batch.batch_id).unwrap().nodes[0].state,
             "succeeded"

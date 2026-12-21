@@ -293,7 +293,7 @@ Apple 目录来自 [App Store Connect GET /v1/apps](https://developer.apple.com/
 | POST | `/v1/store-node-upgrades` | `/connector-setup/api/store-node-upgrades` | 立即返回升级批次，不等待安装 |
 | GET | `/v1/store-node-upgrades/{batchId}` | `/connector-setup/api/store-node-upgrades/{batchId}` | 指定批次的逐节点状态 |
 
-POST 无需正文，成功返回 `200` 批次；服务端不采用自选版本、下载 URL 或命令。中心固定点击时在线、启用的商店节点集合与最新发布版本；截图节点永不进入批次。已最新／高于发布版本、版本未知、旧节点未安装更新器或平台无可用包都明确跳过，不向旧节点发送未知控制消息。未连接节点不纳入本次，后续上线不补加；已入批次短暂断线可按同一请求恢复。存在活动批次时重复提交返回同一批次，节点请求幂等。批次有效期 24 小时，结果保留七天；发布程序、Git push、节点启动和重连不会创建新批次。
+POST 无需正文，成功返回 `200` 批次；服务端不采用自选版本、下载 URL 或命令。中心固定点击时在线、启用的商店节点集合与最新发布版本；截图节点永不进入批次。已最新／高于发布版本、版本未知、旧节点未安装更新器或平台无可用包都明确跳过，不向旧节点发送未知控制消息。未连接节点不纳入本次，后续上线不补加；已入批次短暂断线可按同一请求恢复。存在活动批次时重复提交返回同一批次，节点请求幂等。批次有效期 24 小时，历史最长保留七天。中心 0.1.25 起，每种节点各保留最近八个批次。创建新批次时自动清理超限的最旧已结束批次及其升级包。发布程序、Git push、节点启动和重连不会创建新批次。
 
 GET 概览返回 `latestVersion`、`nodes` 和可空 `latestBatch`。节点字段为 `connectorId,name,kind,online,enabled,version,target,supported,reason`；版本和系统未知时为 null。批次返回 `batchId,version,createdAt,expiresAt,state,nodes`，时间为 Unix 秒，批次 state 为 `active` 或 `completed`。批次节点字段为 `connectorId,name,requestId,version,target,state,reason,errorCode,updatedAt`，其中 `version` 为批次创建时原版本，跳过节点 `requestId` 为 null。reason 为安全原因码，包括 `manual_install_required`、`unsupported_installation`、`current`、`newer`、`unknown_version` 和 `release_unavailable`；不返回凭据或供应商原始错误。
 

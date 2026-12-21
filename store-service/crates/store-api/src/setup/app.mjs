@@ -133,9 +133,6 @@ async function request(active, path, { method = "GET", body, binary = false, tok
     }
     if (response.status === 409 && path === "integrations") throw new Error("这个系统名称已有 Token");
     if (path === "store-node-upgrades" || path.startsWith("store-node-upgrades/")) {
-      let code;
-      try { code = (await response.json()).error?.code; } catch { /* Only fixed, safe management errors are displayed. */ }
-      if (code === "upgrade_history_full") throw new Error("升级批次记录已达上限，请等待历史记录到期后重试（保留七天）。");
       throw new Error(`中心请求失败（${response.status}），请检查节点状态后重试`);
     }
     if (path.split("?", 1)[0].endsWith("/logs/latest")) {
