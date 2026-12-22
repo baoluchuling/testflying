@@ -3,6 +3,7 @@ mod firebase;
 mod image_jobs;
 mod report_config;
 mod reports;
+mod shop_credentials;
 pub mod upgrade;
 mod upgrade_logs;
 pub mod upgrade_os;
@@ -86,6 +87,7 @@ pub struct Executor {
     log: Option<Arc<Log>>,
     config: ConnectorConfig,
     gateway: Gateway,
+    shop_credentials: shop_credentials::State,
     capacity: Arc<Semaphore>,
     firebase_capacity: tokio::sync::Mutex<()>,
     image_jobs: image_jobs::ImageJobs,
@@ -178,6 +180,7 @@ impl Executor {
             log,
             config,
             gateway,
+            shop_credentials: shop_credentials::State::default(),
             capacity: Arc::new(Semaphore::new(1)),
             firebase_capacity: tokio::sync::Mutex::new(()),
             image_jobs: image_jobs::ImageJobs::default(),
@@ -233,7 +236,7 @@ impl Executor {
         if request.operation == Operation::StoreImageSyncStatus {
             return self.image_job(request).await;
         }
-        if !self.config.platform_mode.supports(request.platform) {
+        if !self.supports_platform(request.platform) {
             return StoreReply::from_result(
                 request.request_id,
                 Err(StoreError::new(
@@ -273,7 +276,8 @@ impl Executor {
             if let Some(log) = &self.log {
                 log.task(&request, "task.execution_started", json!({}));
             }
-            let result = self.gateway.execute(&request).await;
+            let gateway = self.gateway_for(request.platform);
+            let result = gateway.execute(&request).await;
             if let Some(log) = &self.log {
                 let (status, code, business) = match &result {
                     Ok(value) => (
@@ -614,7 +618,11 @@ async fn connection(
         "x-store-content-protocol",
         header::HeaderValue::from_static("1"),
     );
-    if executor.config.platform_mode != PlatformMode::Android && url.scheme() == "wss" {
+    if url.scheme() == "wss" {
+        request.headers_mut().insert(
+            "x-shop-credential-protocol",
+            header::HeaderValue::from_static("1"),
+        );
         request.headers_mut().insert(
             "x-apple-report-config-protocol",
             header::HeaderValue::from_static("1"),

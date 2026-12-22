@@ -351,7 +351,34 @@ async fn setup_page_is_public_without_exposing_authentication_or_external_script
     assert!(!csp.contains("unsafe-eval"));
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let text = String::from_utf8(bytes.to_vec()).unwrap();
-    assert!(text.contains("appleEnabled") && text.contains("googleEnabled"));
+    let installer = text
+        .split("id=\"setupForm\"")
+        .nth(1)
+        .unwrap()
+        .split("</form>")
+        .next()
+        .unwrap();
+    assert!(installer.contains("id=\"installTarget\""));
+    assert!(!installer.contains("type=\"file\""));
+    let ios = text
+        .split("id=\"nodeInstallReports\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert!(ios.contains("id=\"shopIosForm\"") && ios.contains("id=\"appleReportsForm\""));
+    let android = text
+        .split("id=\"nodeInstallPlayReports\"")
+        .nth(1)
+        .unwrap()
+        .split("</section>")
+        .next()
+        .unwrap();
+    assert!(
+        android.contains("id=\"shopAndroidForm\"")
+            && android.contains("id=\"playReportSourceForm\"")
+    );
     assert!(!text.contains("adminToken"));
     assert!(!text.contains("setup-admin-test-0123456789"));
     assert!(!text.contains("store.example.invalid"));

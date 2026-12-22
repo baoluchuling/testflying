@@ -7,7 +7,7 @@ impl Executor {
         if let Err(error) = request.validate() {
             return StoreReply::from_result(id, Err(error));
         }
-        if self.config.platform_mode == PlatformMode::Ios {
+        if !self.supports_platform(Platform::Android) {
             return StoreReply::from_result(
                 id,
                 Err(firebase::public_error("firebase_not_configured")),
@@ -17,7 +17,7 @@ impl Executor {
             return StoreReply::from_result(id, Err(firebase::public_error("firebase_busy")));
         };
         let result = self
-            .gateway
+            .gateway_for(Platform::Android)
             .firebase_query(&request.firebase_action)
             .await
             .and_then(|body| {

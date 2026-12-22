@@ -1,5 +1,5 @@
 //! Node-local Apple reporting credentials. Only the node decrypts the browser payload.
-use crate::{Executor, PlatformMode};
+use crate::{Executor, Platform};
 use aes_gcm::{
     aead::{Aead, Payload},
     Aes256Gcm, KeyInit, Nonce,
@@ -42,6 +42,17 @@ pub(crate) struct Request {
     deny_unknown_fields
 )]
 enum Command {
+    ShopStatus,
+    ShopChallenge,
+    ShopSave {
+        platform: Platform,
+        app_id: String,
+        account_fingerprint: Option<String>,
+        challenge: Uuid,
+        encrypted_key: String,
+        nonce: String,
+        ciphertext: String,
+    },
     Status,
     Challenge,
     Verify {
@@ -142,7 +153,7 @@ impl State {
         }
     }
     #[cfg(not(windows))]
-    fn credential_directory(&self) -> Result<PathBuf> {
+    pub(crate) fn credential_directory(&self) -> Result<PathBuf> {
         let directory = self.directory.get().ok_or_else(storage_error)?;
         if directory.canonicalize().ok().as_ref() != Some(directory) {
             return Err(storage_error());
@@ -150,7 +161,7 @@ impl State {
         Ok(directory.clone())
     }
     #[cfg(windows)]
-    fn credential_directory(&self) -> Result<PathBuf> {
+    pub(crate) fn credential_directory(&self) -> Result<PathBuf> {
         let node_id = self.node_id.get().ok_or_else(storage_error)?;
         let mut directory = local_app_data()?;
         for segment in ["Testflying", "StoreConnector", node_id.as_str()] {
@@ -263,18 +274,16 @@ impl State {
             json!({"challenge":id,"publicKey":hex::encode(public.as_bytes()),"expiresIn":CHALLENGE_LIFETIME.as_secs()}),
         )
     }
-    fn decode(
+    fn decode<T: serde::de::DeserializeOwned>(
         &self,
         aad: &str,
         id: Uuid,
         encrypted_key: &str,
         nonce: &str,
         ciphertext: &str,
-    ) -> Result<Credential> {
-        if encrypted_key.len() != 512
-            || nonce.len() != 24
-            || ciphertext.len() > (CREDENTIAL_LIMIT + 16) * 2
-        {
+        limit: usize,
+    ) -> Result<T> {
+        if encrypted_key.len() != 512 || nonce.len() != 24 || ciphertext.len() > (limit + 16) * 2 {
             return Err(invalid());
         }
         let challenge = {
@@ -378,24 +387,26 @@ mod tests {
         let key = hex::encode(encrypted_key);
         let nonce = hex::encode(nonce);
         let ciphertext = hex::encode(ciphertext);
-        let saved = state
+        let saved: Credential = state
             .decode(
                 &format!("testflying-apple-report-v1:node:123:{id}"),
                 id,
                 &key,
                 &nonce,
                 &ciphertext,
+                CREDENTIAL_LIMIT,
             )
             .unwrap();
         assert_eq!(saved.key_id, "FIXTURE");
         assert_eq!(
             state
-                .decode(
+                .decode::<Credential>(
                     &format!("testflying-apple-report-v1:node:123:{id}"),
                     id,
                     &key,
                     &nonce,
-                    &ciphertext
+                    &ciphertext,
+                    CREDENTIAL_LIMIT,
                 )
                 .err()
                 .unwrap()
@@ -514,20 +525,12 @@ mod tests {
 
 impl Executor {
     pub(crate) async fn execute_report_config(&self, request: Request) -> StoreReply {
+        let _active = self.upgrade.active();
         let result = self.report_config_command(request.report_config).await;
         StoreReply::from_result(request.request_id, result)
     }
 
     async fn report_config_command(&self, command: Command) -> Result<Value> {
-        if self.config.platform_mode == PlatformMode::Android
-            || self.config.provider.apple_issuer_id.is_none()
-        {
-            return Err(error(
-                422,
-                "apple_report_ios_required",
-                "This node has no iOS team configuration",
-            ));
-        }
         let state = &self.report_config;
         let _operation = state.operation.try_lock().map_err(|_| {
             error(
@@ -536,8 +539,52 @@ impl Executor {
                 "The node is processing another report configuration request",
             )
         })?;
+        let command = match command {
+            Command::ShopStatus => return Ok(self.shop_status()),
+            Command::ShopChallenge => return state.issue().await,
+            Command::ShopSave {
+                platform,
+                app_id,
+                account_fingerprint,
+                challenge,
+                encrypted_key,
+                nonce,
+                ciphertext,
+            } => {
+                let candidate: crate::shop_credentials::Credential = state.decode(
+                    &format!(
+                        "testflying-shop-credential-v1:{}:{platform}:{app_id}:{challenge}",
+                        self.config.connector_id
+                    ),
+                    challenge,
+                    &encrypted_key,
+                    &nonce,
+                    &ciphertext,
+                    crate::shop_credentials::LIMIT,
+                )?;
+                self.save_shop_credential(
+                    platform,
+                    &app_id,
+                    account_fingerprint.as_deref(),
+                    candidate,
+                )
+                .await?;
+                return Ok(self.shop_status());
+            }
+            report => report,
+        };
+        if !self.supports_platform(Platform::Ios) || self.apple_issuer().is_none() {
+            return Err(error(
+                422,
+                "apple_report_ios_required",
+                "This node has no iOS team configuration",
+            ));
+        }
         let opening = matches!(&command, Command::Open { .. });
         match command {
+            Command::ShopStatus | Command::ShopChallenge | Command::ShopSave { .. } => {
+                unreachable!()
+            }
             Command::Status => state.status(),
             Command::Challenge => state.issue().await,
             Command::Verify { app_id } => {
@@ -577,6 +624,7 @@ impl Executor {
                     &encrypted_key,
                     &nonce,
                     &ciphertext,
+                    CREDENTIAL_LIMIT,
                 )?;
                 if opening {
                     let token = self.report_token(&credential)?;
@@ -584,13 +632,8 @@ impl Executor {
                     let (request_id, status) =
                         open_ongoing_report(&apple_report_client()?, APPLE_API, &app_id, &token)
                             .await?;
-                    let issuer = self
-                        .config
-                        .provider
-                        .apple_issuer_id
-                        .as_deref()
-                        .ok_or_else(invalid)?;
-                    state.save_report_request(issuer, &app_id, &request_id)?;
+                    let issuer = self.apple_issuer().ok_or_else(invalid)?;
+                    state.save_report_request(&issuer, &app_id, &request_id)?;
                     *state.last_status.lock().unwrap() = Some("ready");
                     let mut result = state.status()?;
                     result["status"] = json!(status);
@@ -608,6 +651,12 @@ impl Executor {
         let state = &self.report_config;
         if let Some(credential) = state.stored()? {
             return Ok(credential);
+        }
+        if let Some((key_id, private_key)) = self.shop_apple_key() {
+            return Ok(Credential {
+                key_id,
+                private_key,
+            });
         }
         let provider = &self.config.provider;
         let path = Path::new(
@@ -632,9 +681,9 @@ impl Executor {
     }
 
     pub(crate) fn saved_apple_report_request(&self, app_id: &str) -> Option<String> {
-        let issuer = self.config.provider.apple_issuer_id.as_deref()?;
+        let issuer = self.apple_issuer()?;
         self.report_config
-            .report_request(issuer, app_id)
+            .report_request(&issuer, app_id)
             .ok()
             .flatten()
     }
@@ -643,12 +692,7 @@ impl Executor {
         if !valid_id(&credential.key_id, 40) {
             return Err(invalid());
         }
-        let issuer = self
-            .config
-            .provider
-            .apple_issuer_id
-            .as_deref()
-            .ok_or_else(invalid)?;
+        let issuer = self.apple_issuer().ok_or_else(invalid)?;
         let key =
             EncodingKey::from_ec_pem(credential.private_key.as_bytes()).map_err(|_| invalid())?;
         let mut header = Header::new(Algorithm::ES256);

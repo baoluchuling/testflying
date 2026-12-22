@@ -1,4 +1,5 @@
 import { bindPlayReportSource } from "./accounts.mjs";
+import { validateAccount } from "./packager.mjs";
 
 const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 
@@ -7,6 +8,11 @@ export function appleKeyIdFromFileName(name) {
 }
 
 export async function encryptAppleReportKey(publicKey, challenge, nodeId, appId, credential, type = "save") {
+  const purpose = type === "open" ? "testflying-apple-report-open-v1" : "testflying-apple-report-v1";
+  return {type, appId, challenge, ...await encryptForNode(publicKey, `${purpose}:${nodeId}:${appId}:${challenge}`, credential)};
+}
+
+async function encryptForNode(publicKey, context, credential) {
   if (!/^[0-9a-f]{500,700}$/i.test(publicKey) || publicKey.length % 2 !== 0) {
     throw new Error("节点返回的加密公钥无效");
   }
@@ -18,13 +24,12 @@ export async function encryptAppleReportKey(publicKey, challenge, nodeId, appId,
   const encoder = new TextEncoder();
   const plaintext = encoder.encode(JSON.stringify(credential));
   try {
-    const purpose = type === "open" ? "testflying-apple-report-open-v1" : "testflying-apple-report-v1";
-    const additionalData = encoder.encode(`${purpose}:${nodeId}:${appId}:${challenge}`);
+    const additionalData = encoder.encode(context);
     const [encryptedKey, ciphertext] = await Promise.all([
       subtle.wrapKey("raw", key, wrappingKey, "RSA-OAEP"),
       subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData }, key, plaintext),
     ]);
-    return { type, appId, challenge, encryptedKey: hex(encryptedKey), nonce: hex(nonce), ciphertext: hex(ciphertext) };
+    return { encryptedKey: hex(encryptedKey), nonce: hex(nonce), ciphertext: hex(ciphertext) };
   } finally {
     plaintext.fill(0);
   }
@@ -73,6 +78,10 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
   const batchStatus = $("appleReportsBatchStatus");
   const openHint = $("appleReportsOpenHint");
   const upgrade = $("appleReportsUpgrade");
+  const shopForms = {ios:$("shopIosForm"), android:$("shopAndroidForm")};
+  const shopStatuses = {ios:$("shopIosStatus"), android:$("shopAndroidStatus")};
+  const shopFiles = {ios:$("appleFile"), android:$("googleFile")};
+  const verifyApp = $("googleVerifyApp");
   let context, openRows = [];
 
   function current(value) {
@@ -107,6 +116,7 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
   }
   function renderOpenApps(apps) {
     openRows = [];
+    openApps.replaceChildren();
     const seen = new Set();
     for (const item of apps) {
       if (seen.has(item.appId)) continue;
@@ -137,6 +147,114 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
     appState.textContent = result === "report_not_opened" ? "尚未开通" : result ? "已开通" : "待验证";
     appState.dataset.state = result === "report_not_opened" ? "pending" : result ? "ready" : "neutral";
   }
+  function showShop(platform, message, kind = "info") {
+    shopStatuses[platform].textContent = message;
+    shopStatuses[platform].dataset.kind = kind;
+  }
+  function renderShop(result) {
+    for (const platform of Object.keys(shopForms)) {
+      shopForms[platform].hidden = false;
+      const configured = result[`${platform}Configured`];
+      showShop(platform, configured ? "已配置 · 可单独更换密钥" : "尚未配置", configured ? "success" : "info");
+    }
+    const apps = result.androidApps || [];
+    const issuer = $("issuerId");
+    issuer.required = !result.iosConfigured;
+    issuer.placeholder = result.iosConfigured ? "留空沿用当前 Issuer ID" : "";
+    $("googleVerifyApps").replaceChildren(...apps.map(name => new Option(name, name)));
+    if (!verifyApp.value && apps.length) verifyApp.value = apps[0];
+  }
+  async function loadShop(value) {
+    if (!value || !current(value) || value.shopBusy || value.shop) return;
+    const unavailable = !value.node.connected ? "节点上线后可配置商店凭据。"
+      : !value.node.shopCredentialSupported ? "请先升级商店节点，再配置凭据。" : "";
+    if (unavailable) {
+      for (const platform of Object.keys(shopForms)) showShop(platform, unavailable);
+      return;
+    }
+    value.shopBusy = true;
+    try {
+      const result = await request(value.active, value.shopPath);
+      if (current(value)) {
+        value.shop = result;
+        renderShop(result);
+      }
+    } catch (error) {
+      if (current(value)) for (const platform of Object.keys(shopForms)) showShop(platform, error.message, "error");
+    } finally {
+      value.shopBusy = false;
+    }
+  }
+  async function saveShop(platform) {
+    const value = context;
+    if (!value || !current(value) || !value.shop || value.shopBusy) return;
+    const form = shopForms[platform], field = shopFiles[platform], selected = field.files[0];
+    if (!selected || !selected.size || selected.size > 24 * 1024) {
+      showShop(platform, "请选择有效的密钥文件（最大 24 KiB）。", "error");
+      return;
+    }
+    value.shopBusy = true;
+    const controls = Object.values(shopForms).flatMap(item => [...item.elements]);
+    for (const control of controls) control.disabled = true;
+    const appId = platform === "android" ? verifyApp.value.trim() : "";
+    showShop(platform, "正在验证并保存…");
+    try {
+      const bytes = new Uint8Array(await selected.arrayBuffer());
+      const apple = platform === "ios";
+      const validated = validateAccount(apple
+        ? {apple:{issuerId:$("issuerId").value,keyId:$("keyId").value,content:bytes}}
+        : {google:{content:bytes}}, {keepAppleIssuer: apple && value.shop.iosConfigured});
+      const text = new TextDecoder().decode(validated.files[0].bytes);
+      const credential = apple
+        ? {platform,issuerId:validated.provider.appleIssuerId,keyId:validated.provider.appleKeyId,privateKey:text}
+        : {platform,serviceAccount:JSON.parse(text)};
+      bytes.fill(0);
+      validated.files[0].bytes.fill(0);
+      const {publicKey, challenge} = await request(value.active, value.shopPath, {method:"POST",body:{type:"challenge"}});
+      if (!current(value)) return;
+      const encrypted = await encryptForNode(publicKey,
+        `testflying-shop-credential-v1:${value.node.connectorId}:${platform}:${appId}:${challenge}`, credential);
+      if (!current(value)) return;
+      const result = await request(value.active, value.shopPath, {method:"POST",
+        body:{type:"save",platform,appId,challenge,...encrypted}});
+      if (!current(value)) return;
+      form.reset();
+      value.shop = {...value.shop, ...result};
+      renderShop(value.shop);
+      if (platform === "ios") {
+        void load(value);
+      } else {
+        void loadPlay(value);
+      }
+      showShop(platform, "密钥已验证并生效。", "success");
+    } catch (error) {
+      if (current(value)) showShop(platform, error.message || "保存失败。", "error");
+    } finally {
+      if (context === value) for (const control of controls) control.disabled = false;
+      value.shopBusy = false;
+    }
+  }
+  async function loadPlay(value) {
+    if (!value || !current(value) || value.playLoading) return;
+    value.playLoading = true;
+    try {
+      if (!value.play) {
+        const {accounts} = await request(value.active, "accounts");
+        if (!current(value)) return;
+        value.play = accounts.find(account => account.storeConnectorId === value.node.connectorId && account.platform === "android");
+        if (!value.play) {
+          $("playReportSourceState").textContent = "等待节点上报 Android 账号";
+          return;
+        }
+        google.attach(value.play);
+      }
+      await google.load();
+    } catch (error) {
+      if (current(value)) $("playReportSourceStatus").textContent = error.message || "读取报表配置失败";
+    } finally {
+      value.playLoading = false;
+    }
+  }
   function selectTab(name) {
     if (!views.some(tab => !tab.hidden && tab.dataset.installTab === name)) name = "package";
     for (const tab of views) {
@@ -147,14 +265,25 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
     }
     footer.hidden = name !== "package";
     dialog.querySelector(".install-body").scrollTop = 0;
-    if (name === "apple" && context) void load(context);
-    if (name === "play") void google.load();
+    if (name === "apple" && context) {
+      const value = context;
+      void loadShop(value).then(() => load(value));
+    }
+    if (name === "play") void loadShop(context);
+    if (name === "play") void loadPlay(context);
   }
   function reset() {
     context = undefined;
     tabs.hidden = true;
     selectTab("package");
     google.reset();
+    for (const [platform, shopForm] of Object.entries(shopForms)) {
+      shopForm.reset();
+      shopForm.hidden = true;
+      for (const control of shopForm.elements) control.disabled = false;
+      showShop(platform, "");
+    }
+    $("googleVerifyApps").replaceChildren();
     form.reset();
     openForm.reset();
     form.hidden = true;
@@ -170,23 +299,24 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
     app.disabled = keyId.disabled = file.disabled = adminKeyId.disabled = adminFile.disabled = false;
     show("");
   }
-  function attach(node, {apple, play, tab = "package", snapshot} = {}) {
+  function attach(node, {play, tab = "package", snapshot} = {}) {
     reset();
     const active = getSession();
     if (!active) return;
-    $("nodeInstallReportsTab").hidden = !apple;
-    $("nodeInstallPlayTab").hidden = !play;
-    tabs.hidden = !apple && !play;
-    if (apple) {
-      context = {active,node,path:`connectors/${encodeURIComponent(node.connectorId)}/apple-report-config`,busy:false,ready:false,byApp:new Map()};
-      renderKey(node, snapshot);
-    }
+    tabs.hidden = false;
+    const base = `connectors/${encodeURIComponent(node.connectorId)}`;
+    context = {active,node,play,path:`${base}/apple-report-config`,shopPath:`${base}/shop-credentials`,busy:false,ready:false,byApp:new Map()};
+    renderKey(node, snapshot);
     if (play) google.attach(play);
     selectTab(tab);
   }
   async function load(value) {
     if (!current(value) || value.busy || value.ready) return;
     const {node} = value;
+    if (value.shop?.iosConfigured === false) {
+      show("配置 iOS 商店密钥后可继续设置报表。");
+      return;
+    }
     if (!node.connected) {
       show("节点重新连接后可查询报表配置。");
       return;
@@ -201,12 +331,15 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
     try {
       const result = await request(value.active, value.path);
       if (!current(value)) return;
-      value.ready = true;
       renderKey(node, result);
       onStatus(node.connectorId, result);
+      const selectedApp = app.value;
+      app.replaceChildren();
       for (const item of result.apps) app.add(new Option(item.name || item.bundleIdentifier, item.appId));
+      if ([...app.options].some(option => option.value === selectedApp)) app.value = selectedApp;
       if (result.canOpenReport) renderOpenApps(result.apps);
       const hasApp = Boolean(app.value);
+      value.ready = hasApp;
       appField.hidden = appStateRow.hidden = form.hidden = !hasApp;
       openForm.hidden = !hasApp || !result.canOpenReport;
       openHint.hidden = !hasApp || result.canOpenReport;
@@ -214,8 +347,13 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
       show(hasApp ? "" : "请先刷新此节点的 iOS 应用列表。");
     } catch (err) {
       if (current(value)) {
-        renderKey(node, {unavailable:true});
-        show(err.message || "报表配置读取失败。", true);
+        if (value.shop?.iosConfigured === false) {
+          renderKey(node, undefined);
+          show("配置 iOS 商店密钥后可继续设置报表。");
+        } else {
+          renderKey(node, {unavailable:true});
+          show(err.message || "报表配置读取失败。", true);
+        }
       }
     } finally {
       if (context === value) {
@@ -347,6 +485,10 @@ export function bindNodeReports(request, getSession, workspace, onStatus = () =>
   form.addEventListener("input", updateControls);
   inferKeyId(file, keyId);
   inferKeyId(adminFile, adminKeyId);
+  inferKeyId($("appleFile"), $("keyId"));
+  for (const [platform, shopForm] of Object.entries(shopForms)) {
+    shopForm.addEventListener("submit", event => { event.preventDefault(); void saveShop(platform); });
+  }
   for (const tab of views) tab.addEventListener("click", () => selectTab(tab.dataset.installTab));
   tabs.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

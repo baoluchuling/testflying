@@ -59,6 +59,7 @@ struct Connection {
     catalog_supported: bool,
     firebase_supported: bool,
     apple_report_config_supported: bool,
+    shop_credential_supported: bool,
     apple_report_open_supported: bool,
     store_reports_supported: bool,
     store_report_refresh_supported: bool,
@@ -85,6 +86,7 @@ pub struct Transport {
 pub(crate) struct RegistrationContext<'a> {
     pub firebase_supported: bool,
     pub apple_report_config_supported: bool,
+    pub shop_credential_supported: bool,
     pub apple_report_open_supported: bool,
     pub store_reports_supported: bool,
     pub store_report_refresh_supported: bool,
@@ -258,6 +260,7 @@ impl Transport {
                 catalog_supported: false,
                 firebase_supported: false,
                 apple_report_config_supported: false,
+                shop_credential_supported: false,
                 apple_report_open_supported: false,
                 store_reports_supported: false,
                 store_report_refresh_supported: false,
@@ -759,6 +762,14 @@ impl Transport {
             .is_some_and(|connection| connection.apple_report_open_supported)
     }
 
+    pub(crate) fn shop_credential_supported(&self, node_id: &str) -> bool {
+        self.connections
+            .lock()
+            .unwrap()
+            .get(node_id)
+            .is_some_and(|connection| connection.shop_credential_supported)
+    }
+
     pub(crate) async fn apple_report_config(
         &self,
         node_id: &str,
@@ -871,7 +882,17 @@ impl Transport {
                     "Upgrade this node to use store content lists and review replies",
                 ));
             }
-            if matches!(&request, Outbound::AppleReport { .. })
+            let shop = matches!(&request, Outbound::AppleReport { action, .. }
+                if action["type"].as_str().is_some_and(|action| action.starts_with("shop_")));
+            if shop && !connection.shop_credential_supported {
+                return Err(StoreError::new(
+                    409,
+                    "shop_credential_upgrade_required",
+                    "Upgrade the Store Connector before configuring shop credentials",
+                ));
+            }
+            if !shop
+                && matches!(&request, Outbound::AppleReport { .. })
                 && !connection.apple_report_config_supported
             {
                 return Err(StoreError::new(
@@ -926,6 +947,7 @@ impl Transport {
         let RegistrationContext {
             firebase_supported,
             apple_report_config_supported,
+            shop_credential_supported,
             apple_report_open_supported,
             store_reports_supported,
             store_report_refresh_supported,
@@ -1062,6 +1084,7 @@ impl Transport {
                     catalog_supported,
                     firebase_supported,
                     apple_report_config_supported,
+                    shop_credential_supported,
                     apple_report_open_supported,
                     store_reports_supported,
                     store_report_refresh_supported,
@@ -1353,6 +1376,7 @@ mod firebase_tests {
                     catalog_supported: true,
                     firebase_supported: supported,
                     apple_report_config_supported: true,
+                    shop_credential_supported: false,
                     apple_report_open_supported: false,
                     store_reports_supported: false,
                     store_report_refresh_supported: false,

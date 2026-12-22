@@ -39,6 +39,177 @@ fn valid_hex(value: &str, min: usize, max: usize) -> bool {
         && value.bytes().all(|v| v.is_ascii_hexdigit())
 }
 
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(super) enum ShopCommand {
+    Challenge,
+    Save {
+        platform: Platform,
+        app_id: String,
+        challenge: Uuid,
+        encrypted_key: String,
+        nonce: String,
+        ciphertext: String,
+    },
+}
+
+fn shop_node(state: &ApiState, id: &str) -> Result<()> {
+    let node = state.registry.get(id)?;
+    if !node.enabled || node.kind != ConnectorKind::Store {
+        return Err(error(
+            422,
+            "shop_node_unavailable",
+            "Select an enabled Store Connector",
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn android_apps(state: &ApiState, id: &str) -> Result<Vec<String>> {
+    let mut apps = Vec::new();
+    for account in state.registry.accounts()?.into_iter().filter(|account| {
+        account.platform == Platform::Android && account.enabled && account.store_connector_id == id
+    }) {
+        for app in state.registry.account_apps(&account.id)? {
+            if app["enabled"] == true {
+                if let Some(name) = app["bundleIdentifier"].as_str() {
+                    apps.push(name.to_owned());
+                }
+            }
+        }
+    }
+    Ok(apps)
+}
+
+pub(super) async fn shop_status(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    shop_node(&state, &id)?;
+    let mut outcome = shop_dispatch(&state, &id, json!({"type":"shop_status"}), false).await?;
+    outcome["androidApps"] = json!(android_apps(&state, &id)?);
+    Ok(Json(outcome))
+}
+
+pub(super) async fn shop_command(
+    State(state): State<Arc<ApiState>>,
+    Path(id): Path<String>,
+    Json(command): Json<ShopCommand>,
+) -> Result<Json<Value>> {
+    shop_node(&state, &id)?;
+    let (action, is_challenge) = match command {
+        ShopCommand::Challenge => (json!({"type":"shop_challenge"}), true),
+        ShopCommand::Save {
+            platform,
+            app_id,
+            challenge,
+            encrypted_key,
+            nonce,
+            ciphertext,
+        } => {
+            let valid_app = match platform {
+                Platform::Ios => app_id.is_empty(),
+                Platform::Android => {
+                    let apps = android_apps(&state, &id)?;
+                    store_protocol::validate_identifier(&app_id).is_ok()
+                        && app_id.contains('.')
+                        && app_id
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_'))
+                        && (apps.is_empty() || apps.contains(&app_id))
+                }
+            };
+            if !valid_app
+                || !valid_hex(&encrypted_key, 512, 512)
+                || !valid_hex(&nonce, 24, 24)
+                || !valid_hex(&ciphertext, 34, (32 * 1024 + 16) * 2)
+            {
+                return Err(error(
+                    422,
+                    "shop_credential_invalid",
+                    "Invalid credential payload or verification app",
+                )
+                .into());
+            }
+            (
+                json!({"type":"shop_save","platform":platform,"appId":app_id,"challenge":challenge,
+                "accountFingerprint":state.registry.store_account_fingerprint(&id, platform)?,
+                "encryptedKey":encrypted_key,"nonce":nonce,"ciphertext":ciphertext}),
+                false,
+            )
+        }
+    };
+    Ok(Json(
+        shop_dispatch(&state, &id, action, is_challenge).await?,
+    ))
+}
+
+async fn shop_dispatch(
+    state: &ApiState,
+    id: &str,
+    action: Value,
+    challenge: bool,
+) -> Result<Value> {
+    let reply = state.transport.apple_report_config(id, action).await?;
+    if reply.status == 200 {
+        if challenge {
+            if let (Some(value), Some(key)) = (
+                reply.body["challenge"].as_str(),
+                reply.body["publicKey"].as_str(),
+            ) {
+                if Uuid::parse_str(value).is_ok() && valid_hex(key, 500, 700) {
+                    return Ok(json!({"challenge":value,"publicKey":key}));
+                }
+            }
+        } else if let (Some(ios), Some(android)) = (
+            reply.body["iosConfigured"].as_bool(),
+            reply.body["androidConfigured"].as_bool(),
+        ) {
+            return Ok(json!({"iosConfigured":ios,"androidConfigured":android}));
+        }
+    }
+    let (status, code, message) = match reply.body["error"]["code"].as_str().unwrap_or_default() {
+        "shop_account_changed" => (
+            409,
+            "shop_account_changed",
+            "密钥属于另一个商店账号，请核对节点和应用绑定。",
+        ),
+        "shop_credential_verification_failed" => (
+            422,
+            "shop_credential_verification_failed",
+            "商店未通过验证，请检查密钥和应用的读取权限。",
+        ),
+        "shop_credential_invalid" | "apple_report_credential_invalid" => {
+            (422, "shop_credential_invalid", "密钥文件或配置无效。")
+        }
+        "shop_credential_storage" | "apple_report_storage_unavailable" => {
+            (503, "shop_credential_storage", "节点无法保存本机凭据。")
+        }
+        "apple_report_challenge_expired" => (
+            409,
+            "apple_report_challenge_expired",
+            "配置已过期，请重新保存。",
+        ),
+        "apple_report_busy" => (
+            409,
+            "apple_report_busy",
+            "节点正在保存其他配置，请稍后重试。",
+        ),
+        _ => (
+            502,
+            "shop_credential_invalid_reply",
+            "节点未确认凭据配置，请刷新状态后重试。",
+        ),
+    };
+    Err(error(status, code, message).into())
+}
+
 fn applications(state: &ApiState, id: &str) -> Result<Vec<Value>> {
     let node = state.registry.get(id)?;
     if node.kind != ConnectorKind::Store || !node.enabled {

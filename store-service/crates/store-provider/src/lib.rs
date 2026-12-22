@@ -175,6 +175,17 @@ impl Gateway {
         assets: Option<Arc<assets::AssetStore>>,
         log: Option<Arc<diagnostics::Log>>,
     ) -> Result<Self> {
+        Self::with_credentials(config, assets, log, None, None)
+    }
+
+    /// Construct a candidate from node-local credential bytes before persisting them.
+    pub fn with_credentials(
+        config: ProviderConfig,
+        assets: Option<Arc<assets::AssetStore>>,
+        log: Option<Arc<diagnostics::Log>>,
+        apple: Option<&[u8]>,
+        google: Option<&[u8]>,
+    ) -> Result<Self> {
         if !matches!(config.mode.as_str(), "live" | "mock") {
             return Err(invalid("mode must be live or mock"));
         }
@@ -214,22 +225,23 @@ impl Gateway {
             builder = builder
                 .proxy(reqwest::Proxy::all(proxy).map_err(|_| invalid("Invalid store proxy"))?);
         }
-        let apple_key = config
-            .apple_private_key_path
-            .as_ref()
-            .map(|path| {
-                let raw =
-                    std::fs::read(path).map_err(|_| credential("Cannot read Apple private key"))?;
+        let key_bytes = |inline: Option<&[u8]>, path: Option<&str>| {
+            if let Some(inline) = inline {
+                return Ok(Some(inline.to_vec()));
+            }
+            path.map(|path| {
+                std::fs::read(path).map_err(|_| credential("Cannot read shop credential"))
+            })
+            .transpose()
+        };
+        let apple_key = key_bytes(apple, config.apple_private_key_path.as_deref())?
+            .map(|raw| {
                 EncodingKey::from_ec_pem(&raw)
                     .map_err(|_| credential("Apple private key must be P-256 PKCS8 PEM"))
             })
             .transpose()?;
-        let google = config
-            .google_service_account_path
-            .as_ref()
-            .map(|path| -> Result<GoogleAccount> {
-                let raw = std::fs::read(path)
-                    .map_err(|_| credential("Cannot read Google service account"))?;
+        let google = key_bytes(google, config.google_service_account_path.as_deref())?
+            .map(|raw| -> Result<GoogleAccount> {
                 let value: Value = serde_json::from_slice(&raw)
                     .map_err(|_| credential("Invalid Google service account JSON"))?;
                 let email = s(&value, "client_email");
@@ -268,6 +280,24 @@ impl Gateway {
                 }),
             }),
         })
+    }
+    pub async fn verify_shop_access(&self, platform: Platform, app: &str) -> Result<()> {
+        if platform == Platform::Ios && app.is_empty() {
+            let response = self.apple(Method::GET, "/v1/apps?limit=1", None).await?;
+            return response["data"]
+                .as_array()
+                .map(|_| ())
+                .ok_or_else(|| upstream("Invalid Apple application list"));
+        }
+        let request = StoreRequest {
+            request_id: "verify-shop-access".into(),
+            platform,
+            bundle_identifier: app.to_owned(),
+            operation: Operation::StoreReviews,
+            payload: json!({"pageSize":1}),
+        };
+        request.validate()?;
+        self.execute(&request).await.map(|_| ())
     }
     pub async fn execute(&self, request: &StoreRequest) -> Result<Value> {
         diagnostics::scope(request, self.execute_inner(request)).await

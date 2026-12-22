@@ -92,6 +92,9 @@ if (!production) {
     "nodes.mjs": [path.join(web, "nodes.mjs"), "text/javascript"],
     "versions.mjs": [path.join(web, "versions.mjs"), "text/javascript"],
     "accounts.mjs": [path.join(web, "accounts.mjs"), "text/javascript"],
+    "account-cache.mjs": [path.join(web, "account-cache.mjs"), "text/javascript"],
+    "apple-reports.mjs": [path.join(web, "apple-reports.mjs"), "text/javascript"],
+    "session-activity.mjs": [path.join(web, "session-activity.mjs"), "text/javascript"],
     "skills.mjs": [path.join(web, "skills.mjs"), "text/javascript"],
     "store-upgrades.mjs": [path.join(web, "store-upgrades.mjs"), "text/javascript"],
     "integrations.mjs": [path.join(web, "integrations.mjs"), "text/javascript"],
@@ -674,14 +677,7 @@ try {
     await openPage("nodes");
   }
   assert.equal(await page.locator("#connector").isVisible(),false);
-  assert.equal(await page.locator("#nameRow").isVisible(),false);
-  await page.locator("#issuerId").fill("test-issuer");
-  await page.locator("#appleFile").setInputFiles(appleFile);
-  await page.locator("#googleFile").setInputFiles(googleFile);
-  assert.equal(await page.locator("#keyId").inputValue(), "TESTKEY123");
-  await page.locator("#appleFile").setInputFiles({ name: "AuthKey_SECONDKEY0.p8", mimeType: "application/octet-stream", buffer: Buffer.from(privateKey) });
-  assert.equal(await page.locator("#keyId").inputValue(), "SECONDKEY0");
-  checks.push("Apple Key ID recognized from the original filename");
+  assert.equal(await page.locator("#setupForm input[type=file]").count(),0);
   if (!production) {
     await page.locator("#downloadButton").click();
     await page.locator("#notificationToast[data-kind=error]").waitFor();
@@ -690,17 +686,15 @@ try {
     checks.push("failed download retains the newly created node");
   }
   const download = await downloadPackage();
-  const downloaded = path.join(tmp, "dual-platform.zip");
+  const downloaded = path.join(tmp, "bootstrap.zip");
   await download.saveAs(downloaded);
   const zip = await JSZip.loadAsync(fs.readFileSync(downloaded), { checkCRC32: true });
   const config = JSON.parse(await zip.file("connector.json").async("string"));
   assert.equal(download.suggestedFilename(), `connector-windows-amd64-Browser-verification-·-dual-platform-${config.connectorId.slice(0, 8)}.zip`);
   assert.equal(config.connectorId, await page.locator("#connector").inputValue());
-  assert.equal(config.provider.applePrivateKeyPath, "credentials/apple-private-key.p8");
-  assert.equal(config.provider.appleKeyId, "SECONDKEY0");
-  assert.equal(config.provider.googleServiceAccountPath, "credentials/google-service-account.json");
+  assert.deepEqual(config.provider,{mode:"live"});
   assert.equal(hash(await zip.file("store-connector.exe").async("nodebuffer")), hash(executable));
-  assert.equal(hash(await zip.file(config.provider.applePrivateKeyPath).async("nodebuffer")), hash(privateKey));
+  assert(!Object.keys(zip.files).some(name=>name.startsWith("credentials/")));
   assert.equal(config.apps, undefined);
   assert.equal(config.bundleIdentifier, undefined);
   assert.match(await zip.file("start.cmd").async("string"), /SSL_CERT_FILE/);
@@ -708,31 +702,17 @@ try {
   assert.match(await zip.file("install.ps1").async("string"), /New-ScheduledTaskTrigger -AtStartup/);
   assert(zip.file("testflying-prod-ca.crt"));
   assert.equal(JSON.parse(await zip.file("update-trust.json").async("string")).nodeId, config.connectorId);
-  checks.push("real Windows executable preserved in a downloadable dual-platform private ZIP");
-  checks.push("both credential paths are automatic and no application list is included");
+  checks.push("real Windows executable and node identity are included in the bootstrap ZIP without shop keys");
   if (!production) assert.equal(nodes.length, 1);
   const firstId = config.connectorId;
-  await page.locator("#appleEnabled").uncheck();
   const second = await downloadPackage();
-  const single = path.join(tmp, "google-only.zip");
+  const single = path.join(tmp, "bootstrap-repeat.zip");
   await second.saveAs(single);
   const singleZip = await JSZip.loadAsync(fs.readFileSync(single));
   assert.equal(JSON.parse(await singleZip.file("connector.json").async("string")).connectorId, firstId);
   assert.equal(singleZip.file("credentials/apple-private-key.p8"), null);
-  checks.push("repeat download reuses node identity and omits disabled-platform secrets");
-  await page.locator("#upgrade").check();
-  assert.equal(await page.locator("#accountSection").isVisible(), false);
-  const upgrade = await downloadPackage();
-  const upgradePath = path.join(tmp, "program-upgrade.zip");
-  await upgrade.saveAs(upgradePath);
-  const upgradeZip = await JSZip.loadAsync(fs.readFileSync(upgradePath), { checkCRC32: true });
-  assert.equal((await upgradeZip.file("node-id.txt").async("string")).trim(), firstId);
-  assert.equal(upgradeZip.file("connector.json"), null);
-  assert.equal(JSON.parse(await upgradeZip.file("update-trust.json").async("string")).nodeId, firstId);
-  assert(!Object.keys(upgradeZip.files).some((name) => name.startsWith("credentials/")));
-  assert.equal(hash(await upgradeZip.file("store-connector.exe").async("nodebuffer")), hash(executable));
+  checks.push("repeat bootstrap downloads reuse the node identity");
   if (!production) assert.equal(nodes.length, 1);
-  checks.push("program-only upgrade preserves node identity without including local configuration");
   if (!production) {
     await page.locator("#nodeInstallClose").click();
     await page.locator("#storeUpgradeOpen").click();
@@ -1053,14 +1033,13 @@ try {
     assert.equal(await page.locator("#connector").isVisible(),false);
     assert.equal(await page.locator("#connector").inputValue(),firstId);
     assert.match(await page.locator("#nodeInstallIdentity").textContent(),new RegExp(firstVersionNode.name));
-    const issuerDraft = await page.locator("#issuerId").inputValue();
-    await page.locator("#upgrade").uncheck();
-    await page.locator("#issuerId").fill("Unsaved issuer draft");
+    await page.locator("#nodeInstallReportsTab").click();
+    assert.equal(await page.locator("#nodeInstallReports").isVisible(),true);
     await page.keyboard.press("Escape");
     assert.equal(await page.locator(`#node-install-${firstId}`).evaluate(button=>document.activeElement===button),true);
     await page.locator(`#node-install-${firstId}`).click();
-    assert.equal(await page.locator("#issuerId").inputValue(),"Unsaved issuer draft");
-    await page.locator("#issuerId").fill(issuerDraft);
+    assert.equal(await page.locator("#nodeInstallPackage").isVisible(),true);
+    assert.equal(await page.locator("#setupForm input[type=file]").count(),0);
     await page.mouse.click(240,600);
     assert.equal(await page.locator("#nodeInstallDialog").isVisible(),false);
     await page.setViewportSize({width:390,height:844});
@@ -1350,7 +1329,7 @@ try {
     await page.getByText("Android 应用已移除，可通过添加应用恢复。", {exact:true}).waitFor();
     assert.equal(await manualRow().count(), 0);
     checks.push("Android directory adds and removes applications, retains failed-input drafts and confirms removal; iOS exposes neither action");
-    assert.equal(await page.locator("#accountSection").evaluate((element) => element.closest(".card") === document.getElementById("connector").closest(".card")), true);
+    assert.equal(await page.locator("#setupForm input[type=file]").count(),0);
     assert.equal(await page.locator("#setupForm .number").count(), 0);
     const ownedRow = () => firstGroup.locator(`li[data-identifier="com.example.account-ui"]`);
     assert.equal(await ownedRow().locator('input[type="checkbox"]').isChecked(), true);

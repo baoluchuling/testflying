@@ -10,6 +10,15 @@ const PLATFORMS: [Platform; 2] = [Platform::Ios, Platform::Android];
 pub(super) struct CatalogCache {
     last_started: [Option<tokio::time::Instant>; 2],
     reports: [Option<CatalogReport>; 2],
+    revisions: [u64; 2],
+}
+impl CatalogCache {
+    pub(super) fn invalidate(&mut self, platform: Platform) {
+        let i = shop_credentials::index(platform);
+        self.last_started[i] = None;
+        self.reports[i] = None;
+        self.revisions[i] += 1;
+    }
 }
 // Dropping a connection also cancels its scheduler and all scoped discovery tasks.
 pub(super) struct Session(JoinHandle<()>);
@@ -36,13 +45,14 @@ async fn discover(executor: Arc<Executor>, platform: Platform) -> CatalogReport 
         apps: Vec::new(),
         error_code: Some("catalog_unsupported".into()),
     };
-    if executor.config.platform_mode.supports(platform) {
+    let gateway = executor.gateway_for(platform);
+    if executor.supports_platform(platform) {
         // Identity is local credential state, independent of OAuth/enumeration success.
-        report.account_fingerprint = executor.gateway.account_fingerprint(platform);
+        report.account_fingerprint = gateway.account_fingerprint(platform);
         match diagnostics::catalog_scope(
             &report.report_id,
             platform,
-            executor.gateway.account_catalog(platform),
+            gateway.account_catalog(platform),
         )
         .await
         {
@@ -69,7 +79,7 @@ async fn discover(executor: Arc<Executor>, platform: Platform) -> CatalogReport 
     if report.validate().is_err() {
         report.status = CatalogStatus::Failed;
         report.apps.clear();
-        report.account_fingerprint = executor.gateway.account_fingerprint(platform);
+        report.account_fingerprint = gateway.account_fingerprint(platform);
         report.error_code = Some("catalog_discovery_failed".into());
     }
     report
@@ -100,14 +110,19 @@ pub(super) fn start(
                         if cache.last_started[i].is_none_or(|at| at.elapsed() >= REFRESH_INTERVAL) { pending[i] = true; }
                         if pending[i] && !running[i] && cache.last_started[i].is_none_or(|at| at.elapsed() >= MIN_INTERVAL) {
                             cache.last_started[i] = Some(tokio::time::Instant::now()); pending[i] = false; running[i] = true;
-                            let executor = executor.clone(); jobs.spawn(async move { (i, discover(executor, PLATFORMS[i]).await) });
+                            let revision = cache.revisions[i];
+                            let executor = executor.clone(); jobs.spawn(async move { (i, revision, discover(executor, PLATFORMS[i]).await) });
                         }
                     }
                 }
                 result = jobs.join_next(), if !jobs.is_empty() => {
-                    let Some(Ok((i, report))) = result else { return; };
+                    let Some(Ok((i, revision, report))) = result else { return; };
                     running[i] = false;
-                    executor.catalog.lock().await.reports[i] = Some(report.clone());
+                    {
+                        let mut cache = executor.catalog.lock().await;
+                        if revision != cache.revisions[i] { continue; }
+                        cache.reports[i] = Some(report.clone());
+                    }
                     if let Some(log) = &executor.log { log.event("catalog.completed", json!({"requestId":report.report_id,"platform":report.platform,"status":report.status,"errorCode":report.error_code})); }
                     if reports.send(reply(report)).await.is_err() { return; }
                 }

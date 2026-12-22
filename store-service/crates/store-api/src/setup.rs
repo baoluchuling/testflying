@@ -182,6 +182,10 @@ pub(super) fn routes(state: Arc<super::ApiState>) -> Router<Arc<super::ApiState>
             get(super::report_config::status).post(super::report_config::command),
         )
         .route(
+            "/connector-setup/api/connectors/{id}/shop-credentials",
+            get(super::report_config::shop_status).post(super::report_config::shop_command),
+        )
+        .route(
             "/connector-setup/api/connectors",
             get(cached_inventory).post(super::create_connector),
         )

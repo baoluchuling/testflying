@@ -204,7 +204,7 @@ impl Executor {
                             );
                         }
                         executor
-                            .gateway
+                            .gateway_for(normalized.platform)
                             .execute_with_assets(&normalized, lease)
                             .await
                     }

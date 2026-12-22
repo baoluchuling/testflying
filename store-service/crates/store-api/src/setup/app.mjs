@@ -1,4 +1,4 @@
-import { CREDENTIAL_LIMIT, validateAccount, buildInstaller, installationFiles, archiveNodeName } from "./packager.mjs";
+import { buildInstaller, installationFiles, archiveNodeName } from "./packager.mjs";
 import { bindIntegrations } from "./integrations.mjs";
 import { bindLogs } from "./logs.mjs";
 import { bindForwarding } from "./forwarding.mjs";
@@ -9,7 +9,7 @@ import { bindStoreUpgrades } from "./store-upgrades.mjs";
 import { nodeLabel, nodeDetails } from "./versions.mjs";
 import { bindWorkspace } from "./workspace.mjs";
 import { bindNodeOverview } from "./nodes.mjs";
-import { appleKeyIdFromFileName, bindNodeReports } from "./apple-reports.mjs";
+import { bindNodeReports } from "./apple-reports.mjs";
 import { createSessionActivity } from "./session-activity.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -19,7 +19,6 @@ let session;
 const sessionEndpoint = "admin-session";
 const sessionActivity = createSessionActivity(active => request(active, sessionEndpoint, { method: "PATCH" }));
 let nodes = [];
-let automaticKeyId = "";
 let creatingNode = false, screenshotDownloading = false, selectedInstallId = "";
 const workspace = bindWorkspace(page => { if (page === "nodes") nodeOverview.refresh(); });
 const integrations = bindIntegrations(request, () => $("setupForm").hidden ? undefined : session);
@@ -46,7 +45,7 @@ function installNode(node, source, tab = "package") {
     return;
   }
   if (selectedInstallId !== node.connectorId) {
-    $("setupForm").reset(); automaticKeyId = "";
+    $("setupForm").reset();
   }
   selectedInstallId = node.connectorId;
   renderNodes(node.connectorId);
@@ -54,7 +53,7 @@ function installNode(node, source, tab = "package") {
   $("nodeInstallIdentity").textContent = `当前节点：${node.name}`;
   $("status").hidden = true;
   if (workspace.openNodeInstaller(source)) {
-    nodeReports.attach(node, {apple:nodeOverview.supportsAppleReports(node), play:nodeOverview.androidAccount(node),
+    nodeReports.attach(node, {play:nodeOverview.androidAccount(node),
       tab, snapshot:nodeOverview.appleReportStatus(node.connectorId)});
   }
 }
@@ -167,7 +166,25 @@ async function request(active, path, { method = "GET", body, binary = false, tok
       };
       throw new Error(messages[code] || `暂时无法验证 Apple 报表（${response.status}）`);
     }
-    if (binary && response.status === 503) throw new Error("所选系统的程序尚未发布，请选择其他系统");
+    if (path.endsWith("/shop-credentials")) {
+      const code = await response.json().then(body => body.error?.code).catch(() => undefined);
+      const messages = {
+        shop_credential_upgrade_required: "请先升级此商店节点。",
+        shop_credential_invalid: "请检查密钥文件、Key ID 或验证包名。",
+        shop_account_changed: "密钥属于另一个商店账号，请核对节点和应用绑定。",
+        shop_credential_verification_failed: "商店未通过验证，请检查密钥和应用的读取权限。",
+        shop_credential_storage: "节点无法保存本机凭据。",
+        apple_report_challenge_expired: "配置已过期，请重新保存。",
+        apple_report_busy: "节点正在保存另一项配置，请稍后重试。",
+        connector_disconnected: "节点已离线，重新连接后再保存。",
+        connector_timeout: "节点响应超时，请重新打开节点配置查看保存结果。",
+      };
+      throw new Error(messages[code] || `暂时无法配置商店凭据（${response.status}）`);
+    }
+    if (binary && response.status === 503) {
+      const code = await response.json().then(body => body.error?.code).catch(() => undefined);
+      throw new Error(code === "bootstrap_release_required" ? "请先发布支持远程配置的商店节点 0.2.23 或更新版本。" : "所选系统的程序尚未发布。");
+    }
     if (path === "accounts" || path.startsWith("accounts/") || /^apps\/[^/]+\/[^/]+\/account$/.test(path)) {
       let code;
       try { code = (await response.json()).error?.code; } catch { /* Never display raw provider or server errors. */ }
@@ -307,29 +324,12 @@ function renderNodes(selected = "") {
 }
 
 function updateFields() {
-  const isNew = $("connector").value === "new";
   const node = nodes.find((item) => item.connectorId === $("connector").value);
   $("downloadButton").disabled = !node?.enabled;
   $("connectorVersion").textContent = node ? nodeDetails(node) : "首次连接后显示节点上报版本。";
   const target = $("installTarget").value;
-  const canUpgrade = !isNew && installationFiles(target).length > 0;
-  if (!canUpgrade) $("upgrade").checked = false;
-  const upgrade = $("upgrade").checked;
-  $("upgradeRow").hidden = !canUpgrade;
-  $("nameRow").hidden = !isNew;
-  $("connectorName").disabled = !isNew;
-  $("accountSection").hidden = upgrade;
-  $("accountMergeHint").hidden = isNew || upgrade || !installationFiles(target).length;
-  $("appleFields").disabled = upgrade || !$("appleEnabled").checked;
-  $("googleFields").disabled = upgrade || !$("googleEnabled").checked;
   const system = { "windows-amd64": "Windows", "linux-amd64": "Linux", "darwin-arm64": "macOS" }[target];
-  $("downloadButton").textContent = `生成并下载 ${system} ${upgrade ? "升级包" : "安装包"}`;
-}
-
-async function fileBytes(id, label) {
-  const file = $(id).files[0];
-  if (!file || !file.size || file.size > CREDENTIAL_LIMIT) throw new Error(`请选择有效的${label}（最大 256 KiB）`);
-  return new Uint8Array(await file.arrayBuffer());
+  $("downloadButton").textContent = `下载 ${system} 安装包`;
 }
 
 function resetSession({ forgetAccounts = true } = {}) {
@@ -344,7 +344,6 @@ function resetSession({ forgetAccounts = true } = {}) {
   }
   nodes = [];
   $("componentVersions").textContent = "";
-  automaticKeyId = "";
   $("adminCredential").value = "";
   $("setupForm").reset();
   $("nodeCreateForm").reset(); setCreating(false);
@@ -467,13 +466,7 @@ if (securePage) {
   $("adminHttps").hidden = false;
 }
 
-for (const id of ["connector", "installTarget", "appleEnabled", "googleEnabled", "upgrade"]) $(id).addEventListener("change", updateFields);
-$("appleFile").addEventListener("change", () => {
-  const id = appleKeyIdFromFileName($("appleFile").files[0]?.name);
-  const current = $("keyId").value.trim();
-  if (!current || current === automaticKeyId) $("keyId").value = id;
-  automaticKeyId = id;
-});
+for (const id of ["connector", "installTarget"]) $(id).addEventListener("change", updateFields);
 
 $("setupForm").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -481,21 +474,9 @@ $("setupForm").addEventListener("submit", async (event) => {
   if (!active || $("setupForm").hidden || $("downloadButton").disabled) return;
   $("downloadButton").disabled = true;
   try {
-    const upgrade = $("upgrade").checked;
-    status(upgrade ? "正在准备升级包…" : "正在读取并检查本机账号文件…");
-    const account = {};
-    if (!upgrade && $("appleEnabled").checked) account.apple = {
-      issuerId: $("issuerId").value, keyId: $("keyId").value,
-      content: await fileBytes("appleFile", " Apple .p8 文件"),
-    };
-    if (!upgrade && $("googleEnabled").checked) account.google = { content: await fileBytes("googleFile", " Google 服务账号 JSON") };
-    if (!upgrade) validateAccount(account);
+    status("正在准备安装包…");
     const target = $("installTarget").value;
-    const name = $("connectorName").value.trim();
-    if ($("connector").value === "new" && (!name || new TextEncoder().encode(name).length > 160)) {
-      throw new Error("请填写简短的节点名称");
-    }
-    // Obtain public launch assets before creating a registry entry.
+    // Read the public launch assets for this target.
     const launcher = target === "windows-amd64" ? "start.cmd" : "start.sh";
     const installFiles = installationFiles(target);
     const names = [launcher, ...installFiles];
@@ -507,23 +488,15 @@ $("setupForm").addEventListener("submit", async (event) => {
     if (![caResponse, ...scriptResponses].every((response) => response.ok)) throw new Error("无法读取中心安装文件");
     const scriptTexts = await Promise.all(scriptResponses.map((response) => response.text()));
     const assets = { caBytes: new Uint8Array(await caResponse.arrayBuffer()), scripts: Object.fromEntries(names.map((name, index) => [name, scriptTexts[index]])) };
-    let id = $("connector").value;
-    if (id === "new") {
-      status("正在创建节点身份…");
-      const result = await request(active, setupPath, { method: "POST", body: { name } });
-      id = result.connector.connectorId;
-      nodes.push(result.connector);
-      renderNodes(id); // Retain this identity on a failed download/retry.
-    }
+    const id = $("connector").value;
     const nodeName = nodes.find((node) => node.connectorId === id)?.name;
     status("正在获取节点程序…");
-    const installer = await request(active, `${setupPath}/${encodeURIComponent(id)}/installer/${target}`, { binary: true });
-    status(upgrade ? "正在生成仅含程序的升级包…" : "正在浏览器内合并配置与账号文件…");
-    const result = await buildInstaller(installer, { target, account, upgrade, nodeName }, assets, globalThis.JSZip);
+    const installer = await request(active, `${setupPath}/${encodeURIComponent(id)}/installer/${target}?bootstrap=true`, { binary: true });
+    const result = await buildInstaller(installer, { target, nodeName }, assets, globalThis.JSZip);
     active.signal.throwIfAborted();
     downloadFile(result.bytes, "application/zip", result.fileName);
     const entry = installFiles[0] ?? launcher;
-    const details = upgrade ? "升级会保留本机配置和商店凭据。" : installFiles.length ? "安装会合并本次提供的平台资料，保留其他平台，并设置后台和开机启动。" : "请保持启动进程运行。";
+    const details = installFiles.length ? "节点上线后可在后台设置平台凭据。" : "请保持启动进程运行，然后返回后台设置平台凭据。";
     status(`ZIP 已生成。完整解压后运行 ${entry}。${details}\n节点：${id}`, "success");
   } catch (error) {
     if (!active.signal.aborted) status(error.message || "生成失败，请检查信息后重试", "error");

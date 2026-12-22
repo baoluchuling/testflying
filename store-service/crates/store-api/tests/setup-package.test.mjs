@@ -1,14 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { generateKeyPairSync, createHash } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { buildInstaller, validateAccount, CREDENTIAL_LIMIT } from "../src/setup/packager.mjs";
 
 const require = createRequire(import.meta.url);
 const JSZip = require("../src/setup/vendor/jszip.min.js");
 const encode = (s) => new TextEncoder().encode(s);
-const digest = (s) => createHash("sha256").update(s).digest("hex");
 const appleKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" });
 const googleKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
 const account = {
@@ -36,17 +35,14 @@ async function base(target = "windows-amd64", extra = {}, override = {}) {
   return zip.generateAsync({ type: "uint8array" });
 }
 
-test("one Windows node contains both accounts, safe relative paths and unchanged executable", async () => {
+test("Windows bootstrap contains only node identity with the unchanged executable", async () => {
   const result = await buildInstaller(await base(), { target: "windows-amd64", account, nodeName: "江西聚文/商店:节点" }, assets, JSZip);
   const zip = await JSZip.loadAsync(result.bytes, { checkCRC32: true });
   const actual = JSON.parse(await zip.file("connector.json").async("string"));
   for (const key of ["connectorId", "token", "serverUrl", "messageKey", "uploadKey", "listenAddr", "baseUrl"]) assert.equal(actual[key], config[key]);
-  assert.equal(actual.provider.applePrivateKeyPath, "credentials/apple-private-key.p8");
-  assert.equal(actual.provider.googleServiceAccountPath, "credentials/google-service-account.json");
-  assert.equal(actual.provider.appleIssuerId, "test-issuer");
+  assert.deepEqual(actual.provider, {mode:"live"});
   assert.equal(actual.platformMode, "all");
-  assert.equal(digest(await zip.file(actual.provider.applePrivateKeyPath).async("string")), digest(appleKey));
-  assert.equal(digest(JSON.parse(await zip.file(actual.provider.googleServiceAccountPath).async("string")).private_key), digest(googleKey));
+  assert(!Object.keys(zip.files).some(name => name.startsWith("credentials/")));
   assert.deepEqual(await zip.file("store-connector.exe").async("uint8array"), executable);
   assert.equal(actual.apps, undefined);
   assert.equal(actual.bundleIdentifier, undefined);
@@ -58,26 +54,16 @@ test("one Windows node contains both accounts, safe relative paths and unchanged
   assert.ok(zip.file("testflying-prod-ca.crt"));
   assert.deepEqual(JSON.parse(await zip.file("update-trust.json").async("string")), trust("windows-amd64"));
   assert.equal(zip.file("connector.json").unixPermissions & 0o777, 0o600);
-  assert.equal(zip.file(actual.provider.applePrivateKeyPath).unixPermissions & 0o777, 0o600);
   assert.equal(result.fileName, "connector-windows-amd64-江西聚文-商店-节点-12345678.zip");
 });
 
-test("Apple-only configuration does not bundle or retain Google credentials", async () => {
-  const result = await buildInstaller(await base(), { target: "windows-amd64", account: { apple: account.apple } }, assets, JSZip);
-  const zip = await JSZip.loadAsync(result.bytes);
-  const actual = JSON.parse(await zip.file("connector.json").async("string"));
-  assert.equal(actual.provider.googleServiceAccountPath, undefined);
-  assert.equal(actual.platformMode, "ios");
-  assert.equal(zip.file("credentials/google-service-account.json"), null);
-});
-
-test("Google-only Unix package uses the same identity and a working-directory-aware launcher", async () => {
+test("Unix bootstrap uses the same identity and a working-directory-aware launcher", async () => {
   for (const target of ["linux-amd64", "darwin-arm64"]) {
-    const result = await buildInstaller(await base(target), { target, account: { google: account.google } }, assets, JSZip);
+    const result = await buildInstaller(await base(target), { target }, assets, JSZip);
     const zip = await JSZip.loadAsync(result.bytes);
     const actual = JSON.parse(await zip.file("connector.json").async("string"));
     assert.equal(actual.connectorId, config.connectorId);
-    assert.equal(actual.platformMode, "android");
+    assert.equal(actual.platformMode, "all");
     assert.equal(actual.provider.applePrivateKeyPath, undefined);
     assert.equal(zip.file("credentials/apple-private-key.p8"), null);
     assert.match(await zip.file("start.sh").async("string"), /CDPATH=/);
@@ -112,7 +98,9 @@ test("upgrade trust rejects node, target, protocol, HTTPS and public-key mismatc
   const input = await JSZip.loadAsync(await base()); input.remove("update-trust.json");
   await assert.rejects(buildInstaller(await input.generateAsync({type:"uint8array"}), {target:"windows-amd64",account}, assets, JSZip), /缺少升级信任配置/);
   const bytes = await base("windows-amd64", {}, {serverUrl:config.serverUrl.replace("https:", "http:")});
-  await buildInstaller(bytes, {target:"windows-amd64",account}, assets, JSZip);
+  const result = await buildInstaller(bytes, {target:"windows-amd64"}, assets, JSZip);
+  const zip = await JSZip.loadAsync(result.bytes);
+  assert.equal(JSON.parse(await zip.file("connector.json").async("string")).serverUrl, config.serverUrl);
 });
 
 test("invalid or oversized credentials fail before any installation work", () => {

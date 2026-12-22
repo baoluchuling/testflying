@@ -66,8 +66,9 @@ fn merge(existing: Option<Value>, incoming: &Value) -> Result<(Value, bool, bool
         .iter()
         .any(|key| provider.contains_key(*key));
     let google = provider.contains_key("googleServiceAccountPath");
-    if !apple && !google {
-        return Err("The full package has no selected platform credentials".into());
+    let blank = !apple && !google && provider.len() == 1 && provider["mode"] == "live";
+    if !apple && !google && !blank {
+        return Err("The full package has an invalid provider configuration".into());
     }
     if apple {
         string(&incoming["provider"], "appleIssuerId")?;
@@ -93,6 +94,9 @@ fn merge(existing: Option<Value>, incoming: &Value) -> Result<(Value, bool, bool
     } else {
         None
     };
+    if blank {
+        return Ok((existing.unwrap_or_else(|| incoming.clone()), false, false));
+    }
     let mut merged = existing.unwrap_or_else(|| incoming.clone());
     let object = merged
         .as_object_mut()
@@ -188,9 +192,11 @@ pub(super) fn prepare(package: &Path, installed: &Path, prepared: &Path) -> Resu
         None
     };
     let (merged, apple, google) = merge(old, &incoming)?;
-    let metadata = fs::symlink_metadata(package.join("credentials"))?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("Invalid package credentials directory".into());
+    if apple || google {
+        let metadata = fs::symlink_metadata(package.join("credentials"))?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err("Invalid package credentials directory".into());
+        }
     }
     let mut keys = Vec::new();
     if apple {
@@ -239,10 +245,7 @@ pub(super) fn prepare(package: &Path, installed: &Path, prepared: &Path) -> Resu
         write(&output.join(relative), &bytes)?;
     }
     write(&output.join("connector.json"), &contents)?;
-    println!(
-        "Prepared platform configuration: {}.",
-        merged["platformMode"].as_str().expect("merged mode")
-    );
+    println!("Prepared platform configuration: {}.", mode(&merged)?);
     Ok(())
 }
 
@@ -334,6 +337,38 @@ mod tests {
         let mut bad = apple();
         bad["platformMode"] = json!("android");
         assert!(merge(Some(android()), &bad).is_err());
+    }
+
+    #[test]
+    fn blank_install_connects_without_secrets_and_preserves_existing_node_configuration() {
+        let root = tempfile::tempdir().unwrap();
+        let package = root.path().join("blank");
+        let installed = root.path().join("installed");
+        fs::create_dir(&package).unwrap();
+        let blank =
+            json!({"connectorId":"same-node","platformMode":"all","provider":{"mode":"live"}});
+        fs::write(
+            package.join("connector.json"),
+            serde_json::to_vec(&blank).unwrap(),
+        )
+        .unwrap();
+        let fresh = root.path().join("fresh");
+        prepare(&package, &installed, &fresh).unwrap();
+        assert_eq!(config(&fresh.join("connector.json")).unwrap(), blank);
+        assert_eq!(fs::read_dir(fresh.join("credentials")).unwrap().count(), 0);
+
+        fs::create_dir(&installed).unwrap();
+        let previous = android();
+        fs::write(
+            installed.join("connector.json"),
+            serde_json::to_vec(&previous).unwrap(),
+        )
+        .unwrap();
+        let prepared = root.path().join("prepared");
+        prepare(&package, &installed, &prepared).unwrap();
+        assert_eq!(config(&prepared.join("connector.json")).unwrap(), previous);
+        assert!(!prepared.join(GOOGLE).exists());
+        assert!(!prepared.join(APPLE).exists());
     }
 
     #[test]

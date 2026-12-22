@@ -197,9 +197,7 @@ impl Executor {
     async fn report_command(&self, command: &Command) -> Result<serde_json::Value, StoreError> {
         let scope = &command.scope;
         store_protocol::validate_identifier(&scope.identifier)?;
-        if !self.config.platform_mode.supports(scope.platform)
-            || self.config.provider.mode != "live"
-        {
+        if !self.supports_platform(scope.platform) || self.config.provider.mode != "live" {
             return Err(StoreError::new(
                 422,
                 "store_report_platform_unavailable",
@@ -210,7 +208,10 @@ impl Executor {
             .account_fingerprint
             .as_deref()
             .is_some_and(|fingerprint| {
-                self.gateway.account_fingerprint(scope.platform).as_deref() != Some(fingerprint)
+                self.gateway_for(scope.platform)
+                    .account_fingerprint(scope.platform)
+                    .as_deref()
+                    != Some(fingerprint)
             })
         {
             return Err(StoreError::new(
@@ -267,7 +268,7 @@ impl Executor {
             .as_deref()
             .ok_or_else(reports::unavailable)?;
         let page = self
-            .gateway
+            .gateway_for(Platform::Ios)
             .apple_report_instances(
                 &self.apple_analytics_token()?,
                 app_id,
@@ -323,7 +324,7 @@ impl Executor {
                     .apple_app_id
                     .as_deref()
                     .ok_or_else(reports::unavailable)?;
-                self.gateway
+                self.gateway_for(Platform::Ios)
                     .apple_report_files(
                         &self.apple_analytics_token()?,
                         app_id,
@@ -340,7 +341,7 @@ impl Executor {
                         "Configure the Play Cloud Storage bucket for this Android account",
                     )
                 })?;
-                self.gateway
+                self.gateway_for(Platform::Android)
                     .google_report_files(source, &scope.identifier, &query)
                     .await?
             }
@@ -412,7 +413,7 @@ impl Executor {
             .then(|| self.apple_analytics_token())
             .transpose()?;
         let mut file = File::from_std(tempfile::tempfile().map_err(|_| reports::local_error())?);
-        self.gateway
+        self.gateway_for(scope.platform)
             .stage_report(scope, &segment, apple_token.as_deref(), &mut file)
             .await?;
         let (file, size_bytes, _work) = if scope.platform == Platform::Android {

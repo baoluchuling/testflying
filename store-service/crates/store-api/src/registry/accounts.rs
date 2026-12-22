@@ -884,6 +884,23 @@ impl Registry {
         resolve_account(&self.db.lock().unwrap(), platform, identifier)
     }
 
+    pub(crate) fn store_account_fingerprint(
+        &self,
+        node: &str,
+        platform: Platform,
+    ) -> Result<Option<String>> {
+        let db = self.db.lock().unwrap();
+        let fingerprint: Option<Option<String>> = db
+            .query_row(
+                "SELECT fingerprint FROM accounts WHERE store_connector_id=?1 AND platform=?2",
+                params![node, platform.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(database_error)?;
+        Ok(fingerprint.flatten())
+    }
+
     pub(crate) fn report_route(
         &self,
         platform: Platform,

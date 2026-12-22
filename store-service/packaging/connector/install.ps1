@@ -230,8 +230,6 @@ try {
             Copy-Item -LiteralPath $source -Destination $newProgram
         }
         if ($updateConfiguration) {
-            $credentials = Join-Path $PSScriptRoot 'credentials'
-            Assert-RegularDirectory $credentials
             $prepareArguments = '--prepare-install "{0}" "{1}" "{2}"' -f $PSScriptRoot, $data, $prepared
             $preparation = Start-Process -FilePath (Join-Path $newProgram 'store-connector.exe') `
                 -ArgumentList $prepareArguments -NoNewWindow -Wait -PassThru

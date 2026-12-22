@@ -202,8 +202,8 @@
     <header class="install-header"><h2 id="nodeInstallHeading">安装节点</h2><button id="nodeInstallClose" type="button" class="quiet icon-button" aria-label="关闭安装节点" autofocus><img src="./icon-x.svg" alt=""></button></header>
     <div id="nodeInstallTabs" class="install-tabs" role="tablist" aria-label="商店节点设置" hidden>
       <button id="nodeInstallPackageTab" data-install-tab="package" type="button" role="tab" aria-selected="true" aria-controls="nodeInstallPackage">安装程序</button>
-      <button id="nodeInstallReportsTab" data-install-tab="apple" type="button" role="tab" aria-selected="false" aria-controls="nodeInstallReports" tabindex="-1">Apple 报表</button>
-      <button id="nodeInstallPlayTab" data-install-tab="play" type="button" role="tab" aria-selected="false" aria-controls="nodeInstallPlayReports" tabindex="-1">Google Play 报表</button>
+      <button id="nodeInstallReportsTab" data-install-tab="apple" type="button" role="tab" aria-selected="false" aria-controls="nodeInstallReports" tabindex="-1">iOS</button>
+      <button id="nodeInstallPlayTab" data-install-tab="play" type="button" role="tab" aria-selected="false" aria-controls="nodeInstallPlayReports" tabindex="-1">Android</button>
     </div>
     <div class="install-body">
       <p id="nodeInstallIdentity" class="inspector-account"></p>
@@ -213,29 +213,23 @@
         <section class="install-form-fields">
           <div class="install-basics">
             <div><select id="connector" aria-label="安装目标节点" hidden><option value="">请选择节点</option></select><p id="connectorVersion" class="hint" aria-live="polite"></p></div>
-            <div id="nameRow"><label for="connectorName">新节点名称</label><input id="connectorName" maxlength="160" value="双平台商店节点" required autocomplete="off"></div>
             <div><label for="installTarget">安装系统</label><select id="installTarget"><option value="windows-amd64">Windows · x64</option><option value="linux-amd64">Linux · x64</option><option value="darwin-arm64">macOS · Apple Silicon</option></select></div>
-          </div>
-          <label id="upgradeRow" class="toggle" hidden><input id="upgrade" type="checkbox"><span><strong>仅升级程序</strong><small>沿用这台机器上的节点配置和商店凭据</small></span></label>
-          <div id="accountSection">
-          <h3 class="sr-only">商店凭据</h3>
-          <p id="accountMergeHint" class="hint" hidden>安装到已有节点时，自动补充或更新本次提供的平台资料，未勾选的平台继续保留。只补 iOS 时，无需重新选择原安卓账号文件。</p>
-          <div class="account">
-            <label class="toggle install-platform"><input id="appleEnabled" type="checkbox" checked><span><strong>iOS · App Store Connect</strong></span></label>
-            <fieldset id="appleFields">
-              <div class="grid"><div><label for="issuerId">Issuer ID</label><input id="issuerId" required autocomplete="off" spellcheck="false" placeholder="Issuer ID"></div><div><label for="keyId">Key ID</label><input id="keyId" required autocomplete="off" spellcheck="false" placeholder="选择文件时自动识别"></div></div>
-              <label for="appleFile">Apple 私钥文件</label><input id="appleFile" type="file" accept=".p8,.pem" required><p class="hint">选择 .p8 文件，Key ID 可自动识别。</p>
-            </fieldset>
-          </div>
-          <div class="account">
-            <label class="toggle install-platform"><input id="googleEnabled" type="checkbox" checked><span><strong>Android · Google Play</strong></span></label>
-            <fieldset id="googleFields"><label for="googleFile">服务账号 JSON 文件</label><input id="googleFile" type="file" accept=".json,application/json" required><p class="hint">服务账号信息直接从 JSON 文件读取。</p></fieldset>
-          </div>
           </div>
         </section>
       </form>
       </section>
       <section id="nodeInstallReports" role="tabpanel" aria-labelledby="nodeInstallReportsTab" hidden>
+        <h3>App Store Connect 凭据</h3>
+        <p id="shopIosStatus" class="account-feedback" role="status" aria-live="polite"></p>
+        <form id="shopIosForm" class="apple-report-form" hidden autocomplete="off">
+          <div class="grid">
+            <div><label for="issuerId">Issuer ID</label><input id="issuerId" required maxlength="36" spellcheck="false"></div>
+            <div><label for="keyId">Key ID</label><input id="keyId" required maxlength="40" pattern="[A-Za-z0-9]+" placeholder="选择文件时自动识别"></div>
+          </div>
+          <label for="appleFile">Apple 私钥文件</label><input id="appleFile" type="file" accept=".p8" required>
+          <div class="apple-report-actions"><button type="submit">保存 iOS 密钥</button></div>
+        </form>
+        <h3 class="account">Apple 报表</h3>
         <dl class="apple-report-summary">
           <div><dt>报表 Key</dt><dd id="appleReportsKeyState" class="apple-report-state"></dd></div>
           <div id="appleReportsAppStateRow" hidden><dt>所选应用</dt><dd id="appleReportsAppState" class="apple-report-state"></dd></div>
@@ -269,6 +263,15 @@
         </form>
       </section>
       <section id="nodeInstallPlayReports" role="tabpanel" aria-labelledby="nodeInstallPlayTab" hidden>
+        <h3>Google Play 凭据</h3>
+        <p id="shopAndroidStatus" class="account-feedback" role="status" aria-live="polite"></p>
+        <form id="shopAndroidForm" class="apple-report-form" hidden autocomplete="off">
+          <label for="googleFile">服务账号 JSON 文件</label><input id="googleFile" type="file" accept=".json,application/json" required>
+          <label for="googleVerifyApp">用于只读验证的应用包名</label><input id="googleVerifyApp" list="googleVerifyApps" required maxlength="255" spellcheck="false">
+          <datalist id="googleVerifyApps"></datalist>
+          <div class="apple-report-actions"><button type="submit">保存 Android 密钥</button></div>
+        </form>
+        <h3 class="account">Google Play 报表</h3>
         <dl class="apple-report-summary"><div><dt>Android 账号</dt><dd id="playReportSourceAccount"></dd></div><div><dt>报表配置</dt><dd id="playReportSourceState" class="apple-report-state"></dd></div></dl>
         <p id="playReportSourceStatus" class="account-feedback" role="status" aria-live="polite"></p>
         <form id="playReportSourceForm" hidden autocomplete="off">
@@ -292,7 +295,7 @@
 
     </div>
     <footer id="nodeInstallFooter" class="install-footer">
-      <p><img src="./icon-lock.svg" alt="">安装包含节点凭据，请妥善保管。</p>
+      <p><img src="./icon-lock.svg" alt="">安装后在 iOS 或 Android 标签页配置商店凭据。</p>
       <button id="downloadButton" data-install-section="store" type="submit" form="setupForm">生成并下载安装包</button>
       <button id="screenshotDownload" data-install-section="screenshot" type="button" disabled>下载 macOS 部署包</button>
     </footer>

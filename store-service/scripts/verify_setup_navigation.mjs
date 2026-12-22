@@ -97,17 +97,32 @@ document.querySelector('[data-node-kind="screenshot"]').click(); assert(nodeRow.
 document.querySelector('[data-node-kind="all"]').click(); assert.equal($("nodeOverviewRows").firstElementChild,nodeRow); assert(!nodeRow.hidden);
 await overview.refresh(); assert.equal($("nodeOverviewRows").firstElementChild,nodeRow,"unchanged node refresh must reuse rows");
 overview.reset();
-const reporting = {...nodes[0],appleReportConfigSupported:true};
-const android = {...nodes[1],connectorId:"c",appleReportConfigSupported:false};
+const reporting = {...nodes[0],appleReportConfigSupported:true,shopCredentialSupported:true};
+const android = {...nodes[1],connectorId:"c",appleReportConfigSupported:false,shopCredentialSupported:true};
 const drawerAccounts = [...accounts, {id:"c-android",storeConnectorId:"c",platform:"android",name:"Android account",enabled:true,catalogStatus:"ready"}];
 const fixtureApps = [{appId:"101",name:"First"}, {appId:"102",name:"Second"}, {appId:"103",name:"Third"}];
 const requests = [];
-const {publicKey} = generateKeyPairSync("rsa", {modulusLength:2048});
+const {publicKey,privateKey} = generateKeyPairSync("rsa", {modulusLength:2048});
 const spki = publicKey.export({type:"spki",format:"der"}).toString("hex");
+const savedPlatforms = [];
 let playSource = {bucket:"pubsite_prod_rev_fixture",promotionObject:null,customListingObject:null};
 const read = async (session, endpoint, options = {}) => {
   if (endpoint === "connectors") return {connectors:[reporting, android]};
   if (endpoint === "accounts") return {accounts:drawerAccounts};
+  if (endpoint.endsWith("/shop-credentials")) {
+    if (options.body?.type === "challenge") return {publicKey:spki,challenge:randomUUID()};
+    if (options.body?.type === "save") {
+      const {platform,appId,encryptedKey,nonce,ciphertext} = options.body;
+      assert.deepEqual(Object.keys(options.body).sort(), ["appId","challenge","ciphertext","encryptedKey","nonce","platform","type"]);
+      assert.equal(encryptedKey.length,512);
+      assert.equal(nonce.length,24);
+      assert(ciphertext.length > 32);
+      assert.equal(appId, platform === "android" ? "com.example.owned" : "");
+      savedPlatforms.push(platform);
+    }
+    return {iosConfigured:endpoint.startsWith("connectors/a/"),androidConfigured:endpoint.startsWith("connectors/c/"),
+      androidApps:endpoint.startsWith("connectors/c/") ? ["com.example.owned"] : []};
+  }
   if (endpoint === "accounts/c-android/report-source") {
     requests.push({type:options.method || "GET",endpoint});
     if (options.method === "PUT") playSource = options.body.source;
@@ -130,7 +145,7 @@ drawer.close = () => { drawer.open = false; drawer.dispatchEvent(new window.Even
 const boundReports = bindNodeReports(read,()=>active,workspace,(id,result)=>drawerNodes.setAppleReportStatus(id,result));
 const drawerNodes = bindNodeOverview(read,()=>active,()=>{},(node, source, tab)=>{
   if (workspace.openNodeInstaller(source)) {
-    boundReports.attach(node,{apple:drawerNodes.supportsAppleReports(node),play:drawerNodes.androidAccount(node),
+    boundReports.attach(node,{play:drawerNodes.androidAccount(node),
       tab,snapshot:drawerNodes.appleReportStatus(node.connectorId)});
   }
 },()=>{});
@@ -142,7 +157,7 @@ assert.equal($("node-report-c"), null, "Android-only rows do not show Apple repo
 assert.equal($("node-report-a").getAttribute("aria-controls"),"nodeInstallDialog");
 $("node-install-a").click();
 assert(drawer.open && !$("nodeInstallPackage").hidden && !$("nodeInstallTabs").hidden);
-$("issuerId").value = "installer-input";
+assert.equal($("setupForm").querySelectorAll("input[type=file]").length,0);
 $("nodeInstallReportsTab").click();
 await until(()=>$("appleReportsApp").options.length===3);
 assert(drawer.open && $("nodeInstallFooter").hidden && !$("nodeInstallReports").hidden);
@@ -153,8 +168,9 @@ await until(()=>$("appleReportsAppState").textContent==="尚未开通");
 $("appleReportsApp").value = "102";
 $("appleReportsApp").dispatchEvent(new window.Event("change"));
 assert.equal($("appleReportsAppState").textContent,"待验证","the first app's verification must not label the second");
-function chooseFile(field, name) {
-  Object.defineProperty($(field),"files",{configurable:true,value:[{name,size:10,text:async () => "fixture-p8"}]});
+function chooseFile(field, name, content = "fixture-p8") {
+  const bytes = new TextEncoder().encode(content);
+  Object.defineProperty($(field),"files",{configurable:true,value:[{name,size:bytes.length,text:async () => content,arrayBuffer:async () => bytes.buffer}]});
   $(field).dispatchEvent(new window.Event("change",{bubbles:true}));
 }
 async function waitForCrypto(predicate) {
@@ -165,6 +181,14 @@ async function waitForCrypto(predicate) {
   throw new Error("Mock crypto operation did not settle");
 }
 const submit = id => $(id).dispatchEvent(new window.Event("submit",{bubbles:true,cancelable:true}));
+await until(() => !$("shopIosForm").hidden);
+const pem = generateKeyPairSync("ec",{namedCurve:"prime256v1"}).privateKey.export({type:"pkcs8",format:"pem"});
+chooseFile("appleFile","AuthKey_SHOP123.p8",pem);
+assert.equal($("keyId").value,"SHOP123");
+assert(!$("issuerId").required,"updating an existing iOS key can retain the issuer");
+submit("shopIosForm");
+await waitForCrypto(()=>$("shopIosStatus").textContent.includes("生效"));
+await until(()=>$("appleReportsApp").value !== "");
 chooseFile("appleReportsFile","AuthKey_SALES123.p8");
 assert.equal($("appleReportsKeyId").value,"SALES123");
 submit("appleReportsForm");
@@ -189,9 +213,10 @@ await waitForCrypto(()=>$("appleReportsBatchStatus").textContent.includes("失�
 assert.equal($("appleReportsAdminKeyId").value,"");
 assert.deepEqual(requests.filter(x=>x.type==="open").map(x=>x.appId),["101","102","103"],"a failed app does not stop the next app");
 assert.match($("appleReportsOpenApps").textContent,/模拟开通失败/);
+$("issuerId").value = "unfinished-ios-configuration";
 $("nodeInstallReportsTab").dispatchEvent(new window.KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
 assert(!$("nodeInstallPackage").hidden && !$("nodeInstallFooter").hidden);
-assert.equal($("issuerId").value,"installer-input","changing tabs must preserve the install form");
+assert.equal($("issuerId").value,"unfinished-ios-configuration","changing tabs must preserve unsaved iOS input");
 $("appleReportsAdminKeyId").value = "temporary";
 $("nodeInstallClose").click();
 assert(!drawer.open && !$("appleReportsAdminKeyId").value);
@@ -201,11 +226,19 @@ assert(drawer.open && !$("nodeInstallReports").hidden,"the row status opens the 
 assert.equal(requests.filter(value=>value.type==="verify").length,1,"status reads never call Apple verification");
 $("nodeInstallClose").click();
 $("node-install-c").click();
-assert(drawer.open && $("nodeInstallReportsTab").hidden && !$("nodeInstallPlayTab").hidden && !$("nodeInstallPackage").hidden);
+assert(drawer.open && !$("nodeInstallReportsTab").hidden && !$("nodeInstallPlayTab").hidden && !$("nodeInstallPackage").hidden);
 $("nodeInstallPlayTab").click();
 await until(()=>$("playReportBucket").value==="pubsite_prod_rev_fixture");
 assert(drawer.open && !$("nodeInstallPlayReports").hidden && $("nodeInstallFooter").hidden);
 assert.equal($("playReportSourceState").textContent,"已配置");
+await until(() => !$("shopAndroidForm").hidden);
+assert.equal($("googleVerifyApp").value,"com.example.owned");
+chooseFile("googleFile","fixture.json",JSON.stringify({type:"service_account",client_email:"fixture@project.iam.gserviceaccount.com",
+  private_key:privateKey.export({type:"pkcs8",format:"pem"})}));
+submit("shopAndroidForm");
+await waitForCrypto(()=>$("shopAndroidStatus").textContent.includes("生效"));
+assert.deepEqual(savedPlatforms,["ios","android"]);
+assert.equal($("playReportBucket").value,"pubsite_prod_rev_fixture","updating a key preserves the report source");
 $("playReportBucket").value = "pubsite_prod_rev_new";
 submit("playReportSourceForm");
 await until(()=>$("playReportSourceStatus").textContent.includes("已保存"));
@@ -213,4 +246,4 @@ assert.equal(playSource.bucket,"pubsite_prod_rev_new");
 assert(requests.some(value=>value.type==="PUT" && value.endpoint==="accounts/c-android/report-source"));
 drawerNodes.reset();
 dom.window.close();
-console.log("Navigation, Apple report batch opening and Google Play node configuration passed");
+console.log("Navigation, independent shop credential saves, and Apple and Google Play report configuration passed");

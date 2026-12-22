@@ -55,9 +55,10 @@ async function validateUpdateTrust(zip, source, target) {
     const key = Uint8Array.from(trust.publicKey.match(/../g), (byte) => Number.parseInt(byte, 16));
     await globalThis.crypto.subtle.importKey("raw", key, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
   } catch { throw new Error("升级信任配置的 HTTPS 中心地址或验证公钥无效"); }
+  return trust.serverUrl;
 }
 
-export function validateAccount(input) {
+export function validateAccount(input, { keepAppleIssuer = false } = {}) {
   if (!input?.apple && !input?.google) throw new Error("请至少启用 iOS 或 Android");
   const provider = { mode: "live" };
   const files = [];
@@ -66,7 +67,7 @@ export function validateAccount(input) {
     const content = text(apple.content, "Apple .p8 文件");
     pem(content, "Apple .p8 文件");
     if (content.includes("BEGIN RSA PRIVATE KEY")) throw new Error("Apple 需要 P-256 .p8 私钥");
-    provider.appleIssuerId = required(apple.issuerId, " Issuer ID");
+    provider.appleIssuerId = keepAppleIssuer && !apple.issuerId.trim() ? "" : required(apple.issuerId, " Issuer ID");
     provider.appleKeyId = required(apple.keyId, " Key ID");
     provider.applePrivateKeyPath = "credentials/apple-private-key.p8";
     files.push({ path: provider.applePrivateKeyPath, bytes: encoder.encode(content) });
@@ -87,14 +88,13 @@ export function validateAccount(input) {
   return { provider, files };
 }
 
-export async function buildInstaller(installerBytes, { target, account, upgrade = false, nodeName }, assets, JSZip) {
+export async function buildInstaller(installerBytes, { target, upgrade = false, nodeName }, assets, JSZip) {
   if (!TARGETS.has(target)) throw new Error("不支持的安装平台");
   const installFiles = installationFiles(target);
   if (upgrade && !installFiles.length) throw new Error("所选平台不支持仅升级程序");
   if (!(installerBytes instanceof Uint8Array) || !installerBytes.length || installerBytes.length > ARCHIVE_LIMIT) {
     throw new Error("安装包大小无效");
   }
-  const validated = upgrade ? null : validateAccount(account);
   const binary = target === "windows-amd64" ? "store-connector.exe" : "store-connector";
   const launcher = target === "windows-amd64" ? "start.cmd" : "start.sh";
   const allowed = new Set([binary, launcher, "connector.json", "update-trust.json", "README.md", "testflying-prod-ca.crt"]);
@@ -124,7 +124,7 @@ export async function buildInstaller(installerBytes, { target, account, upgrade 
   }
   const { connectorId } = source;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(connectorId)) throw new Error("中心节点身份无效");
-  await validateUpdateTrust(zip, source, target);
+  const secureServer = await validateUpdateTrust(zip, source, target);
   if (upgrade) {
     zip.remove("connector.json");
     zip.file("node-id.txt", connectorId + "\n", { unixPermissions: 0o600 });
@@ -133,10 +133,10 @@ export async function buildInstaller(installerBytes, { target, account, upgrade 
     for (const key of ["connectorId", "token", "serverUrl", "messageKey", "uploadKey", "baseUrl", "listenAddr", "requestTimeoutSeconds"]) {
       if (Object.hasOwn(source, key)) config[key] = source[key];
     }
-    config.provider = validated.provider;
-    config.platformMode = account.apple && account.google ? "all" : account.apple ? "ios" : "android";
+    config.serverUrl = secureServer;
+    config.provider = {mode:"live"};
+    config.platformMode = "all";
     zip.file("connector.json", JSON.stringify(config, null, 2) + "\n", { unixPermissions: 0o600 });
-    for (const file of validated.files) zip.file(file.path, file.bytes, { unixPermissions: 0o600 });
   }
   if (!(assets.caBytes instanceof Uint8Array) || !new TextDecoder().decode(assets.caBytes).includes("BEGIN CERTIFICATE")) {
     throw new Error("中心 CA 证书不可用");
@@ -157,8 +157,8 @@ export async function buildInstaller(installerBytes, { target, account, upgrade 
     ? "升级已安装节点时，解压后运行 " + entry + "，本机配置会保留。\n" +
       "如果旧版是手动运行的，把本包解压覆盖到旧目录，保留原 connector.json 和 credentials，再运行安装。\n"
     : "解压整个安装包后运行 " + entry + (installFiles.length ? "，确认系统授权后会立即启动并设置开机启动。\n" +
-      "已有相同节点时，自动补充或更新本次提供的平台资料，未提供的平台继续保留。\n" : "。\n") +
-      "凭据位于 credentials 目录，请只保存在可信设备。\n";
+      "重新安装同一节点时沿用本机商店凭据。\n" : "。\n") +
+      "节点连接后，在中心后台的 iOS 或 Android 标签页配置商店凭据。\n";
   const logGuide = "\n节点日志保存在 connector.json 同目录的 logs 文件夹，按小时分文件、最多保留七天。\n" +
     "Windows 安装后位于 C:\\Program Files\\Testflying Connector\\data\\logs；macOS 位于 /Library/Application Support/Testflying Connector/data/logs。\n" +
     "日志包含任务关联、上游调用步骤、状态、耗时和请求长度，不记录凭据、文案原文或图片。\n" +

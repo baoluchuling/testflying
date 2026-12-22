@@ -361,6 +361,9 @@ fn node_view(state: &ApiState, node: Connector) -> Value {
     value["appleReportConfigSupported"] = json!(state
         .transport
         .apple_report_config_supported(value["connectorId"].as_str().unwrap_or_default()));
+    value["shopCredentialSupported"] = json!(state
+        .transport
+        .shop_credential_supported(value["connectorId"].as_str().unwrap_or_default()));
     value["latestConnectorVersion"] = json!(latest);
     value["versionStatus"] = json!(version_status);
     value
@@ -374,6 +377,7 @@ fn business_node_view(state: &ApiState, node: Connector) -> Value {
             "latestConnectorVersion",
             "versionStatus",
             "appleReportConfigSupported",
+            "shopCredentialSupported",
             "upgradeLogsAvailable",
         ] {
             fields.remove(field);
@@ -545,6 +549,11 @@ async fn connect_ws(
         && headers
             .get("x-apple-report-open-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let shop_credential_supported = !screenshot
+        && integrations::require_https_headers(&headers).is_ok()
+        && headers
+            .get("x-shop-credential-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     if screenshot {
         integrations::require_https_headers(&headers)?;
     }
@@ -587,6 +596,7 @@ async fn connect_ws(
                         transport::RegistrationContext {
                             firebase_supported,
                             apple_report_config_supported,
+                            shop_credential_supported,
                             apple_report_open_supported,
                             store_reports_supported,
                             store_report_refresh_supported,
@@ -828,9 +838,16 @@ async fn write_store(
     execute(state, context, platform, identifier, operation, payload).await
 }
 
+#[derive(Deserialize)]
+struct InstallerQuery {
+    #[serde(default)]
+    bootstrap: bool,
+}
+
 async fn installer(
     State(state): State<Arc<ApiState>>,
     Path((id, target)): Path<(String, String)>,
+    Query(query): Query<InstallerQuery>,
 ) -> Result<Response> {
     let binary_name = match target.as_str() {
         "linux-amd64" | "linux-arm64" | "darwin-amd64" | "darwin-arm64" => "store-connector",
@@ -852,6 +869,22 @@ async fn installer(
     }
     if !node.enabled {
         return Err(StoreError::new(409, "connector_disabled", "Connector is disabled").into());
+    }
+    if query.bootstrap
+        && !matches!(
+            releases::status(
+                releases::node_version(&state.release_root, ConnectorKind::Store).as_deref(),
+                Some("0.2.23")
+            ),
+            "current" | "newer"
+        )
+    {
+        return Err(StoreError::new(
+            503,
+            "bootstrap_release_required",
+            "A Store Connector release supporting remote credentials is required",
+        )
+        .into());
     }
     let release = state.release_root.join(&target).join(binary_name);
     // Only an explicit, allowlisted release binary is read; no user-supplied path or executable.
