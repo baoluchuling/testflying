@@ -835,6 +835,27 @@ impl Gateway {
         }
     }
 
+    async fn send_google_report(
+        &self,
+        request: reqwest::RequestBuilder,
+        step: &'static str,
+    ) -> Result<Response> {
+        let response = self
+            .send_logged(request, Some(Platform::Android), step)
+            .await
+            .map_err(|_| {
+                report_error(
+                    502,
+                    "store_report_upstream_error",
+                    "Report provider connection failed",
+                )
+            })?;
+        if !response.status().is_success() {
+            return Err(provider_status(response.status()));
+        }
+        Ok(response)
+    }
+
     async fn google_storage_token(&self) -> Result<String> {
         let account = self
             .inner
@@ -855,7 +876,7 @@ impl Gateway {
             "scope":STORAGE_SCOPE,"aud":self.inner.config.google_token_url,"iat":now,"exp":now+3600}),
             &account.key).map_err(|_| credential("Cannot sign Google assertion"))?;
         let value: Value = read_json(
-            send(
+            self.send_google_report(
                 self.inner
                     .client
                     .post(&self.inner.config.google_token_url)
@@ -863,6 +884,7 @@ impl Gateway {
                         ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
                         ("assertion", assertion.as_str()),
                     ]),
+                "google_report_token",
             )
             .await?,
         )
@@ -916,7 +938,13 @@ impl Gateway {
         url.query_pairs_mut()
             .append_pair("fields", "name,size,generation");
         self.limit(Platform::Android).await?;
-        let response = match send(self.inner.client.get(url).bearer_auth(&token)).await {
+        let response = match self
+            .send_google_report(
+                self.inner.client.get(url).bearer_auth(&token),
+                "google_report_metadata",
+            )
+            .await
+        {
             Ok(response) => response,
             Err(error) if error.status == 404 => return Ok(Vec::new()),
             Err(error) => return Err(error),
@@ -1007,12 +1035,13 @@ impl Gateway {
                 self.limit(Platform::Android).await?;
                 let token = self.google_storage_token().await?;
                 (
-                    send(
+                    self.send_google_report(
                         self.inner
                             .client
                             .get(url)
                             .bearer_auth(token)
                             .header("accept-encoding", "gzip"),
+                        "google_report_download",
                     )
                     .await?,
                     None,
@@ -1095,6 +1124,98 @@ mod tests {
     use super::*;
     use axum::{extract::Query as Parameters, routing::get, Json, Router};
     use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn google_report_failures_log_stage_and_vendor_codes_without_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("connector.json");
+        std::fs::write(&config, "{}").unwrap();
+        let log = diagnostics::Log::for_config(&config, "test-node").unwrap();
+        let gateway =
+            Gateway::with_log(ProviderConfig::default(), None, Some(log.clone())).unwrap();
+        let mock = Router::new()
+            .route(
+                "/token",
+                axum::routing::post(|| async {
+                    (axum::http::StatusCode::UNAUTHORIZED, Json(json!({
+                        "error":"invalid_grant","error_description":"private-credential"
+                    })))
+                }),
+            )
+            .route(
+                "/object",
+                get(|| async {
+                    (axum::http::StatusCode::FORBIDDEN, Json(json!({
+                        "error":{"status":"PERMISSION_DENIED","errors":[{"reason":"accessDenied"}],
+                        "message":"private-credential lacks storage.objects.get on private-bucket"}
+                    })))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, mock).await.unwrap() });
+        let query = Query {
+            kind: Kind::GoogleConversionCountry,
+            period: "2026-11".into(),
+            granularity: None,
+            instance_id: None,
+            language: None,
+        };
+        let id = "12345678-1234-1234-1234-123456789abc";
+        let request_id = format!("store-report:{id}");
+        let stages = [
+            ("google_report_token", 401, Method::POST, "token"),
+            ("google_report_metadata", 403, Method::GET, "object"),
+            ("google_report_download", 403, Method::GET, "object"),
+        ];
+        for (step, _, method, path) in &stages {
+            let request = gateway
+                .inner
+                .client
+                .request(
+                    method.clone(),
+                    format!("http://{address}/{path}?key=private-query"),
+                )
+                .bearer_auth("private-token")
+                .body("private-assertion");
+            let error = diagnostics::report_scope(
+                &request_id,
+                "com.example.app",
+                "list",
+                diagnostics::report_query(&query, gateway.send_google_report(request, step)),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.status, 403);
+            assert_eq!(error.code, "store_report_access_denied");
+        }
+        server.abort();
+        let snapshot = log.latest_snapshot().unwrap();
+        let text =
+            std::fs::read_to_string(log.directory().join(snapshot["file"].as_str().unwrap()))
+                .unwrap();
+        assert!(!text.contains("private-"));
+        let errors: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .filter(|entry| entry["event"] == "upstream.error")
+            .collect();
+        assert_eq!(errors.len(), stages.len());
+        for (entry, (step, status, _, _)) in errors.iter().zip(stages) {
+            assert_eq!(entry["requestId"], id);
+            assert_eq!(entry["identifier"], "com.example.app");
+            assert_eq!(entry["reportType"], "storePerformanceCountry");
+            assert_eq!(entry["month"], "2026-11");
+            assert_eq!(entry["details"]["step"], step);
+            assert_eq!(entry["details"]["status"], status);
+        }
+        assert_eq!(errors[0]["details"]["vendor"]["code"], "invalid_grant");
+        assert_eq!(errors[1]["details"]["vendor"]["reason"], "accessDenied");
+        assert_eq!(
+            errors[2]["details"]["vendor"]["permission"],
+            "storage.objects.get"
+        );
+    }
 
     #[tokio::test]
     async fn queries_apple_download_reports_by_their_upstream_names() {

@@ -29,7 +29,13 @@ pub(super) fn summarize(bytes: &[u8]) -> Value {
         .and_then(|p| p.rsplit('.').next())
         .filter(|field| known_field(field));
     let classification = classify_message(&message);
-    json!({"code":code,"reason":reason,"field":field,"classification":classification})
+    let mut summary =
+        json!({"code":code,"reason":reason,"field":field,"classification":classification});
+    // Only emit fixed values. Google messages can also contain credentials and object URLs.
+    if message.contains("storage.objects.get") {
+        summary["permission"] = json!("storage.objects.get");
+    }
+    summary
 }
 
 fn summarize_apple(errors: &[Value]) -> Value {
@@ -229,6 +235,10 @@ fn known_code(code: &str) -> bool {
             | "badRequest"
             | "invalid"
             | "forbidden"
+            | "accessDenied"
+            | "insufficientPermissions"
+            | "unauthorized_client"
+            | "invalid_token"
             | "conditionNotMet"
             | "notFound"
             | "invalid_grant"

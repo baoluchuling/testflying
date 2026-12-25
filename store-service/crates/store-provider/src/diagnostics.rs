@@ -379,6 +379,37 @@ pub async fn catalog_scope<T>(
     CONTEXT.scope(meta, future).await
 }
 
+/// Report commands have their own transport ID and do not run inside a StoreRequest.
+pub async fn report_scope<T>(
+    request_id: &str,
+    identifier: &str,
+    operation: &'static str,
+    future: impl std::future::Future<Output = T>,
+) -> T {
+    let id = request_id
+        .strip_prefix("store-report:")
+        .unwrap_or(request_id);
+    let meta = Meta(json!({
+        "requestId": Meta::request_id(id),
+        "platform": Platform::Android,
+        "identifier": identifier,
+        "operation": operation,
+    }));
+    CONTEXT.scope(meta, future).await
+}
+
+pub async fn report_query<T>(
+    query: &crate::reports::Query,
+    future: impl std::future::Future<Output = T>,
+) -> T {
+    let mut meta = CONTEXT
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| Meta(json!({})));
+    meta.0["reportType"] = json!(query.kind.google_name());
+    meta.0["month"] = json!(query.period);
+    CONTEXT.scope(meta, future).await
+}
+
 pub(crate) struct HttpGuard {
     log: Option<Arc<Log>>,
     meta: Option<Meta>,
@@ -403,7 +434,12 @@ impl HttpGuard {
             .map(|b| b.as_bytes().map(|v| v.len() as u64))
             .unwrap_or(Some(0));
         let details = json!({"provider":platform,"step":step,"method":request.method().as_str(),
-            "pathTemplate":if matches!(step,"image_download"|"apple_image_chunk") {"/external-image".to_owned()} else {path_template(request.url().path())},
+            "pathTemplate":match step {
+                "image_download" | "apple_image_chunk" => "/external-image".to_owned(),
+                "google_report_token" => "/oauth/token".to_owned(),
+                "google_report_metadata" | "google_report_download" => "/storage/v1/b/{bucket}/o/{object}".to_owned(),
+                _ => path_template(request.url().path()),
+            },
             "contentLengthHeader":declared,"bodyBytes":body});
         let guard = Self {
             log,

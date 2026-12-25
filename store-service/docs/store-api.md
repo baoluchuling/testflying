@@ -1072,6 +1072,8 @@ STORE_API_TOKEN="$INTEGRATION_TOKEN" python3 examples/upload-image.py \
 
 新版在 `upstream.error` 中增加 `details.vendor`：仅提取允许的 Apple/Google/OAuth 标准错误码、标准字段名和固定原因分类（如 `changes_in_review`、`review_flag_required`、`app_not_published`、`permission_denied`）。错误正文最多读取 64 KiB，仅在内存分析，不记录原始 message/detail；无法识别时标记 `unclassified`。`errorBodyRead` 为 complete、truncated 或 incomplete。旧请求丢失的商店响应正文无法补回，下载文件也不能凭空确定其具体原因。
 
+商店节点 0.2.24 起，Google Play 报表实际访问上游时记录包名、报表类型、月份及节点请求 ID。`details.step` 区分获取令牌（`google_report_token`）、查询文件（`google_report_metadata`）和下载文件（`google_report_download`）。`details.status` 保留上游 HTTP 状态。Google 提及 `storage.objects.get` 时，`details.vendor.permission` 记录该固定权限名。用节点请求 ID 关联 `store.report` 时忽略其 `store-report:` 前缀。缓存命中和本地配置校验失败时没有上游请求。业务接口仍返回原错误码。
+
 从节点 `0.2.3` 起，Apple 标准命名空间内的错误子码按有界格式校验后保留，不再逐个枚举子码。例如 `FORBIDDEN.REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED`、`FORBIDDEN_ERROR.PLA_NOT_VALID` 不会被过滤为 null。`vendor.errors` 最多包含 8 条摘要，每条有 `code`、`codeStatus`（accepted／rejected／missing）、标准 `field`、`classification`、固定中文 `explanation`；`errorCount` 和 `errorsTruncated` 表示总数及是否省略后续条目。顶层 `code/field/classification` 继续对应首条错误，兼容原有读取方式。
 
 `explanationSource=local_classification` 表示说明由本地安全分类生成，**不是 Apple 原始消息**。`rawMessagesOmitted=true` 表示未记录原始 title/detail；应用名、文案、邮箱、URL、Token、密钥不会从这些消息进入日志。协议、密钥撤销、鉴权、权限及限流有独立原因；未识别原因仍保留合规子码并明确标记，不能仅凭 403 判断密钥损坏或协议异常。仍使用原有七天日志保留策略；旧节点需升级后重新请求才能取得新日志。

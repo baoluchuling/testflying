@@ -582,7 +582,7 @@ impl Gateway {
             .map_err(|_| upstream("Cannot build store request"))?;
         let mutation = request.method() != Method::GET
             && request.method() != Method::HEAD
-            && step != "oauth_token";
+            && !matches!(step, "oauth_token" | "google_report_token");
         let mut guard =
             diagnostics::HttpGuard::start(self.inner.log.clone(), platform, step, &request);
         let result = self.inner.client.execute(request).await;

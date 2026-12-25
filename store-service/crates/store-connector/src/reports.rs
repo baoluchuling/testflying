@@ -171,10 +171,20 @@ impl Executor {
             Action::Open { .. } => "open",
             Action::Read { .. } => "read",
         };
-        let result = tokio::time::timeout(
-            Duration::from_secs(110),
-            self.report_command(&request.store_report),
-        )
+        let result = tokio::time::timeout(Duration::from_secs(110), async {
+            let command = self.report_command(&request.store_report);
+            if scope.platform == Platform::Android {
+                store_provider::diagnostics::report_scope(
+                    &request.request_id,
+                    &scope.identifier,
+                    operation,
+                    command,
+                )
+                .await
+            } else {
+                command.await
+            }
+        })
         .await
         .unwrap_or_else(|_| {
             Err(StoreError::new(
@@ -341,9 +351,15 @@ impl Executor {
                         "Configure the Play Cloud Storage bucket for this Android account",
                     )
                 })?;
-                self.gateway_for(Platform::Android)
-                    .google_report_files(source, &scope.identifier, &query)
-                    .await?
+                store_provider::diagnostics::report_query(
+                    &query,
+                    self.gateway_for(Platform::Android).google_report_files(
+                        source,
+                        &scope.identifier,
+                        &query,
+                    ),
+                )
+                .await?
             }
         };
         let extension = download_extension(scope.platform);
@@ -413,9 +429,17 @@ impl Executor {
             .then(|| self.apple_analytics_token())
             .transpose()?;
         let mut file = File::from_std(tempfile::tempfile().map_err(|_| reports::local_error())?);
-        self.gateway_for(scope.platform)
-            .stage_report(scope, &segment, apple_token.as_deref(), &mut file)
-            .await?;
+        let stage = self.gateway_for(scope.platform).stage_report(
+            scope,
+            &segment,
+            apple_token.as_deref(),
+            &mut file,
+        );
+        if scope.platform == Platform::Android {
+            store_provider::diagnostics::report_query(&query, stage).await?;
+        } else {
+            stage.await?;
+        }
         let (file, size_bytes, _work) = if scope.platform == Platform::Android {
             let source = file.into_std().await;
             tokio::task::spawn_blocking(move || {
