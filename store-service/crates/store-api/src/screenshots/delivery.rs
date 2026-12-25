@@ -129,44 +129,6 @@ pub(super) async fn prepare(
     ))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn image_keys_use_independent_random_ids_and_two_character_shards() {
-        for prefix in ["", "store-studio", "nested/prefix"] {
-            let first = image_object_key(prefix);
-            let second = image_object_key(prefix);
-            assert_ne!(first, second);
-            let expected_prefix = if prefix.is_empty() {
-                "materials/".to_owned()
-            } else {
-                format!("{prefix}/materials/")
-            };
-            let suffix = first.strip_prefix(&expected_prefix).unwrap();
-            let (shard, filename) = suffix.split_once('/').unwrap();
-            let image_id = filename.strip_suffix(".png").unwrap();
-            assert!(digest(image_id, 32));
-            assert_eq!(shard, &image_id[..2]);
-            assert_eq!(Uuid::parse_str(image_id).unwrap().get_version_num(), 4);
-        }
-    }
-
-    #[test]
-    fn upload_ticket_cannot_outlive_its_job_lease() {
-        assert_eq!(ticket_lifetime(1300, 1000).unwrap(), 300);
-        assert_eq!(ticket_lifetime(2000, 1000).unwrap(), 300);
-        assert_eq!(ticket_lifetime(1025, 1000).unwrap(), 25);
-        assert_eq!(
-            ticket_lifetime(1000, 1000).unwrap_err().code,
-            "invalid_job_lease"
-        );
-        assert!(ticket_lifetime(999, 1000).is_err());
-        assert!(ticket_lifetime(-1, 1000).is_err());
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct CompleteInput {
@@ -263,4 +225,42 @@ pub(super) async fn complete(
             .registry
             .complete_screenshot_ticket(&id, &job, lease, &fingerprint, &result)?;
     Ok(Json(json!({"delivered":true,"result":result})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn image_keys_use_independent_random_ids_and_two_character_shards() {
+        for prefix in ["", "store-studio", "nested/prefix"] {
+            let first = image_object_key(prefix);
+            let second = image_object_key(prefix);
+            assert_ne!(first, second);
+            let expected_prefix = if prefix.is_empty() {
+                "materials/".to_owned()
+            } else {
+                format!("{prefix}/materials/")
+            };
+            let suffix = first.strip_prefix(&expected_prefix).unwrap();
+            let (shard, filename) = suffix.split_once('/').unwrap();
+            let image_id = filename.strip_suffix(".png").unwrap();
+            assert!(digest(image_id, 32));
+            assert_eq!(shard, &image_id[..2]);
+            assert_eq!(Uuid::parse_str(image_id).unwrap().get_version_num(), 4);
+        }
+    }
+
+    #[test]
+    fn upload_ticket_cannot_outlive_its_job_lease() {
+        assert_eq!(ticket_lifetime(1300, 1000).unwrap(), 300);
+        assert_eq!(ticket_lifetime(2000, 1000).unwrap(), 300);
+        assert_eq!(ticket_lifetime(1025, 1000).unwrap(), 25);
+        assert_eq!(
+            ticket_lifetime(1000, 1000).unwrap_err().code,
+            "invalid_job_lease"
+        );
+        assert!(ticket_lifetime(999, 1000).is_err());
+        assert!(ticket_lifetime(-1, 1000).is_err());
+    }
 }
