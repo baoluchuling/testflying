@@ -429,12 +429,8 @@ impl Executor {
             .then(|| self.apple_analytics_token())
             .transpose()?;
         let mut file = File::from_std(tempfile::tempfile().map_err(|_| reports::local_error())?);
-        let stage = self.gateway_for(scope.platform).stage_report(
-            scope,
-            &segment,
-            apple_token.as_deref(),
-            &mut file,
-        );
+        let gateway = self.gateway_for(scope.platform);
+        let stage = gateway.stage_report(scope, &segment, apple_token.as_deref(), &mut file);
         if scope.platform == Platform::Android {
             store_provider::diagnostics::report_query(&query, stage).await?;
         } else {
