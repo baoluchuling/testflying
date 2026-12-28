@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Unified Center API - Stores, Accounts, Nodes and Screenshots
-  version: '2026-12-15'
+  version: '2026-12-28'
   description: >-
     Android binary uploads are asynchronous and draft-only; no automatic review or mutation retries.
     Screenshot jobs are asynchronous, routed by exact platform/package bindings and retained for seven days.
@@ -79,7 +79,7 @@ components:
     playReportLanguage:
       name: language
       in: query
-      description: Only for storePerformanceClicksByLanguage. Match a language value in the configured CSV.
+      description: Only for storePerformanceClicksByLanguage. Match a language value in the CSV.
       schema: {type: string, minLength: 1, maxLength: 80}
     id:
       name: id
@@ -830,7 +830,7 @@ paths:
         - {$ref: '#/components/parameters/playReportLanguage'}
       responses:
         '200':
-          description: Apple report, decoded Google CSV, or one ZIP containing the requested reports.
+          description: Google promotionalContent always returns one ZIP with the available overview and promotional_content_id files. Other reports return a single Apple report, decoded Google CSV, or ZIP for multiple files.
           headers:
             Content-Disposition: {description: Attachment with the suggested filename., schema: {type: string}}
           content:

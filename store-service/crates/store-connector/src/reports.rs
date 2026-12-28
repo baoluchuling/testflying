@@ -403,13 +403,25 @@ impl Executor {
             .map(|(index, segment)| Entry {
                 info: FileInfo {
                     file_id: uuid::Uuid::new_v4().to_string(),
-                    file_name: format!(
-                        "{}-{}{}-{}.{extension}",
-                        query.kind.slug(),
-                        query.period,
-                        granularity,
-                        index + 1
-                    ),
+                    file_name: match &segment.origin {
+                        reports::Origin::Google { name, .. }
+                            if query.kind == reports::Kind::GooglePromotion =>
+                        {
+                            let dimension = if name.ends_with("_overview.csv") {
+                                "overview"
+                            } else {
+                                "promotional_content_id"
+                            };
+                            format!("google-promotion-{}-{dimension}.csv", query.period)
+                        }
+                        _ => format!(
+                            "{}-{}{}-{}.{extension}",
+                            query.kind.slug(),
+                            query.period,
+                            granularity,
+                            index + 1
+                        ),
+                    },
                     size_bytes: segment.size,
                     origin: segment.origin.clone(),
                 },

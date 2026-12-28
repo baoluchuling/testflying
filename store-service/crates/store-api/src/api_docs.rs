@@ -197,9 +197,9 @@ fn catalog() -> Value {
             "parameters":[{"name":"fileId","in":"path","required":true,"type":"string","format":"uuid"}],
             "contentTypes":{"ios":"application/gzip","android":"text/csv"}}),
         json!({"id":"query-and-download-store-reports","group":"reports","method":"GET","path":format!("{APP}/reports/download"),
-            "summary":"按应用和期间查询并下载报表，单文件直接返回，多文件打包为 ZIP",
+            "summary":"按应用和期间查询并下载报表，Google 推广活动始终返回 ZIP，其他报表单文件直接返回，多文件打包为 ZIP",
             "authentication":["integrationToken","businessToken"],"parameters":report_query,
-            "contentTypes":{"single":{"ios":"application/gzip","android":"text/csv"},"multiple":"application/zip"},
+            "contentTypes":{"single":{"ios":"application/gzip","android":"text/csv"},"multiple":"application/zip","promotionalContent":"application/zip"},
             "emptyError":{"status":404,"code":"store_report_empty"},"maxArchiveReportBytes":reports::MAX_ARCHIVE_REPORT_BYTES}),
     ]);
     endpoints.push(json!({"id":"list-connectors","group":"node","method":"GET",
@@ -250,7 +250,7 @@ fn catalog() -> Value {
         "appleImages":"上传 Asset Library 并提交uploaded=true后替换placements和排序，不等待processing；多步写入非事务，不自动重放"
     });
     json!({
-        "schemaVersion":1,"contractVersion":"2026-12-15","title":"中心统一接口文档：商店、账号、节点与截图任务",
+        "schemaVersion":1,"contractVersion":"2026-12-28","title":"中心统一接口文档：商店、账号、节点与截图任务",
         "scope":"center-api-contract","requiresConnectorUpgrade":true,
         "description":"中心公开接口契约；不是对节点在线状态、本地平台配置或商店账号权限的实时探测",
         "authentication":{"integrationToken":{"transport":["https"],"header":"Authorization: Bearer INTEGRATION_TOKEN"},
@@ -269,10 +269,12 @@ fn catalog() -> Value {
             "apple":{"format":"txt.gz","list":"data","downloadField":"attributes.url","period":"Apple processingDate","requiresExistingOngoingRequest":true,"customProductPages":"Detailed",
                 "instances":{"path":format!("{APP}/reports/instances"),"minimumStoreConnectorVersion":"0.2.20","nextPage":"links.next","download":"data[].links.download"}},
             "google":{"format":"csv","list":"items","downloadField":"mediaLink","period":"YYYY-MM","catalogCacheSeconds":store_provider::reports::CACHE_SECONDS,
-                "customListingRequiresVerifiedObject":true,"promotionRequiresConfiguredObject":true,
-                "clicksByLanguage":{"reportType":"storePerformanceClicksByLanguage","minimumStoreConnectorVersion":"0.2.22","requiresConfiguredObject":true,"optionalLanguage":true},
+                "customListingRequiresVerifiedObject":true,"promotionRequiresConfiguredObject":false,
+                "automaticObjectDiscovery":{"minimumStoreConnectorVersion":"0.2.27","reportTypes":["promotionalContent","customStoreListing","storePerformanceClicksByLanguage"]},
+                "promotion":{"reportType":"promotionalContent","downloadFormat":"application/zip","files":["overview","promotional_content_id"]},
+                "clicksByLanguage":{"reportType":"storePerformanceClicksByLanguage","minimumStoreConnectorVersion":"0.2.22","requiresConfiguredObject":false,"optionalLanguage":true},
                 "sourceAdminPath":"/v1/accounts/{accountId}/report-source","sourceSetupPath":"/connector-setup/api/accounts/{accountId}/report-source",
-                "sourceMethods":["GET","PUT"],"sourceFields":["bucket","promotionObject","customListingObject","clicksObject"]}},
+                "sourceMethods":["GET","PUT"],"sourceFields":["bucket"],"legacySourceFields":["promotionObject","customListingObject","clicksObject"]}},
         "screenshots":screenshot_contract,
         "androidDirectoryManagement":{
             "platforms":["android"],"authentication":["adminToken","setupSession"],

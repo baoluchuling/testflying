@@ -603,6 +603,7 @@ async fn download_matching_reports(
     refresh: bool,
 ) -> Result<Response> {
     let name = format!("{}-{}.zip", query.kind.slug(), query.period);
+    let always_zip = query.kind == report::Kind::GooglePromotion;
     let access = ReportAccess::new(state, context, platform, identifier)?;
     let files = access.list_files(query, refresh).await?;
     match files.as_slice() {
@@ -612,7 +613,7 @@ async fn download_matching_reports(
             "No report files are available for the requested period",
         )
         .into()),
-        [file] => Ok(access.open(file.file_id.clone()).await?.into_response()),
+        [file] if !always_zip => Ok(access.open(file.file_id.clone()).await?.into_response()),
         _ => archive::download(&access, &name, files).await,
     }
 }

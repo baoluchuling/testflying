@@ -75,7 +75,7 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
     assert!(!raw.contains("refresh-download"));
     let catalog: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(catalog["schemaVersion"], 1);
-    assert_eq!(catalog["contractVersion"], "2026-12-15");
+    assert_eq!(catalog["contractVersion"], "2026-12-28");
     assert_eq!(
         catalog["sync"]["releaseNotes"]["field"],
         "metadata.releaseNotes"
@@ -171,6 +171,14 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "application/zip"
     );
     assert_eq!(download_reports["emptyError"]["code"], "store_report_empty");
+    assert_eq!(
+        download_reports["contentTypes"]["promotionalContent"],
+        "application/zip"
+    );
+    assert_eq!(
+        catalog["storeReports"]["google"]["automaticObjectDiscovery"]["minimumStoreConnectorVersion"],
+        "0.2.27"
+    );
     assert_eq!(catalog["storeReports"]["cache"]["querySeconds"], 21600);
     assert_eq!(catalog["storeReports"]["cache"]["fileSeconds"], 21600);
     assert_eq!(

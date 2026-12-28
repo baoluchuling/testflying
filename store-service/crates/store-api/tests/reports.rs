@@ -222,6 +222,7 @@ async fn exercise_report_routes(refresh_supported: bool) {
     let apple_part_id = uuid::Uuid::new_v4().to_string();
     let failed_part_id = uuid::Uuid::new_v4().to_string();
     let google_id = uuid::Uuid::new_v4().to_string();
+    let promotion_id = uuid::Uuid::new_v4().to_string();
     let worker = tokio::spawn(async move {
         while let Some(Ok(message)) = socket.next().await {
             let plain = match message {
@@ -281,6 +282,15 @@ async fn exercise_report_routes(refresh_supported: bool) {
             };
             let mut failed = second.clone();
             failed.file_id = failed_part_id.clone();
+            let promotion = FileInfo {
+                file_id: promotion_id.clone(),
+                file_name: "promotional_content_id.csv".into(),
+                size_bytes: bytes.len() as u64,
+                origin: Origin::Google {
+                    name: "stats/promotional_content/fixture_promotional_content_id.csv".into(),
+                    generation: "123456".into(),
+                },
+            };
             let (status, body) = match command.action {
                 Action::List { query } => {
                     let files = if scope.platform == Platform::Ios {
@@ -294,6 +304,12 @@ async fn exercise_report_routes(refresh_supported: bool) {
                             "2026-11-28" => vec![info, failed],
                             "2026-11-27" => vec![],
                             _ => vec![info],
+                        }
+                    } else if query.kind == Kind::GooglePromotion {
+                        match query.period.as_str() {
+                            "2026-10" => vec![promotion],
+                            "2026-11" => vec![info, promotion],
+                            _ => vec![],
                         }
                     } else {
                         vec![FileInfo {
@@ -343,6 +359,9 @@ async fn exercise_report_routes(refresh_supported: bool) {
                 Action::Open { file_id: id } if id == apple_part_id => {
                     (200, json!({"file":second}))
                 }
+                Action::Open { file_id: id } if id == promotion_id => {
+                    (200, json!({"file":promotion}))
+                }
                 Action::Open { file_id: id } => {
                     assert_eq!(&id, file_id);
                     (200, json!({"file":info}))
@@ -352,7 +371,7 @@ async fn exercise_report_routes(refresh_supported: bool) {
                     offset,
                     length,
                 } => {
-                    assert!(&id == file_id || id == apple_part_id);
+                    assert!(&id == file_id || id == apple_part_id || id == promotion_id);
                     let bytes = if id == apple_part_id {
                         &second_bytes
                     } else {
@@ -462,6 +481,28 @@ async fn exercise_report_routes(refresh_supported: bool) {
         );
         assert_eq!(headers[header::CONTENT_LENGTH], expected.len().to_string());
         assert_eq!(body, expected);
+    }
+    for (month, count) in [(10, 1), (11, 2), (12, 0)] {
+        let path = format!("/v1/store-management/apps/android/{APP}/reports/download?reportType=promotionalContent&month=2026-{month}");
+        let (status, headers, body) = call(&app, "GET", &path, CLIENT, Value::Null).await;
+        if count == 0 {
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+                "store_report_empty"
+            );
+            continue;
+        }
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
+        let mut zip = zip::ZipArchive::new(Cursor::new(body)).unwrap();
+        assert_eq!(zip.len(), count);
+        let mut csv = Vec::new();
+        zip.by_index(count - 1)
+            .unwrap()
+            .read_to_end(&mut csv)
+            .unwrap();
+        assert_eq!(csv, expected);
     }
     let instances = format!("/v1/store-management/apps/ios/{APP}/reports/instances?filter%5Bname%5D=App+Downloads+Detailed&limit=1");
     let (status, _, body) = call(&app, "GET", &instances, CLIENT, Value::Null).await;

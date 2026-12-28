@@ -1,6 +1,6 @@
 # 中心统一接口文档
 
-外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **32 个核心接口：14 个商店业务／任务查询接口、2 个安装包接口、4 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-15`。
+外部后台用同一枚接入 Token 查询账号、应用和节点、调用商店和截图任务。本文统一覆盖 **32 个核心接口：14 个商店业务／任务查询接口、2 个安装包接口、4 个报表接口、2 个商店节点查询／绑定接口、6 个截图节点／任务接口、4 个账号查询／绑定接口**，另附 4 个图片／安装包文件上传配套接口与管理员接口。契约版本：`2026-12-28`。
 
 ## 在线获取文档和功能目录
 
@@ -13,7 +13,7 @@ Authorization: Bearer INTEGRATION_TOKEN
 
 | format 参数 | 响应类型 | 内容 |
 |---|---|---|
-| 省略或 json | application/json | schemaVersion、contractVersion、28 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、storeReports、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
+| 省略或 json | application/json | schemaVersion、contractVersion、32 个核心接口的 endpoints、4 个配套 uploadEndpoints、androidBinaryUploads、storeReports、accounts、screenshots、imageQuery、sync、iosVersions、forwarding、limitations 及完整 Markdown 文档 |
 | markdown | text/markdown | 本文完整内容 |
 | openapi | application/yaml | 可导入工具的完整 OpenAPI 定义 |
 
@@ -1399,7 +1399,8 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 查询结果 | 返回 |
 | --- | --- |
 | 1 个 Apple 分片 | Apple 原始 `.txt.gz`，`application/gzip` |
-| 1 个 Google 对象 | `text/csv`。节点解压 gzip，按语言的新版点击报表返回校验或筛选后的 UTF-8 CSV |
+| Google 推广活动有 1 或 2 个文件 | `application/zip`，包含当月可用的总览、活动明细，文件名分别带 `overview`、`promotional_content_id` |
+| 其他 Google 报表有 1 个对象 | `text/csv`。节点解压 gzip，按语言的新版点击报表返回校验或筛选后的 UTF-8 CSV |
 | 多个文件 | `application/zip`，包含全部原始文件，ZIP 内文件名加序号区分 |
 | 无可用文件 | HTTP 404，`store_report_empty` |
 
@@ -1462,13 +1463,22 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | --- | --- |
 | storePerformanceCountry | 旧版商店获客转化 CSV，按国家或地区 |
 | storePerformanceTrafficSource | 旧版商店获客转化 CSV，按流量来源 |
-| storePerformanceClicksByLanguage | 新版商店页点击 CSV，需配置含语言和点击指标的实际对象路径，商店节点需 0.2.22 |
-| promotionalContent | 推广活动月报 CSV，需配置实际对象路径 |
-| customStoreListing | 已确认存在于 Play Bucket 的自定义商店页 CSV，需配置实际对象路径 |
+| storePerformanceClicksByLanguage | 新版商店页点击 CSV，支持按语言筛选 |
+| promotionalContent | 推广活动月报，自动查询总览和活动明细 |
+| customStoreListing | 自定义商店页 CSV |
 
-旧版 CSV 的获客转化率与 Play Console 新版点击率使用不同口径。Google 公布了旧版获客 CSV 的国家、流量来源对象命名。只有在 Play Bucket 确认存在对应导出时，才配置自定义商店页或新版点击对象路径。新版点击报表可选传 `language`，按 CSV 中原有的语言代码或名称匹配，忽略大小写。省略返回所有语言，无匹配时返回表头。其他报表不接受这个参数。新版点击 CSV 由节点校验列并输出 UTF-8，结果沿用六小时缓存。
+商店节点 0.2.27 起只需 Bucket 和原有服务账号。推广活动按包名及月份直接查询两个对象。自定义商店页和按语言点击按包名及月份列出匹配文件，需要对象列表读取权限。旧版 CSV 的获客转化率与 Play Console 新版点击率使用不同口径。新版点击报表可选传 `language`，按 CSV 中原有的语言代码或名称匹配，忽略大小写。省略返回所有语言，无匹配时返回表头。其他报表不接受这个参数。新版点击 CSV 由节点校验列并输出 UTF-8，结果沿用六小时缓存。
 
 `GET /v1/store-management/apps/android/com.example.demo/reports/download?reportType=storePerformanceClicksByLanguage&month=2026-11&language=en-US`
+
+推广活动和自定义商店页的下载示例
+
+```http
+GET /v1/store-management/apps/android/com.example.demo/reports/download?reportType=promotionalContent&month=2026-11
+GET /v1/store-management/apps/android/com.example.demo/reports/download?reportType=customStoreListing&month=2026-11
+```
+
+推广活动下载只要有文件就返回 ZIP。外部按文件名识别总览和活动明细。若通过列表中的 `mediaLink` 下载单个对象，仍返回 CSV。两种文件均缺失时，列表返回空数组，合一下载返回 `404 store_report_empty`。
 
 ~~~json
 {
@@ -1495,15 +1505,12 @@ Duo 的 `items` 示例（其他外层字段不变）：
 
 在「节点管理」打开对应商店节点的「安装」，选择「Google Play 报表」。Bucket 名称从 Play Console 报表下载位置复制，例如 pubsite_prod_rev_123456。它独立于服务账号 JSON，由中心按 Android 账号保存。节点用原有服务账号的 Cloud Storage 只读权限读取。保存配置后请求即使用新值。
 
-管理员也可以 GET / PUT /v1/accounts/{accountId}/report-source，后台会话对应 /connector-setup/api/accounts/{accountId}/report-source。GET 返回 source。PUT 完整替换 source。source 为 null 时清除配置。可选路径是 Bucket 内的 stats/ CSV 对象名，包含 {packageName} 和 {yyyyMM}，应从实际导出对象确认。
+管理员也可以 GET / PUT /v1/accounts/{accountId}/report-source，后台会话对应 /connector-setup/api/accounts/{accountId}/report-source。GET 返回 source。PUT 完整替换 source。source 为 null 时清除配置。旧版自定义商店页和点击路径仍可作为指定对象使用。
 
 ~~~json
 {
   "source": {
-    "bucket": "pubsite_prod_rev_123456",
-    "promotionObject": null,
-    "customListingObject": null,
-    "clicksObject": null
+    "bucket": "pubsite_prod_rev_123456"
   }
 }
 ~~~
@@ -1517,7 +1524,8 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 409 | apple_report_request_required | 由 Apple Admin 初始化该应用的 ONGOING 报表 |
 | 409 | apple_report_app_id_unavailable | 刷新当前账号的应用列表 |
 | 409 | google_report_bucket_unconfigured | 在 Android 账号设置中填写 Bucket |
-| 409 | google_report_object_unconfigured | 配置该报表的实际 CSV 对象路径 |
+| 409 | google_report_object_unconfigured | 旧版节点需要手动指定路径，升级至 0.2.27 可自动查找 |
+| 413 | store_report_too_many_files | 匹配的报表文件或查询页数超过上限 |
 | 502 | google_clicks_invalid_csv | 确认 CSV 含语言列和新版点击数或点击率列 |
 | 409 | store_report_busy | 节点正在准备报表，稍后重试 |
 | 404 | store_report_unavailable | 链接已失效或文件已变化，重新查询列表 |

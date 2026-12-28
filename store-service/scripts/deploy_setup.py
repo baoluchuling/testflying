@@ -603,6 +603,8 @@ if """ + repr(restart_center) + """ :
             direct_report_path = report_prefix + "/download"
             apple_instances_path = report_prefix + "/instances"
             report_catalog_source = center_source("crates/store-api/src/api_docs.rs")
+            auto_reports = b'"automaticObjectDiscovery"' in report_catalog_source
+            contract_version = "2026-12-28" if auto_reports else "2026-12-15"
             direct_reports = b'"query-and-download-store-reports"' in report_catalog_source
             apple_instances = b'"list-apple-report-instances"' in report_catalog_source
             expected_report_routes = {("GET", report_prefix), ("GET", report_prefix + "/{fileId}")}
@@ -632,8 +634,14 @@ if """ + repr(restart_center) + """ :
             for scheme in ("http", "https"):
                 status, body = request(docs, snapshot["token"], scheme=scheme)
                 catalog = json.loads(body)
-                check(status == 200 and catalog["contractVersion"] == "2026-12-15",
+                check(status == 200 and catalog["contractVersion"] == contract_version,
                       scheme + " business-token documentation available")
+                if auto_reports:
+                    google = catalog["storeReports"]["google"]
+                    check(google["promotion"]["downloadFormat"] == "application/zip"
+                          and google["automaticObjectDiscovery"]["minimumStoreConnectorVersion"] == "0.2.27"
+                          and google["sourceFields"] == ["bucket"],
+                          scheme + " Google Play automatic paths and promotional ZIP documented")
                 check(catalog["sync"]["multiLocaleSync"]["android"]["commitCount"] == 1
                       and catalog["sync"]["multiLocaleSync"]["minimumStoreConnectorVersion"] == "0.2.9"
                       and catalog["sync"]["multiLocaleSync"]["platforms"] == ["ios","android"]
@@ -844,7 +852,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
                       "actualStoreAccountsUsed": False,
                       "storeNodeUpgrades": {"verificationMode": "read-only administrator GET",
                                             "overviewShapeVerified": True, "upgradeRequestsCreatedByChecks": 0},
-                      "apiDocumentation": {"contractVersion": "2026-12-15", "coreEndpoints": core_endpoint_count, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
+                      "apiDocumentation": {"contractVersion": contract_version, "coreEndpoints": core_endpoint_count, "uploadHelpers": 4, "formats": ["json", "markdown", "openapi"],
                                            "existingIntegrationTokenVerified": bool(existing_token)},
                       "cleanup": "See the supervisor cleanup report for this runId"}
             if account_migration is not None:

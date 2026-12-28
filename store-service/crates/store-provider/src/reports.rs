@@ -963,47 +963,120 @@ impl Gateway {
     ) -> Result<Vec<Segment>> {
         source.validate()?;
         let month = query.period.replace('-', "");
-        let name = match query.kind {
-            Kind::GoogleConversionCountry => format!(
+        let token = self.google_storage_token().await?;
+        let names = match query.kind {
+            Kind::GoogleConversionCountry => vec![format!(
                 "stats/store_performance/store_performance_{identifier}_{month}_country.csv"
-            ),
-            Kind::GoogleConversionTrafficSource => format!(
+            )],
+            Kind::GoogleConversionTrafficSource => vec![format!(
                 "stats/store_performance/store_performance_{identifier}_{month}_traffic_source.csv"
-            ),
-            Kind::GoogleClicksByLanguage => configured_object(
-                source.clicks_object.as_deref(),
-                "store listing clicks by language",
-                identifier,
-                &month,
-            )?,
-            Kind::GoogleCustomListing => configured_object(
-                source.custom_listing_object.as_deref(),
-                "custom listing",
-                identifier,
-                &month,
-            )?,
-            Kind::GooglePromotion => configured_object(
-                source.promotion_object.as_deref(),
-                "promotional content",
-                identifier,
-                &month,
-            )?,
+            )],
+            Kind::GooglePromotion => promotion_names(identifier, &month).to_vec(),
+            Kind::GoogleClicksByLanguage | Kind::GoogleCustomListing => {
+                self.store_listing_names(source, identifier, &month, query.kind, &token)
+                    .await?
+            }
             _ => return Err(malformed()),
         };
-        let token = self.google_storage_token().await?;
-        let mut url = google_object_url(&source.bucket, &name)?;
+        let mut files = Vec::new();
+        for name in names {
+            if let Some(segment) = self.google_report_metadata(source, &name, &token).await? {
+                files.push(segment);
+            }
+        }
+        Ok(files)
+    }
+
+    async fn store_listing_names(
+        &self,
+        source: &PlaySource,
+        identifier: &str,
+        month: &str,
+        kind: Kind,
+        token: &str,
+    ) -> Result<Vec<String>> {
+        let template = match kind {
+            Kind::GoogleClicksByLanguage => &source.clicks_object,
+            Kind::GoogleCustomListing => &source.custom_listing_object,
+            _ => return Err(malformed()),
+        };
+        if let Some(template) = template {
+            return Ok(vec![configured_object(template, identifier, month)]);
+        }
+        if !identifier
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
+            return Err(malformed());
+        }
+        let mut names = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..32 {
+            let mut url = google_objects_url(&source.bucket)?;
+            url.query_pairs_mut()
+                .append_pair("prefix", "stats/")
+                .append_pair("matchGlob", &format!("stats/**{identifier}*{month}*.csv"))
+                .append_pair("fields", "items(name),nextPageToken")
+                .append_pair("maxResults", "1000");
+            if let Some(page_token) = &cursor {
+                url.query_pairs_mut().append_pair("pageToken", page_token);
+            }
+            self.limit(Platform::Android).await?;
+            let response = self
+                .send_google_report(
+                    self.inner.client.get(url).bearer_auth(token),
+                    "google_stats_list",
+                )
+                .await?;
+            let page: StatsPage = read_json(response).await?;
+            for item in page.items {
+                if matches_listing(&item.name, identifier, month, kind) {
+                    names.push(item.name);
+                }
+            }
+            if names.len() > 200 {
+                return Err(report_error(
+                    413,
+                    "store_report_too_many_files",
+                    "Too many report files",
+                ));
+            }
+            match page.next_page_token {
+                None => return Ok(names),
+                Some(next)
+                    if !next.is_empty() && next.len() <= 4096 && cursor.as_ref() != Some(&next) =>
+                {
+                    cursor = Some(next);
+                }
+                _ => return Err(malformed()),
+            }
+        }
+        Err(report_error(
+            413,
+            "store_report_too_many_files",
+            "Too many report pages",
+        ))
+    }
+
+    async fn google_report_metadata(
+        &self,
+        source: &PlaySource,
+        name: &str,
+        token: &str,
+    ) -> Result<Option<Segment>> {
+        let mut url = google_object_url(&source.bucket, name)?;
         url.query_pairs_mut()
             .append_pair("fields", "name,size,generation");
         self.limit(Platform::Android).await?;
         let response = match self
             .send_google_report(
-                self.inner.client.get(url).bearer_auth(&token),
+                self.inner.client.get(url).bearer_auth(token),
                 "google_report_metadata",
             )
             .await
         {
             Ok(response) => response,
-            Err(error) if error.status == 404 => return Ok(Vec::new()),
+            Err(error) if error.status == 404 => return Ok(None),
             Err(error) => return Err(error),
         };
         let item: GoogleObject = read_json(response).await?;
@@ -1027,13 +1100,13 @@ impl Gateway {
                 "Report file exceeds 128 MiB",
             ));
         }
-        Ok(vec![Segment {
+        Ok(Some(Segment {
             origin: Origin::Google {
                 name: item.name,
                 generation: item.generation,
             },
             size,
-        }])
+        }))
     }
 
     pub async fn stage_report(
@@ -1121,22 +1194,48 @@ struct GoogleObject {
     generation: String,
 }
 
-fn configured_object(
-    template: Option<&str>,
-    label: &str,
-    identifier: &str,
-    month: &str,
-) -> Result<String> {
-    let template = template.ok_or_else(|| {
-        StoreError::new(
-            409,
-            "google_report_object_unconfigured",
-            format!("Configure the Play Cloud Storage object path for {label} reports"),
-        )
-    })?;
-    Ok(template
+fn configured_object(template: &str, identifier: &str, month: &str) -> String {
+    template
         .replace("{packageName}", identifier)
-        .replace("{yyyyMM}", month))
+        .replace("{yyyyMM}", month)
+}
+
+fn promotion_names(identifier: &str, month: &str) -> [String; 2] {
+    ["overview", "promotional_content_id"].map(|dimension| {
+        format!("{PROMOTION_PREFIX}promotional_content_{identifier}_{month}_{dimension}.csv")
+    })
+}
+
+fn matches_listing(name: &str, identifier: &str, month: &str, kind: Kind) -> bool {
+    if !app_csv(name, identifier) || name.starts_with(PROMOTION_PREFIX) {
+        return false;
+    }
+    let Some((prefix, suffix)) = name.split_once(identifier) else {
+        return false;
+    };
+    let Some((before, after)) = suffix.split_once(month) else {
+        return false;
+    };
+    if !before.ends_with(['_', '-', '/']) || !after.starts_with(['_', '-', '.', '/']) {
+        return false;
+    }
+    let descriptor = format!("{prefix}{before}{after}")
+        .to_ascii_lowercase()
+        .replace('-', "_");
+    let custom = descriptor.contains("custom_store_listing")
+        || descriptor.contains("custom_listing")
+        || descriptor.contains("custom_store_page");
+    match kind {
+        Kind::GoogleCustomListing => custom,
+        Kind::GoogleClicksByLanguage => {
+            !custom
+                && descriptor.contains("language")
+                && (descriptor.contains("click")
+                    || descriptor.contains("store_performance")
+                    || descriptor.contains("store_listing"))
+        }
+        _ => false,
+    }
 }
 
 #[derive(Deserialize)]
@@ -1565,16 +1664,39 @@ mod tests {
         );
         assert!(signed_apple_url("https://s3.amazonaws.com.other.test/object").is_err());
         let name = configured_object(
-            Some("stats/promo_{packageName}_{yyyyMM}.csv"),
-            "promotion",
+            "stats/promo_{packageName}_{yyyyMM}.csv",
             "com.example.app",
             "202611",
-        )
-        .unwrap();
+        );
         let url = google_object_url("pubsite_prod_123", &name).unwrap();
         assert!(url
             .path()
             .ends_with("/o/stats%2Fpromo_com.example.app_202611.csv"));
-        assert!(configured_object(None, "promotion", "com.example.app", "202611").is_err());
+    }
+
+    #[test]
+    fn monthly_play_objects_are_scoped_to_app_and_report() {
+        let app = "com.example.app";
+        let month = "202611";
+        assert_eq!(promotion_names(app, month), [
+            "stats/promotional_content/promotional_content_com.example.app_202611_overview.csv",
+            "stats/promotional_content/promotional_content_com.example.app_202611_promotional_content_id.csv",
+        ]);
+        let clicks = Kind::GoogleClicksByLanguage;
+        let custom = Kind::GoogleCustomListing;
+        let language =
+            "stats/store_performance/store_performance_com.example.app_202611_language.csv";
+        let listing = "stats/custom_store_listing/custom_store_listing_com.example.app_202611.csv";
+        assert!(matches_listing(language, app, month, clicks));
+        assert!(matches_listing(listing, app, month, custom));
+        assert!(!matches_listing(listing, app, month, clicks));
+        assert!(!matches_listing(language, "com.example", month, clicks));
+        assert!(!matches_listing(language, app, "202610", clicks));
+        assert!(!matches_listing(
+            "stats/store_performance/store_performance_com.example.app_202611_country.csv",
+            app,
+            month,
+            clicks
+        ));
     }
 }
