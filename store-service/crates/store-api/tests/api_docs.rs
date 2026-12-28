@@ -176,7 +176,8 @@ async fn api_document_contract_is_complete_without_nodes_and_formats_match() {
         "application/zip"
     );
     assert_eq!(
-        catalog["storeReports"]["google"]["automaticObjectDiscovery"]["minimumStoreConnectorVersion"],
+        catalog["storeReports"]["google"]["automaticObjectDiscovery"]
+            ["minimumStoreConnectorVersion"],
         "0.2.27"
     );
     assert_eq!(catalog["storeReports"]["cache"]["querySeconds"], 21600);
