@@ -319,6 +319,7 @@ pub struct Command {
     deny_unknown_fields
 )]
 pub enum Action {
+    GoogleStats,
     List {
         query: Query,
     },
@@ -348,7 +349,7 @@ impl Action {
         match self {
             Self::AppleInstances { .. } => true,
             Self::List { query } | Self::Refresh { query } => query.instance_id.is_some(),
-            Self::Open { .. } | Self::Read { .. } => false,
+            Self::GoogleStats | Self::Open { .. } | Self::Read { .. } => false,
         }
     }
 }
@@ -898,6 +899,43 @@ impl Gateway {
         Ok(token.to_owned())
     }
 
+    /// List metadata only. Keep page tokens and other applications' files on the node.
+    pub async fn google_stats(&self, source: &PlaySource, identifier: &str) -> Result<GoogleStats> {
+        source.validate()?;
+        let token = self.google_storage_token().await?;
+        let mut stats = GoogleStats::default();
+        let mut cursor: Option<String> = None;
+        for _ in 0..32 {
+            let mut url = google_objects_url(&source.bucket)?;
+            url.query_pairs_mut()
+                .append_pair("prefix", "stats/")
+                .append_pair("fields", "items(name),nextPageToken")
+                .append_pair("maxResults", "1000");
+            if let Some(page_token) = &cursor {
+                url.query_pairs_mut().append_pair("pageToken", page_token);
+            }
+            self.limit(Platform::Android).await?;
+            let response = self
+                .send_google_report(
+                    self.inner.client.get(url).bearer_auth(&token),
+                    "google_stats_list",
+                )
+                .await?;
+            let page: StatsPage = read_json(response).await?;
+            stats.add_page(identifier, &page)?;
+            match page.next_page_token {
+                None => return Ok(stats),
+                Some(next)
+                    if !next.is_empty() && next.len() <= 4096 && cursor.as_ref() != Some(&next) =>
+                {
+                    cursor = Some(next);
+                }
+                _ => return Err(malformed()),
+            }
+        }
+        Err(stats_limit())
+    }
+
     pub async fn google_report_files(
         &self,
         source: &PlaySource,
@@ -1082,9 +1120,83 @@ fn configured_object(
         .replace("{yyyyMM}", month))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatsPage {
+    #[serde(default)]
+    items: Vec<StatsObject>,
+    next_page_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StatsObject {
+    name: String,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GoogleStats {
+    pub files: Vec<String>,
+    pub promotion_candidates: Vec<String>,
+}
+
+fn stats_limit() -> StoreError {
+    report_error(
+        413,
+        "google_stats_limit",
+        "Report directory exceeds the discovery limit",
+    )
+}
+
+fn app_csv(name: &str, identifier: &str) -> bool {
+    name.starts_with("stats/")
+        && name.ends_with(".csv")
+        && name.len() <= 512
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+        && !name.split('/').any(|s| matches!(s, "" | "." | ".."))
+        && name.match_indices(identifier).any(|(start, _)| {
+            let before = name.as_bytes()[..start].last();
+            let after = name.as_bytes().get(start + identifier.len());
+            matches!(before, Some(b'/' | b'_' | b'-')) && matches!(after, Some(b'/' | b'_' | b'-'))
+        })
+}
+
+impl GoogleStats {
+    fn add_page(&mut self, identifier: &str, page: &StatsPage) -> Result<()> {
+        for item in &page.items {
+            let name = &item.name;
+            if !app_csv(name, identifier) {
+                continue;
+            }
+            if self.files.len() >= 1000 {
+                return Err(stats_limit());
+            }
+            if name.starts_with("stats/promotional_content/") {
+                self.promotion_candidates.push(name.clone());
+            }
+            self.files.push(name.clone());
+        }
+        Ok(())
+    }
+
+    pub fn valid_for(&self, identifier: &str) -> bool {
+        self.files.len() <= 1000
+            && self.files.iter().all(|name| app_csv(name, identifier))
+            && self.promotion_candidates.iter().eq(self
+                .files
+                .iter()
+                .filter(|name| name.starts_with("stats/promotional_content/")))
+    }
+}
+
+fn google_objects_url(bucket: &str) -> Result<Url> {
+    Url::parse(&format!("{STORAGE_ORIGIN}/storage/v1/b/{bucket}/o")).map_err(|_| malformed())
+}
+
 fn google_object_url(bucket: &str, name: &str) -> Result<Url> {
-    let mut url = Url::parse(&format!("{STORAGE_ORIGIN}/storage/v1/b/{bucket}/o"))
-        .map_err(|_| malformed())?;
+    let mut url = google_objects_url(bucket)?;
     url.path_segments_mut().map_err(|_| malformed())?.push(name);
     Ok(url)
 }
@@ -1124,6 +1236,28 @@ mod tests {
     use super::*;
     use axum::{extract::Query as Parameters, routing::get, Json, Router};
     use std::collections::HashMap;
+
+    #[test]
+    fn stats_pages_only_return_matching_application_csv_files() {
+        let mut stats = GoogleStats::default();
+        for page in [
+            json!({"items":[{"name":"stats/promotional_content/report_com.example.app2_202611.csv"},
+                            {"name":"stats/other/report_com.example.app_202611.csv"}],"nextPageToken":"next"}),
+            json!({"items":[{"name":"stats/promotional_content/report_com.example.app_202611.csv"},
+                            {"name":"stats/promotional_content/report_com.example.app_202611.zip"}]}),
+        ] {
+            stats
+                .add_page("com.example.app", &serde_json::from_value(page).unwrap())
+                .unwrap();
+        }
+        assert!(stats.valid_for("com.example.app"));
+        assert!(!stats.valid_for("com.example.app2"));
+        assert_eq!(stats.files.len(), 2);
+        assert_eq!(
+            stats.promotion_candidates,
+            ["stats/promotional_content/report_com.example.app_202611.csv"]
+        );
+    }
 
     #[tokio::test]
     async fn google_report_failures_log_stage_and_vendor_codes_without_secrets() {

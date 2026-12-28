@@ -174,6 +174,9 @@ async fn exercise_report_routes(refresh_supported: bool) {
     if refresh_supported {
         request
             .headers_mut()
+            .insert("x-google-stats-protocol", "1".parse().unwrap());
+        request
+            .headers_mut()
             .insert("x-store-report-refresh-protocol", "1".parse().unwrap());
         request
             .headers_mut()
@@ -307,6 +310,12 @@ async fn exercise_report_routes(refresh_supported: bool) {
                     assert_eq!(query.period, "2026-11-30");
                     (200, json!({"files":[second],"expiresIn":300}))
                 }
+                Action::GoogleStats => {
+                    assert!(refresh_supported);
+                    assert_eq!(scope.platform, Platform::Android);
+                    let file = format!("stats/promotional_content/report_{APP}_202611.csv");
+                    (200, json!({"files":[file],"promotionCandidates":[file]}))
+                }
                 Action::AppleInstances { query } => {
                     assert!(refresh_supported);
                     assert_eq!(scope.platform, Platform::Ios);
@@ -371,6 +380,31 @@ async fn exercise_report_routes(refresh_supported: bool) {
         }
     });
 
+    let stats = format!("/v1/admin/apps/android/{APP}/reports/stats");
+    assert_ne!(
+        call(&app, "GET", &stats, CLIENT, Value::Null).await.0,
+        StatusCode::OK
+    );
+    assert_ne!(
+        call_with_scheme(&app, "GET", &stats, ADMIN, Value::Null, "http")
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let (status, _, body) = call(&app, "GET", &stats, ADMIN, Value::Null).await;
+    if refresh_supported {
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["promotionCandidates"][0],
+            format!("stats/promotional_content/report_{APP}_202611.csv")
+        );
+    } else {
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+            "google_stats_upgrade_required"
+        );
+    }
     let clicks = format!("/v1/store-management/apps/android/{APP}/reports?reportType=storePerformanceClicksByLanguage&month=2026-11&language=en-US");
     let (status, _, body) = call(&app, "GET", &clicks, CLIENT, Value::Null).await;
     assert_eq!(status, StatusCode::CONFLICT);

@@ -65,6 +65,7 @@ struct Connection {
     store_report_refresh_supported: bool,
     apple_report_instances_supported: bool,
     google_clicks_report_supported: bool,
+    google_stats_supported: bool,
     store_content_supported: bool,
     upgrade_logs_supported: bool,
     close: watch::Sender<bool>,
@@ -92,6 +93,7 @@ pub(crate) struct RegistrationContext<'a> {
     pub store_report_refresh_supported: bool,
     pub apple_report_instances_supported: bool,
     pub google_clicks_report_supported: bool,
+    pub google_stats_supported: bool,
     pub store_content_supported: bool,
     pub upgrade_logs_supported: bool,
     pub screenshot_registry: Option<&'a Registry>,
@@ -266,6 +268,7 @@ impl Transport {
                 store_report_refresh_supported: false,
                 apple_report_instances_supported: false,
                 google_clicks_report_supported: false,
+                google_stats_supported: false,
                 store_content_supported: false,
                 upgrade_logs_supported: false,
                 close: watch::channel(false).0,
@@ -834,6 +837,16 @@ impl Transport {
                     "Upgrade the Store Connector to list or select Apple report instances",
                 ));
             }
+            if matches!(&request, Outbound::StoreReport(report)
+                if matches!(report.store_report.action, store_provider::reports::Action::GoogleStats))
+                && !connection.google_stats_supported
+            {
+                return Err(StoreError::new(
+                    409,
+                    "google_stats_upgrade_required",
+                    "Upgrade the Store Connector to list Google Play report objects",
+                ));
+            }
             if let (false, Outbound::StoreReport(report)) =
                 (connection.google_clicks_report_supported, &mut request)
             {
@@ -953,6 +966,7 @@ impl Transport {
             store_report_refresh_supported,
             apple_report_instances_supported,
             google_clicks_report_supported,
+            google_stats_supported,
             store_content_supported,
             upgrade_logs_supported,
             screenshot_registry,
@@ -1090,6 +1104,7 @@ impl Transport {
                     store_report_refresh_supported,
                     apple_report_instances_supported,
                     google_clicks_report_supported,
+                    google_stats_supported,
                     store_content_supported,
                     upgrade_logs_supported,
                 },
@@ -1382,6 +1397,7 @@ mod firebase_tests {
                     store_report_refresh_supported: false,
                     apple_report_instances_supported: false,
                     google_clicks_report_supported: false,
+                    google_stats_supported: false,
                     store_content_supported: false,
                     upgrade_logs_supported: false,
                     close,

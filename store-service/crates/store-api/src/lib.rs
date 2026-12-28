@@ -191,6 +191,14 @@ pub fn router_with_screenshots(
         .route("/v1/forwarding/{platform}", put(forwarding::update))
         .route("/v1/logs", get(logs::read))
         .route(
+            "/v1/admin/apps/android/{identifier}/reports/stats",
+            get(reports::google_stats)
+                .route_layer(middleware::map_response(|response| async {
+                    integrations::no_store(response)
+                }))
+                .route_layer(middleware::from_fn(integrations::authorize_https)),
+        )
+        .route(
             "/v1/admin/apps/{platform}/{identifier}/reports/refresh-download",
             post(reports::refresh_download)
                 .route_layer(middleware::from_fn(integrations::authorize_https)),
@@ -529,6 +537,10 @@ async fn connect_ws(
         && headers
             .get("x-apple-report-instances-protocol")
             .is_some_and(|v| v.as_bytes() == b"1");
+    let google_stats_supported = store_reports_supported
+        && headers
+            .get("x-google-stats-protocol")
+            .is_some_and(|v| v.as_bytes() == b"1");
     let google_clicks_report_supported = store_reports_supported
         && headers
             .get("x-google-clicks-report-protocol")
@@ -602,6 +614,7 @@ async fn connect_ws(
                             store_report_refresh_supported,
                             apple_report_instances_supported,
                             google_clicks_report_supported,
+                            google_stats_supported,
                             store_content_supported,
                             upgrade_logs_supported,
                             screenshot_registry: screenshot.then_some(&state.registry),

@@ -34,6 +34,8 @@ pub(super) fn summarize(bytes: &[u8]) -> Value {
     // Only emit fixed values. Google messages can also contain credentials and object URLs.
     if message.contains("storage.objects.get") {
         summary["permission"] = json!("storage.objects.get");
+    } else if message.contains("storage.objects.list") {
+        summary["permission"] = json!("storage.objects.list");
     }
     summary
 }

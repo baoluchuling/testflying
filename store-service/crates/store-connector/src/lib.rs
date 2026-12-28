@@ -611,6 +611,10 @@ async fn connection(
         header::HeaderValue::from_static("1"),
     );
     request.headers_mut().insert(
+        "x-google-stats-protocol",
+        header::HeaderValue::from_static("1"),
+    );
+    request.headers_mut().insert(
         "x-google-clicks-report-protocol",
         header::HeaderValue::from_static("1"),
     );

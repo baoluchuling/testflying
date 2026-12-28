@@ -355,6 +355,27 @@ impl ReportAccess {
     }
 }
 
+pub(super) async fn google_stats(
+    State(state): State<Arc<ApiState>>,
+    Extension(context): Extension<logs::RequestContext>,
+    Path(identifier): Path<String>,
+) -> Result<Json<report::GoogleStats>> {
+    let access = ReportAccess::new(state, context, Platform::Android, &identifier)?;
+    let body = command(
+        &access.state,
+        &access.node_id,
+        &access.scope,
+        Action::GoogleStats,
+    )
+    .await?;
+    access.ensure_current_route()?;
+    let stats: report::GoogleStats = serde_json::from_value(body).map_err(|_| invalid_reply())?;
+    if !stats.valid_for(&identifier) {
+        return Err(invalid_reply().into());
+    }
+    Ok(Json(stats))
+}
+
 pub(super) async fn list(
     State(state): State<Arc<ApiState>>,
     Extension(context): Extension<logs::RequestContext>,

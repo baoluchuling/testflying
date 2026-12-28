@@ -166,6 +166,7 @@ impl Executor {
         let scope = &request.store_report.scope;
         let operation = match &request.store_report.action {
             Action::List { .. } => "list",
+            Action::GoogleStats => "google_stats",
             Action::Refresh { .. } => "refresh",
             Action::AppleInstances { .. } => "instances",
             Action::Open { .. } => "open",
@@ -231,6 +232,28 @@ impl Executor {
             ));
         }
         match &command.action {
+            Action::GoogleStats => {
+                if scope.platform != Platform::Android {
+                    return Err(StoreError::new(
+                        422,
+                        "invalid_store_report_query",
+                        "Android only",
+                    ));
+                }
+                let source = scope.play_source.as_ref().ok_or_else(|| {
+                    StoreError::new(
+                        409,
+                        "google_report_bucket_unconfigured",
+                        "Configure the Play Cloud Storage bucket",
+                    )
+                })?;
+                let _work = self.report_cache.work.try_lock().map_err(|_| busy())?;
+                let stats = self
+                    .gateway_for(Platform::Android)
+                    .google_stats(source, &scope.identifier)
+                    .await?;
+                Ok(json!(stats))
+            }
             Action::List { query } => self.list_reports(scope, query.clone(), false).await,
             Action::Refresh { query } => self.list_reports(scope, query.clone(), true).await,
             Action::AppleInstances { query } => {

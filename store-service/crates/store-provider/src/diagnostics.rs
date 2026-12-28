@@ -437,6 +437,7 @@ impl HttpGuard {
             "pathTemplate":match step {
                 "image_download" | "apple_image_chunk" => "/external-image".to_owned(),
                 "google_report_token" => "/oauth/token".to_owned(),
+                "google_stats_list" => "/storage/v1/b/{bucket}/o".to_owned(),
                 "google_report_metadata" | "google_report_download" => "/storage/v1/b/{bucket}/o/{object}".to_owned(),
                 _ => path_template(request.url().path()),
             },
