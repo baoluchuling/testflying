@@ -1401,10 +1401,10 @@ Duo 的 `items` 示例（其他外层字段不变）：
 | 1 个 Apple 分片 | Apple 原始 `.txt.gz`，`application/gzip` |
 | Google 推广活动有 1 或 2 个文件 | `application/zip`，包含当月可用的总览、活动明细，文件名分别带 `overview`、`promotional_content_id` |
 | 其他 Google 报表有 1 个对象 | `text/csv`。节点解压 gzip，按语言的新版点击报表返回校验或筛选后的 UTF-8 CSV |
-| 多个文件 | `application/zip`，包含全部原始文件，ZIP 内文件名加序号区分 |
+| 多个文件 | `application/zip`，包含全部可用文件，ZIP 内文件名加序号区分 |
 | 无可用文件 | HTTP 404，`store_report_empty` |
 
-单次 ZIP 中原文件合计最多 256 MiB，超限返回 HTTP 413 `store_report_archive_too_large`，可改用列表和分片下载接口。节点缓存或中心 ZIP 下载繁忙时返回 HTTP 409 `store_report_busy`。中心在单次请求内临时组装 ZIP，传输结束后自动释放。
+单次 ZIP 的源文件总量和实际写入总量各限 256 MiB。Google CSV 按节点解压或筛选后的内容写入，大小可能与列表中的对象大小不同。超限返回 HTTP 413 `store_report_archive_too_large`，可改用列表和分片下载接口。节点缓存或中心 ZIP 下载繁忙时返回 HTTP 409 `store_report_busy`。中心在单次请求内临时组装 ZIP，传输结束后自动释放。
 
 商店节点 0.2.20 起，Apple 和 Google Play 的查询结果、Apple 实例页和已下载文件缓存六小时。相同账号、应用和查询参数复用结果，空结果也缓存六小时。文件首次下载后会延长对应查询结果和下载链接的有效期。节点重启会清除缓存。节点缓存满时，新查询或新文件下载会返回 `409 store_report_busy`，已有缓存仍可使用。旧版节点沿用其原有缓存时间。
 

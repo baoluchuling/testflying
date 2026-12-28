@@ -306,9 +306,13 @@ async fn exercise_report_routes(refresh_supported: bool) {
                             _ => vec![info],
                         }
                     } else if query.kind == Kind::GooglePromotion {
+                        let stored = |file: FileInfo| FileInfo {
+                            size_bytes: google_object_size as u64,
+                            ..file
+                        };
                         match query.period.as_str() {
-                            "2026-10" => vec![promotion],
-                            "2026-11" => vec![info, promotion],
+                            "2026-10" => vec![stored(promotion)],
+                            "2026-11" => vec![stored(info), stored(promotion)],
                             _ => vec![],
                         }
                     } else {
@@ -497,12 +501,11 @@ async fn exercise_report_routes(refresh_supported: bool) {
         assert_eq!(headers[header::CONTENT_TYPE], "application/zip");
         let mut zip = zip::ZipArchive::new(Cursor::new(body)).unwrap();
         assert_eq!(zip.len(), count);
-        let mut csv = Vec::new();
-        zip.by_index(count - 1)
-            .unwrap()
-            .read_to_end(&mut csv)
-            .unwrap();
-        assert_eq!(csv, expected);
+        for index in 0..count {
+            let mut csv = Vec::new();
+            zip.by_index(index).unwrap().read_to_end(&mut csv).unwrap();
+            assert_eq!(csv, expected);
+        }
     }
     let instances = format!("/v1/store-management/apps/ios/{APP}/reports/instances?filter%5Bname%5D=App+Downloads+Detailed&limit=1");
     let (status, _, body) = call(&app, "GET", &instances, CLIENT, Value::Null).await;
