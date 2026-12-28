@@ -904,11 +904,26 @@ impl Gateway {
         source.validate()?;
         let token = self.google_storage_token().await?;
         let mut stats = GoogleStats::default();
+        self.scan_google_stats(source, identifier, &token, PROMOTION_PREFIX, &mut stats)
+            .await?;
+        self.scan_google_stats(source, identifier, &token, "stats/", &mut stats)
+            .await?;
+        Ok(stats)
+    }
+
+    async fn scan_google_stats(
+        &self,
+        source: &PlaySource,
+        identifier: &str,
+        token: &str,
+        prefix: &str,
+        stats: &mut GoogleStats,
+    ) -> Result<()> {
         let mut cursor: Option<String> = None;
         for _ in 0..32 {
             let mut url = google_objects_url(&source.bucket)?;
             url.query_pairs_mut()
-                .append_pair("prefix", "stats/")
+                .append_pair("prefix", prefix)
                 .append_pair("fields", "items(name),nextPageToken")
                 .append_pair("maxResults", "1000");
             if let Some(page_token) = &cursor {
@@ -917,14 +932,17 @@ impl Gateway {
             self.limit(Platform::Android).await?;
             let response = self
                 .send_google_report(
-                    self.inner.client.get(url).bearer_auth(&token),
+                    self.inner.client.get(url).bearer_auth(token),
                     "google_stats_list",
                 )
                 .await?;
             let page: StatsPage = read_json(response).await?;
-            stats.add_page(identifier, &page)?;
+            stats.add_page(identifier, &page, prefix)?;
+            if stats.truncated {
+                return Ok(());
+            }
             match page.next_page_token {
-                None => return Ok(stats),
+                None => return Ok(()),
                 Some(next)
                     if !next.is_empty() && next.len() <= 4096 && cursor.as_ref() != Some(&next) =>
                 {
@@ -933,7 +951,8 @@ impl Gateway {
                 _ => return Err(malformed()),
             }
         }
-        Err(stats_limit())
+        stats.truncated = true;
+        Ok(())
     }
 
     pub async fn google_report_files(
@@ -1138,15 +1157,11 @@ struct StatsObject {
 pub struct GoogleStats {
     pub files: Vec<String>,
     pub promotion_candidates: Vec<String>,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
-fn stats_limit() -> StoreError {
-    report_error(
-        413,
-        "google_stats_limit",
-        "Report directory exceeds the discovery limit",
-    )
-}
+const PROMOTION_PREFIX: &str = "stats/promotional_content/";
 
 fn app_csv(name: &str, identifier: &str) -> bool {
     name.starts_with("stats/")
@@ -1164,16 +1179,23 @@ fn app_csv(name: &str, identifier: &str) -> bool {
 }
 
 impl GoogleStats {
-    fn add_page(&mut self, identifier: &str, page: &StatsPage) -> Result<()> {
+    fn add_page(&mut self, identifier: &str, page: &StatsPage, prefix: &str) -> Result<()> {
         for item in &page.items {
             let name = &item.name;
+            if !name.starts_with(prefix) {
+                return Err(malformed());
+            }
+            if prefix == "stats/" && name.starts_with(PROMOTION_PREFIX) {
+                continue;
+            }
             if !app_csv(name, identifier) {
                 continue;
             }
             if self.files.len() >= 1000 {
-                return Err(stats_limit());
+                self.truncated = true;
+                break;
             }
-            if name.starts_with("stats/promotional_content/") {
+            if name.starts_with(PROMOTION_PREFIX) {
                 self.promotion_candidates.push(name.clone());
             }
             self.files.push(name.clone());
@@ -1187,7 +1209,7 @@ impl GoogleStats {
             && self.promotion_candidates.iter().eq(self
                 .files
                 .iter()
-                .filter(|name| name.starts_with("stats/promotional_content/")))
+                .filter(|name| name.starts_with(PROMOTION_PREFIX)))
     }
 }
 
@@ -1247,16 +1269,47 @@ mod tests {
                             {"name":"stats/promotional_content/report_com.example.app_202611.zip"}]}),
         ] {
             stats
-                .add_page("com.example.app", &serde_json::from_value(page).unwrap())
+                .add_page(
+                    "com.example.app",
+                    &serde_json::from_value(page).unwrap(),
+                    "stats/",
+                )
                 .unwrap();
         }
         assert!(stats.valid_for("com.example.app"));
         assert!(!stats.valid_for("com.example.app2"));
-        assert_eq!(stats.files.len(), 2);
+        assert_eq!(stats.files.len(), 1);
+        let page = serde_json::from_value(json!({"items":[{"name":"stats/promotional_content/report_com.example.app_202611.csv"}]})).unwrap();
+        stats
+            .add_page("com.example.app", &page, PROMOTION_PREFIX)
+            .unwrap();
         assert_eq!(
             stats.promotion_candidates,
             ["stats/promotional_content/report_com.example.app_202611.csv"]
         );
+    }
+
+    #[test]
+    fn promotion_files_survive_a_large_stats_directory() {
+        let mut stats = GoogleStats::default();
+        let name = "stats/promotional_content/report_com.example.app_202611.csv";
+        let page = serde_json::from_value(json!({"items":[{"name":name}]})).unwrap();
+        stats
+            .add_page("com.example.app", &page, PROMOTION_PREFIX)
+            .unwrap();
+        let page = StatsPage {
+            items: (0..1000)
+                .map(|i| StatsObject {
+                    name: format!("stats/other/report_com.example.app_{i}.csv"),
+                })
+                .collect(),
+            next_page_token: None,
+        };
+        stats.add_page("com.example.app", &page, "stats/").unwrap();
+        assert!(stats.truncated);
+        assert_eq!(stats.files.len(), 1000);
+        assert_eq!(stats.promotion_candidates, [name]);
+        assert!(stats.valid_for("com.example.app"));
     }
 
     #[tokio::test]
