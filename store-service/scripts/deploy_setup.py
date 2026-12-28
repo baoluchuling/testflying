@@ -81,7 +81,8 @@ def main() -> None:
     def remote(code: str, data: bytes | None = None) -> bytes:
         # A combined release can take several minutes to transmit over SSH.
         timeout = 600 if data else 90
-        result = subprocess.run(ssh + ["python3 -c " + shlex.quote(code)], input=data,
+        transport = [*ssh[:1], "-C", *ssh[1:]] if data else ssh
+        result = subprocess.run(transport + ["python3 -c " + shlex.quote(code)], input=data,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         if result.returncode:
             raise RuntimeError("Verified deployment SSH operation failed")
