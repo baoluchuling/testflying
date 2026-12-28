@@ -36,32 +36,23 @@ jobs:
   connector-binaries:
     strategy:
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: linux-amd64
-            binary: store-connector
-          - os: macos-15
-            target: darwin-arm64
-            binary: store-connector
-          - os: macos-15-intel
-            target: darwin-amd64
-            binary: store-connector
-          - os: windows-latest
-            target: windows-amd64
-            binary: store-connector.exe
+        os: ${{ contains(github.event.head_commit.message, '[skip macos]') && fromJSON('["ubuntu-latest","windows-latest"]') || fromJSON('["ubuntu-latest","macos-15","macos-15-intel","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.os == 'ubuntu-latest' && 'linux-amd64' || matrix.os == 'windows-latest' && 'windows-amd64' || matrix.os == 'macos-15' && 'darwin-arm64' || 'darwin-amd64' }}
+      BINARY: ${{ matrix.os == 'windows-latest' && 'store-connector.exe' || 'store-connector' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --locked --release --package store-connector
       - uses: actions/upload-artifact@v4
         with:
-          name: connector-${{ matrix.target }}
-          path: store-service/target/release/${{ matrix.binary }}
+          name: connector-${{ env.TARGET }}
+          path: store-service/target/release/${{ env.BINARY }}
           if-no-files-found: error
           retention-days: 7
       - name: Lint screenshot connector on Apple Silicon
-        if: matrix.target == 'darwin-arm64'
+        if: matrix.os == 'macos-15'
         run: |
           rustup component add clippy
           cargo clippy --locked -p screenshot-connector --all-targets -- -D warnings

@@ -18,6 +18,7 @@ from managed_workspace import PROJECT
 
 REPORT_NAMES = ("deployment-build.json", "windows-release-build.json", "setup-api-build.json")
 REQUIRED_OUTPUTS = frozenset(OUTPUT_COMPONENTS)
+MAC_STORE = "releases/darwin-arm64/store-connector"
 
 def report_paths(project: Path = PROJECT) -> list[Path]:
     main = project / "docs/deployment-build.json"
@@ -140,7 +141,7 @@ def published_outputs(publication: dict, project: Path = PROJECT) -> dict:
             }
             selected={p:o for p,o in report["outputs"].items() if o["sha256"]==expected_paths.get(p)}
             if selected:outputs.update(normalize_report({**report,"outputs":selected},project)["outputs"])
-    if set(outputs)!=REQUIRED_OUTPUTS:
+    if set(outputs) not in (REQUIRED_OUTPUTS, REQUIRED_OUTPUTS - {MAC_STORE}):
         raise RuntimeError("Published component history is incomplete")
     expected={
         "releases/linux-amd64/store-api":publication["apiSha256"],
@@ -148,7 +149,7 @@ def published_outputs(publication: dict, project: Path = PROJECT) -> dict:
         **{f"releases/{target}/"+("store-connector.exe" if target.startswith("windows") else "store-connector"):digest
            for target,digest in publication["connectorBinarySha256"].items()},
     }
-    if any(output["sha256"]!=expected.get(path) for path,output in outputs.items()):
+    if set(expected)!=set(outputs) or any(output["sha256"]!=expected.get(path) for path,output in outputs.items()):
         raise RuntimeError("Published binary hashes do not match their component provenance")
     return outputs
 
@@ -169,7 +170,13 @@ def deployment_outputs(mode:str, publication:dict, project:Path=PROJECT, *,
         if mode!="changed":
             raise RuntimeError("Select GitHub deployment components by their release tags")
         requested_kinds={v["component"] for v in available.values()}
+        if "store" in requested_kinds and MAC_STORE not in available:
+            if available["releases/linux-amd64/store-connector"]["version"] == previous["releases/linux-amd64/store-connector"]["version"] and MAC_STORE in previous:
+                raise RuntimeError("Cannot remove an existing platform from an unchanged version")
+            output.pop(MAC_STORE, None)
         for relative, kind in OUTPUT_COMPONENTS.items():
+            if relative == MAC_STORE and relative not in available:
+                continue
             if kind in requested_kinds and relative not in available:
                 raise RuntimeError("GitHub release is missing a component platform: "+relative)
     else:
@@ -183,11 +190,18 @@ def deployment_outputs(mode:str, publication:dict, project:Path=PROJECT, *,
             if old["version"]!=current["version"] or {p:h for p,h in old["sourceHashes"].items() if p!="Cargo.lock"}!=direct:
                 requested.add(kind)
     for relative,kind in OUTPUT_COMPONENTS.items():
+        if relative == MAC_STORE and relative not in available:
+            continue
         if kind in requested:assert_ready(relative,available[relative],project,binary=paths.get(relative))
     for relative,candidate in available.items():
         kind=candidate["component"]
         if mode not in ("changed","all",kind):continue
-        old=previous[relative]
+        old=previous.get(relative)
+        if old is None and relative == MAC_STORE:
+            assert_ready(relative,candidate,project,binary=paths.get(relative))
+            output[relative]=candidate
+            changed.add(kind)
+            continue
         if candidate["sha256"]==old["sha256"]:continue
         if candidates is not None:
             from connector_release import version_tuple

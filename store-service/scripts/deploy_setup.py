@@ -199,14 +199,14 @@ print(json.dumps({'current':os.path.basename(os.path.realpath('/opt/testflying-s
         if tag_component(tag)[0] != "store":
             raise RuntimeError("Only a registered Store Connector release can be restored")
         outputs, paths, release_origin = download_release(tag, tmp / tag)
-        if {name: outputs["releases/" + name]["sha256"] for name in PROGRAMS} != origin["sha256"]:
+        if {name: outputs["releases/" + name]["sha256"] for name in PROGRAMS if "releases/" + name in outputs} != origin["sha256"]:
             raise RuntimeError("Signed release programs differ from the recorded rollback origin")
         assets = {name: git_source(release_origin["sourceCommit"], "packaging/connector/" + name.rsplit("/", 1)[1])
                   for name in INSTALLERS}
         hashes = {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()}
         payload = io.BytesIO()
         with tarfile.open(fileobj=payload, mode="w") as archive:
-            for name in (*PROGRAMS, *INSTALLERS):
+            for name in (*origin["sha256"], *INSTALLERS):
                 data = paths["releases/" + name].read_bytes() if name in PROGRAMS else assets[name]
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
@@ -261,6 +261,7 @@ current=os.path.realpath('/opt/testflying-store-api/current')
 hashes={}
 for target,name in [('linux-amd64','store-connector'),('darwin-arm64','store-connector'),('windows-amd64','store-connector.exe')]:
  p=os.path.join(current,'releases',target,name)
+ if target=='darwin-arm64' and not os.path.exists(p): continue
  hashes[target]=hashlib.sha256(open(p,'rb').read()).hexdigest()
 worker=os.path.join(current,'releases/darwin-arm64/screenshot-connector')
 print(json.dumps({'current':current,'environmentSha256':hashlib.sha256(e).hexdigest(),
@@ -281,12 +282,15 @@ print(json.dumps({'current':current,'environmentSha256':hashlib.sha256(e).hexdig
         raise RuntimeError("Published Store programs differ from their last verified publication")
     if snapshot["available"]<=21474836480:
         raise RuntimeError("Server free-space reserve is insufficient")
+    skip_macos = "releases/darwin-arm64/store-connector" not in published
     replacements={}
     for target in ("linux-amd64","darwin-arm64","windows-amd64"):
         name="store-connector.exe" if target.startswith("windows") else "store-connector"
         relative=f"releases/{target}/{name}"
+        if target == "darwin-arm64" and skip_macos:
+            continue
         output=published[relative]
-        if output["sha256"]!=snapshot["binaries"][target]:
+        if output["sha256"]!=snapshot["binaries"].get(target):
             replacements[target]={"relative":relative,"sha256":output["sha256"],"name":name}
     source_archive = git("archive", "--format=tar", "--prefix=source/", commit + ":store-service")
     archive = io.BytesIO()
@@ -343,7 +347,7 @@ with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()),mode='r:')as t:
   assert (m.isfile()or m.isdir())and not m.name.startswith('/')and '..'not in m.name.split('/')
  t.extractall(p)
 catalog=""" + repr({"store":release_versions["store"],"screenshot":release_versions["screenshot"]}) + """
-copy_release_assets(Path(old)/'releases',Path(p)/'releases',catalog['store'])
+copy_release_assets(Path(old)/'releases',Path(p)/'releases',catalog['store'],skip_macos=""" + repr(skip_macos) + """)
 assets=os.path.join(p,'releases/installer-assets')
 if os.path.exists(assets): shutil.rmtree(assets)
 os.replace(os.path.join(p,'node-assets'),assets)
@@ -706,7 +710,7 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
  'environmentSha256':sha('/etc/testflying-store-api/service.env'),
  'proxySha256':sha('/etc/bugsmith/zentao-tls/nginx.conf'),
  'screenshotConnectorSha256':sha(p+'/releases/darwin-arm64/screenshot-connector'),
- 'binaries':{t:sha(p+'/releases/'+t+'/'+n) for t,n in [('linux-amd64','store-connector'),('darwin-arm64','store-connector'),('windows-amd64','store-connector.exe')]}}))
+ 'binaries':{t:sha(p+'/releases/'+t+'/'+n) for t,n in [('linux-amd64','store-connector'),('darwin-arm64','store-connector'),('windows-amd64','store-connector.exe')] if t!='darwin-arm64' or os.path.isfile(p+'/releases/'+t+'/'+n)}}))
 """))
             check(after["current"] == release and after["apiSha256"] == expected_api,
                   "verified center release selected")
@@ -716,6 +720,8 @@ print(json.dumps({'current':p,'apiSha256':sha(p+'/bin/store-api'),
             if not restart_center:
                 check(after["servicePid"]==snapshot["servicePid"],"node-only publication preserves the running center process")
             expected_connectors = {**snapshot["binaries"],**{target:entry["sha256"] for target,entry in replacements.items()}}
+            if skip_macos:
+                expected_connectors.pop("darwin-arm64", None)
             check(after["binaries"] == expected_connectors
                   and after["screenshotConnectorSha256"] == (worker["sha256"] if worker else snapshot["screenshotConnectorSha256"]),
                   "store and screenshot Connector publication hashes verified")

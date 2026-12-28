@@ -3,6 +3,10 @@ name: Build and archive Store Release
 on:
   workflow_dispatch:
     inputs:
+      skip_macos:
+        description: Publish only Linux and Windows Store programs
+        type: boolean
+        default: false
       component:
         description: Component to build and archive
         required: true
@@ -100,7 +104,7 @@ jobs:
           retention-days: 7
 
   macos:
-    if: inputs.component == 'store'
+    if: inputs.component == 'store' && !inputs.skip_macos
     needs: prepare
     runs-on: macos-15
     timeout-minutes: 25
@@ -129,7 +133,7 @@ jobs:
 
   archive:
     needs: [prepare, linux, macos]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success' && (inputs.component == 'center' || needs.macos.result == 'success') }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success' && (inputs.component == 'center' || inputs.skip_macos || needs.macos.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -150,12 +154,17 @@ jobs:
         env:
           COMPONENT: ${{ inputs.component }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
           if [ "$COMPONENT" = store ] && ! command -v llvm-objdump-18 >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends llvm-18
           fi
-          actual_tag="$(python3 -B scripts/github_release.py manifest "$COMPONENT" "$GITHUB_SHA" "$RUNNER_TEMP/testflying-release/assets" --objdump llvm-objdump-18)"
+          options=()
+          if [ "$COMPONENT" = store ] && [ "$SKIP_MACOS" = true ]; then
+            options+=(--skip-macos)
+          fi
+          actual_tag="$(python3 -B scripts/github_release.py manifest "$COMPONENT" "$GITHUB_SHA" "$RUNNER_TEMP/testflying-release/assets" --objdump llvm-objdump-18 "${options[@]}")"
           test "$actual_tag" = "$TAG"
       - uses: actions/attest@v4
         with:

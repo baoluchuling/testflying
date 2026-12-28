@@ -106,7 +106,7 @@ def store_version(root):
     return version
 
 
-def copy_release_assets(source, destination, next_store_version):
+def copy_release_assets(source, destination, next_store_version, skip_macos=False):
     version_changed = store_version(source) != next_store_version
 
     def excluded(directory, _names):
@@ -115,6 +115,8 @@ def copy_release_assets(source, destination, next_store_version):
             return {ORIGIN}
         if directory == source / "darwin-universal":
             return {"screenshot-connector"}
+        if directory == source / "darwin-arm64" and skip_macos:
+            return {"store-connector"}
         return set()
 
     shutil.copytree(source, destination, symlinks=True, ignore=excluded)
@@ -128,7 +130,7 @@ def validate_origin(record, version):
     if record.get("tag") != tag or record.get("url") != url:
         raise ValueError("GitHub Release does not match the deployment")
     hashes = record.get("sha256", {})
-    if set(hashes) != set(PROGRAMS) or not all(
+    if set(hashes) not in (set(PROGRAMS), set(PROGRAMS) - {"darwin-arm64/store-connector"}) or not all(
         isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes.values()
     ):
         raise ValueError("Incomplete GitHub program hashes")
@@ -205,8 +207,10 @@ def prune(base, expected, archives):
         version = store_version(current)
         record = validate_origin(archives.get(version), version)
         current_paths = installed_assets(current)
-        if not set(PROGRAMS + INSTALLERS) <= current_paths.keys():
+        if not (set(record["sha256"]) | set(INSTALLERS)) <= current_paths.keys():
             raise ValueError("Active Store deployment is incomplete")
+        if set(PROGRAMS).intersection(current_paths) != set(record["sha256"]):
+            raise ValueError("Unexpected Store platform program")
         compare_programs(current_paths, record)
         remember_origin(current, record)
         removed = 0

@@ -245,6 +245,35 @@ export const ready = true;
                 with self.assertRaisesRegex(RuntimeError, "complete component"):
                     read_verified_bundle(tag, commit, directory, self.project)
 
+    def test_signed_store_release_without_macos_preserves_screenshot(self):
+        from github_release import MAC_STORE, MANIFEST, release_assets, read_verified_bundle
+        from release_catalog import deployment_outputs
+        publication = self.catalog_fixture()
+        self.set_version("store", "0.2.8", "0.2.9")
+        commit = self.commit()
+        metadata = release.component_metadata("store", self.project)
+        directory = self.project.parent / "store"
+        directory.mkdir()
+        outputs = {}
+        for relative, name in release_assets("store", True).items():
+            data = name.encode()
+            (directory / name).write_bytes(data)
+            outputs[relative] = {**metadata, "sourceCommit": commit,
+                                 "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+        tag = "store-connector-v0.2.9"
+        manifest = {"schemaVersion": 2, "tag": tag, "component": "store",
+                    "sourceCommit": commit, "outputs": outputs}
+        (directory / MANIFEST).write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(RuntimeError, "complete component"):
+            read_verified_bundle(tag, commit, directory, self.project)
+        (directory / MANIFEST).write_text(json.dumps({**manifest, "skipMacos": True}))
+        candidates, paths = read_verified_bundle(tag, commit, directory, self.project)
+        selected, changed = deployment_outputs("changed", publication, self.project,
+                                               candidates=candidates, binaries=paths)
+        self.assertNotIn(MAC_STORE, selected)
+        self.assertEqual(selected[SCREENSHOT], publication["publishedOutputs"][SCREENSHOT])
+        self.assertEqual(changed, {"store"})
+
     def test_default_deployment_rejects_an_unbuilt_version_even_when_binary_sha_matches(self):
         from release_catalog import deployment_outputs
         publication=self.catalog_fixture()

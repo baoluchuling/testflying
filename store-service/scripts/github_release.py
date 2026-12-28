@@ -32,6 +32,16 @@ ASSETS = {
     },
 }
 MANIFEST = "release-manifest.json"
+MAC_STORE = "releases/darwin-arm64/store-connector"
+
+
+def release_assets(kind, skip_macos=False):
+    if skip_macos and kind != "store":
+        raise ValueError("Only Store releases may omit macOS")
+    return {path: name for path, name in ASSETS[kind].items()
+            if not skip_macos or path != MAC_STORE}
+
+
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_MANIFEST = 1024 * 1024
 STORE_ARCHIVE_MINIMUM = (0, 2, 13)
@@ -66,7 +76,7 @@ def store_release_archives() -> dict:
             continue
         programs = {
             relative.removeprefix("releases/"): assets.get(name)
-            for relative, name in ASSETS["store"].items()
+            for relative, name in release_assets("store", ASSETS["store"][MAC_STORE] not in assets).items()
         }
         if not all(isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
                    for digest in programs.values()):
@@ -103,13 +113,13 @@ def prepare(kind: str, commit: str) -> None:
     print(tag)
 
 
-def write_manifest(kind: str, commit: str, directory: Path, objdump: str) -> None:
+def write_manifest(kind: str, commit: str, directory: Path, objdump: str, skip_macos=False) -> None:
     tag = release_identity(kind, commit)
     root = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
     directory = directory.absolute()
     if directory.resolve(strict=True) != directory or directory == root or not directory.is_relative_to(root):
         raise RuntimeError("Release staging must be inside the GitHub runner temporary directory")
-    assets = ASSETS[kind]
+    assets = release_assets(kind, skip_macos)
     if {file.name for file in directory.iterdir()} != set(assets.values()):
         raise RuntimeError("Release staging must contain exactly the selected component programs")
     metadata = component_metadata_at(kind, commit)
@@ -129,6 +139,8 @@ def write_manifest(kind: str, commit: str, directory: Path, objdump: str) -> Non
             outputs[relative]["importedDlls"] = windows_imports(binary, objdump)
     manifest = {"schemaVersion": 2, "tag": tag, "component": kind, "sourceCommit": commit,
                 "workflowRunId": int(os.environ["GITHUB_RUN_ID"]), "outputs": outputs}
+    if skip_macos:
+        manifest["skipMacos"] = True
     (directory / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     print(tag)
 
@@ -136,8 +148,8 @@ def write_manifest(kind: str, commit: str, directory: Path, objdump: str) -> Non
 def read_verified_bundle(tag: str, commit: str, directory: Path, project: Path = PROJECT) -> tuple[dict, dict]:
     """Validate the staged programs after the caller verifies the manifest signature."""
     kind, version = tag_component(tag)
-    assets = ASSETS[kind]
     manifest = json.loads((directory / MANIFEST).read_text())
+    assets = release_assets(kind, manifest.get("skipMacos") is True)
     if (manifest.get("tag"), manifest.get("component"), manifest.get("sourceCommit")) != (tag, kind, commit):
         raise RuntimeError("Signed release manifest differs from the selected tag")
     if manifest.get("schemaVersion") != 2 or set(manifest.get("outputs", {})) != set(assets):
@@ -155,12 +167,12 @@ def read_verified_bundle(tag: str, commit: str, directory: Path, project: Path =
 
 def download_release(tag: str, directory: Path) -> tuple[dict, dict, dict]:
     kind, _ = tag_component(tag)
-    names = {MANIFEST, *ASSETS[kind].values()}
     release = github_read("release", "view", tag, "--repo", REPOSITORY,
                           "--json", "tagName,isDraft,isPrerelease,assets")
     if release["tagName"] != tag or release["isDraft"] or release["isPrerelease"]:
         raise RuntimeError("Choose a published formal GitHub Release")
     sizes = {asset["name"]: asset["size"] for asset in release["assets"]}
+    names = {MANIFEST, *release_assets(kind, kind == "store" and ASSETS["store"][MAC_STORE] not in sizes).values()}
     if (not names <= sizes.keys() or not 0 < sizes[MANIFEST] <= MAX_MANIFEST
             or any(sizes[name] <= 0 for name in names) or sum(sizes[name] for name in names) > MAX_DOWNLOAD):
         raise RuntimeError("GitHub Release assets are incomplete or exceed the download limit")
@@ -186,6 +198,8 @@ def download_release(tag: str, directory: Path) -> tuple[dict, dict, dict]:
                     "--source-digest", commit, "--deny-self-hosted-runners"], check=True, timeout=90)
     download(names - {MANIFEST})
     outputs, paths = read_verified_bundle(tag, commit, directory)
+    if {MANIFEST, *(p.name for p in paths.values())} != names:
+        raise RuntimeError("GitHub assets do not match the signed platform selection")
     return outputs, paths, {"tag": tag, "sourceCommit": commit}
 
 
@@ -199,8 +213,9 @@ if __name__ == "__main__":
         if operation == "manifest":
             command.add_argument("directory", type=Path)
             command.add_argument("--objdump", default="llvm-objdump")
+            command.add_argument("--skip-macos", action="store_true")
     args = parser.parse_args()
     if args.action == "prepare":
         prepare(args.component, args.commit)
     else:
-        write_manifest(args.component, args.commit, args.directory, args.objdump)
+        write_manifest(args.component, args.commit, args.directory, args.objdump, args.skip_macos)
