@@ -1,0 +1,4 @@
+interface:
+  display_name: "iOS 与安卓应用截图"
+  short_description: "四类手机和平板采集真实应用原图，集中检查封面加载并补拍失败页面"
+  default_prompt: "使用 $mobile-localized-screenshots 按已确认版本、环境、设备、语言和页面采集截图，集中检查后补拍失败项并交付原图。"

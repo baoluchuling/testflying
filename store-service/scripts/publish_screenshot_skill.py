@@ -134,7 +134,14 @@ def main() -> None:
         return
     verification = json.loads((PROJECT/"docs/setup-deployment-verification.json").read_text())
     assert verification["stage"] == "deployed-and-verified"
-    assert json.loads((PROJECT/"docs/verification.json").read_text())["sourceHashes"] == baseline
+    # Skill releases are independent of the workspace build. Require the exact
+    # inputs and package identity validated by the Skill preflight, not an older build.
+    checked = json.loads((PROJECT/"docs/verification.json").read_text())["iphoneDuoSkillPackageCheck"]
+    if (checked.get("status") != "Pass" or checked.get("sourceHashes") != baseline
+            or checked.get("baseVersion") != base_version or checked.get("expectedVersion") != expected
+            or checked.get("updatedFiles") != changed or checked.get("skillValidatorPassed") is not True
+            or checked.get("referencesResolved") is not True):
+        raise RuntimeError("Run the Skill package check again for these exact inputs")
     response = remote("""
 request=json.load(sys.stdin)
 assert active()['manifest']['version']==request['baseVersion'], 'Active Skill changed'

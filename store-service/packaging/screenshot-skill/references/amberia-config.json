@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "app": {
+    "ui_language_default_key": "app.uiLanguageOverride",
+    "expected_info": {
+      "CFBundleIdentifier": "com.cfs.amberia",
+      "AMBERIA_PACKAGE_PURPOSE": "internal-validation",
+      "AMBERIA_API_BASE_URL": "https://api.amberia.app",
+      "AMBERIA_DATA_SOURCE": "remote"
+    }
+  },
+  "before_each": [],
+  "reject": [{"id": "app-bootstrap-error"}],
+  "pages": []
+}
