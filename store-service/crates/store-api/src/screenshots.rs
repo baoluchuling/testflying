@@ -470,7 +470,16 @@ async fn claim(
                 .get("x-screenshot-failure-protocol")
                 .is_some_and(|v| v == "1"),
         )? {
-            Some(job) => Json(job).into_response(),
+            Some(mut job) => {
+                if headers
+                    .get("x-screenshot-partial-protocol")
+                    .is_some_and(|v| v == "1")
+                    && job["reviewBeforeCompletion"] == true
+                {
+                    job["partialReviewSupported"] = json!(true);
+                }
+                Json(job).into_response()
+            }
             None => StatusCode::NO_CONTENT.into_response(),
         },
     )
@@ -508,6 +517,8 @@ fn lease(headers: &HeaderMap) -> Result<&str> {
 #[serde(deny_unknown_fields)]
 struct Failure {
     code: String,
+    #[serde(default, rename = "approvedTargetIndices")]
+    approved_target_indices: Vec<usize>,
     details: Option<store_protocol::screenshot_failure::FailureDetails>,
 }
 
@@ -566,7 +577,10 @@ async fn fail(
         lease(&headers)?,
         Err(&failure.code),
         "running",
-        failure.details.as_ref(),
+        registry::screenshots::FailureContext {
+            details: failure.details.as_ref(),
+            approved: &failure.approved_target_indices,
+        },
     )?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -22,9 +22,14 @@ from release_catalog import report_paths
 
 REPOSITORY = "baoluchuling/testflying"
 WORKFLOW = ".github/workflows/store-release.yml"
-TAG_PREFIX = {"center": "store-center-v", "store": "store-connector-v"}
+TAG_PREFIX = {
+    "center": "store-center-v",
+    "store": "store-connector-v",
+    "screenshot": "screenshot-connector-v",
+}
 ASSETS = {
     "center": {"releases/linux-amd64/store-api": "store-api-linux-amd64"},
+    "screenshot": {"releases/darwin-arm64/screenshot-connector": "screenshot-connector-darwin-arm64"},
     "store": {
         "releases/linux-amd64/store-connector": "store-connector-linux-amd64",
         "releases/darwin-arm64/store-connector": "store-connector-darwin-arm64",
@@ -53,7 +58,7 @@ def tag_component(tag: str) -> tuple[str, str]:
             version = tag[len(prefix):]
             version_tuple(version)
             return kind, version
-    raise RuntimeError("Choose an explicit center or Store Connector release tag")
+    raise RuntimeError("Choose an explicit center, Store Connector or Screenshot Connector release tag")
 
 
 def github_read(*args: str):

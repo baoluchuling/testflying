@@ -14,6 +14,7 @@ on:
         options:
           - center
           - store
+          - screenshot
 
 permissions:
   contents: read
@@ -54,6 +55,7 @@ jobs:
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
   linux:
+    if: inputs.component != 'screenshot'
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -104,7 +106,7 @@ jobs:
           retention-days: 7
 
   macos:
-    if: inputs.component == 'store' && !inputs.skip_macos
+    if: inputs.component == 'screenshot' || (inputs.component == 'store' && !inputs.skip_macos)
     needs: prepare
     runs-on: macos-15
     timeout-minutes: 25
@@ -112,9 +114,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build the Store Connector for Apple Silicon
+      - name: Build the selected Connector for Apple Silicon
+        env:
+          COMPONENT: ${{ inputs.component }}
         run: |
           test "$(uname -m)" = arm64
+          case "$COMPONENT" in
+            store) package=store-connector ;;
+            screenshot) package=screenshot-connector ;;
+            *) exit 1 ;;
+          esac
           work="$RUNNER_TEMP/testflying-release"
           mkdir -p "$work/assets"
           export CARGO_TARGET_DIR="$work/target"
@@ -122,8 +131,13 @@ jobs:
           export CARGO_INCREMENTAL=0
           rustup toolchain install "$RELEASE_RUST" --profile minimal --no-self-update
           cargo "+$RELEASE_RUST" fetch --locked --target aarch64-apple-darwin
-          cargo "+$RELEASE_RUST" build --locked --offline --release --target aarch64-apple-darwin -p store-connector
-          install -m 0755 "$work/target/aarch64-apple-darwin/release/store-connector" "$work/assets/store-connector-darwin-arm64"
+          if [ "$COMPONENT" = screenshot ]; then
+            cargo "+$RELEASE_RUST" test --locked --offline --target aarch64-apple-darwin -p screenshot-connector
+          fi
+          cargo "+$RELEASE_RUST" build --locked --offline --release --target aarch64-apple-darwin -p "$package"
+          program="$work/target/aarch64-apple-darwin/release/$package"
+          test "$(lipo -archs "$program")" = arm64
+          install -m 0755 "$program" "$work/assets/$package-darwin-arm64"
       - uses: actions/upload-artifact@v4
         with:
           name: formal-release-macos
@@ -133,7 +147,10 @@ jobs:
 
   archive:
     needs: [prepare, linux, macos]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success' && (inputs.component == 'center' || inputs.skip_macos || needs.macos.result == 'success') }}
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+      (inputs.component == 'screenshot' || needs.linux.result == 'success') &&
+      (inputs.component == 'center' || (inputs.component == 'store' && inputs.skip_macos) || needs.macos.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

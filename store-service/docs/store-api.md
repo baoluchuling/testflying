@@ -1236,7 +1236,7 @@ Codex 可调用 `discard_screenshot`，传截图工具产生的 `screenshotId` �
 
 内部节点 HTTPS 接口均使用节点 Bearer Token 和 `X-Screenshot-Lease`：`POST /v1/connectors/{id}/screenshot-jobs/{job}/discard`，正文 `{"targetIndex":0,"objectKey":"当前上传票据的key"}`；`POST .../{job}/finish`，正文 `{}`。复核任务的既有 `complete` 正文须带 `targetIndex` 和 `objectKey`，响应 `delivered:false`、`allUploaded` 和 `requiresFinalization:true`。撤销按票据版本及租约幂等，旧请求不能覆盖／作废重拍的新图；缺图不能最终提交，重复成功提交不会重复创建通知。
 
-最终提交前，查询返回的 `result.images` 均为可撤销候选图；以任务 `succeeded` 或最终回传为准。复核任务未提交即失败时，查询保留候选图用于排障，失败回调的 `items` 为空，防止把未确认素材交给外部。旧节点、旧中心及已在运行的旧任务保留原“最后一张上传即完成”行为；需要同时更新中心及截图节点才能使用上传后重拍。重拍不延长原执行预算。
+最终提交前，查询返回的 `result.images` 均为可撤销候选图；以任务 `succeeded` 或最终回传为准。复核任务未提交即失败时，查询保留候选图用于排障，支持部分交付的节点在失败上报时明确确认的合格图会以 `partial` 回传。未确认合格图时为 `failed` 且 `items` 为空。旧节点、旧中心及已在运行的旧任务保留原“最后一张上传即完成”行为；需要同时更新中心及截图节点才能使用上传后重拍。重拍不延长原执行预算。
 
 ### 截图执行预算（节点 0.2.4）
 
@@ -1285,7 +1285,7 @@ Authorization: Bearer INTEGRATION_TOKEN
 }
 ```
 
-状态可能为 `queued`、`running`、`uploading`、`succeeded` 或 `failed`。节点逐项截图和上传，第一张成功不会结束多目标任务。支持审阅的节点在所有候选图确认、审阅并调用最终提交后才为 succeeded；旧节点沿用最后一张上传确认后完成。`result.images` 按原 target 顺序排列，`targetIndex` 为从 0 开始的数组位置。失败任务保留候选图供排障，但不能视作整单完成，审阅任务最终提交前失败的外部回调不含候选图。
+状态可能为 `queued`、`running`、`uploading`、`succeeded` 或 `failed`。节点逐项截图和上传，第一张成功不会结束多目标任务。支持审阅的节点在所有候选图确认、审阅并调用最终提交后才为 succeeded；旧节点沿用最后一张上传确认后完成。`result.images` 按原 target 顺序排列，`targetIndex` 为从 0 开始的数组位置。失败任务保留候选图供排障，但不能视作整单完成，审阅任务最终提交前失败的外部回调只包含节点明确确认合格的图片。
 
 截图任务查询的 `errorCode` 是稳定错误码（如 `codex_goal_unconfirmed`），`error` 是最长 2000 个 Unicode 字符的脱敏详细说明；无任务错误时两者为 null。说明按“任务结果；已确认候选图 x/y；具体原因”展示；没有原因时固定为“未提供具体原因”。Goal 状态、RPC、工具错误、退出码等技术上下文只保留在日志，不拼入外部详情。通知本身的错误仍在 `result.notificationError`，普通同步 HTTP 错误仍为 `error:{code,message,...}`。
 
@@ -1361,7 +1361,7 @@ Content-Type: application/json
 }
 ```
 
-upstream_job_id 就是原中心 jobId；slot、language 分别原样取 target.page、target.locale，version 使用 PNG 的 SHA256。不传 platform/device/app/theme。**iPhone Duo 条目额外传 `screen`，值为 `inner`（内屏）或 `outer`（外屏）**，同页同语言两条按 `(slot,language,screen)` 区分；普通设备省略 screen，沿用 (slot,language)。外部 POST 响应 items 及 GET 查询的 callback_results 须在对应索引原样返回 screen；缺失或错屏不会确认回传成功。图片 URL 独立于任务 ID，不在原地址覆盖内容。审阅任务最终提交确认为 done；提交前失败为 failed 且 items 为空。旧协议部分图片成功后失败仍为 partial，没有可用图片为 failed。新失败回调的 error 是最长 2000 字符的脱敏详细说明，errorCode 是原稳定错误码；成功回调省略两者。已生成的历史回调快照保持原正文，重试不改字段或内容。未采集条目省略。每次发送完整快照，正文最多 2 MiB，不拆成增量。status 是采集方交付情况，与 Studio 的 coverage_status 相互独立。
+upstream_job_id 就是原中心 jobId；slot、language 分别原样取 target.page、target.locale，version 使用 PNG 的 SHA256。不传 platform/device/app/theme。**iPhone Duo 条目额外传 `screen`，值为 `inner`（内屏）或 `outer`（外屏）**，同页同语言两条按 `(slot,language,screen)` 区分；普通设备省略 screen，沿用 (slot,language)。外部 POST 响应 items 及 GET 查询的 callback_results 须在对应索引原样返回 screen；缺失或错屏不会确认回传成功。图片 URL 独立于任务 ID，不在原地址覆盖内容。审阅任务最终提交确认为 done；提交前失败时，若节点明确确认部分图片通过复核，回调为 partial，items 仅含这些图片，任务查询状态仍为 failed。没有明确确认的合格图时为 failed 且 items 为空。旧协议部分图片成功后失败仍为 partial，没有可用图片为 failed。新失败回调的 error 是最长 2000 字符的脱敏详细说明，errorCode 是原稳定错误码；成功回调省略两者。已生成的历史回调快照保持原正文，重试不改字段或内容。未采集条目省略。每次发送完整快照，正文最多 2 MiB，不拆成增量。status 是采集方交付情况，与 Studio 的 coverage_status 相互独立。
 
 Duo 的 `items` 示例（其他外层字段不变）：
 

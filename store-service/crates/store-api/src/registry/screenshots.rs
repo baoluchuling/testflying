@@ -2,6 +2,12 @@ use super::*;
 use serde_json::{json, Value};
 use store_protocol::upload::now;
 
+#[derive(Default)]
+pub(crate) struct FailureContext<'a> {
+    pub details: Option<&'a store_protocol::screenshot_failure::FailureDetails>,
+    pub approved: &'a [usize],
+}
+
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ScreenshotTargetInput {
@@ -1084,7 +1090,14 @@ impl Registry {
         result: std::result::Result<&Value, &str>,
         phase: &str,
     ) -> Result<()> {
-        self.finish_screenshot_with_details(node, id, lease, result, phase, None)
+        self.finish_screenshot_with_details(
+            node,
+            id,
+            lease,
+            result,
+            phase,
+            FailureContext::default(),
+        )
     }
 
     pub(crate) fn finish_screenshot_with_details(
@@ -1094,13 +1107,14 @@ impl Registry {
         lease: &str,
         result: std::result::Result<&Value, &str>,
         phase: &str,
-        details: Option<&store_protocol::screenshot_failure::FailureDetails>,
+        context: FailureContext<'_>,
     ) -> Result<()> {
         let (status, output, error) = match result {
             Ok(value) => ("succeeded", Some(value.to_string()), None),
             Err(code) => ("failed", None, Some(code)),
         };
-        let details = details
+        let details = context
+            .details
             .filter(|_| error.is_some())
             .map(|d| d.sanitized(&[]));
         let details_json = details
@@ -1121,7 +1135,14 @@ impl Registry {
         if count != 1 {
             return Err(invalid_lease());
         }
-        super::screenshot_notifications::enqueue(&tx, id, timestamp()?)?;
+        if !context.approved.is_empty() && error != Some("codex_reported_failure") {
+            return Err(StoreError::new(
+                422,
+                "invalid_failure",
+                "Unexpected approved screenshots",
+            ));
+        }
+        super::screenshot_notifications::enqueue_reviewed(&tx, id, timestamp()?, context.approved)?;
         tx.commit().map_err(database_error)?;
         drop(db);
         self.logs.record(crate::logs::Event {
@@ -1217,7 +1238,10 @@ mod direct_delivery_tests {
                 "wrong",
                 Err("codex_reported_failure"),
                 "running",
-                Some(&details)
+                FailureContext {
+                    details: Some(&details),
+                    approved: &[],
+                },
             )
             .is_err());
         {
@@ -1238,7 +1262,10 @@ mod direct_delivery_tests {
                 claim["lease"].as_str().unwrap(),
                 Err("codex_reported_failure"),
                 "running",
-                Some(&details),
+                FailureContext {
+                    details: Some(&details),
+                    approved: &[],
+                },
             )
             .unwrap();
         let public = registry.screenshot_status(&access, &job).unwrap();
@@ -1581,6 +1608,83 @@ mod direct_delivery_tests {
             assert!(!callback.contains("old0.png"));
             assert!(callback.contains("new0.png"));
         }
+    }
+
+    #[test]
+    fn partial_review_only_notifies_approved_images() {
+        let (registry, node, access, job) = budget_fixture(3);
+        let claim = registry
+            .claim_screenshot_with_protocols(&node, true, false, true, true)
+            .unwrap()
+            .unwrap();
+        let lease = claim["lease"].as_str().unwrap();
+        let fp = oss_fingerprint(&registry.screenshot_settings().unwrap().oss).unwrap();
+        for index in 0..2 {
+            let key = format!("materials/{index}.png");
+            registry
+                .prepare_target_ticket(
+                    &node,
+                    &job,
+                    lease,
+                    index,
+                    64,
+                    &"a".repeat(64),
+                    &"b".repeat(32),
+                    &fp,
+                    &key,
+                )
+                .unwrap();
+            let image =
+                json!({"imageUrl":format!("https://cdn.fixture/{key}"),"sha256":"a".repeat(64)});
+            registry
+                .complete_target_ticket_for_object(
+                    &node,
+                    &job,
+                    lease,
+                    index,
+                    &fp,
+                    &image,
+                    Some(&key),
+                )
+                .unwrap();
+        }
+        let fail = |approved: &[usize]| {
+            registry.finish_screenshot_with_details(
+                &node,
+                &job,
+                lease,
+                Err("codex_reported_failure"),
+                "running",
+                FailureContext {
+                    details: None,
+                    approved,
+                },
+            )
+        };
+        assert!(fail(&[1, 2]).is_err());
+        assert!(fail(&[1, 1]).is_err());
+        fail(&[1]).unwrap();
+        let public = registry.screenshot_status(&access, &job).unwrap();
+        assert_eq!(public["status"], "failed");
+        assert_eq!(public["result"]["images"].as_array().unwrap().len(), 2);
+        let callback: String = registry
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT body FROM screenshot_notifications WHERE job_id=?1",
+                [&job],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let callback: Value = serde_json::from_str(&callback).unwrap();
+        assert_eq!(callback["status"], "partial");
+        assert_eq!(callback["errorCode"], "codex_reported_failure");
+        assert_eq!(callback["items"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            callback["items"][0]["url"],
+            "https://cdn.fixture/materials/1.png"
+        );
     }
 
     #[test]

@@ -106,6 +106,10 @@ impl Config {
 #[serde(rename_all = "camelCase")]
 struct Job {
     #[serde(default)]
+    partial_review_supported: bool,
+    #[serde(skip)]
+    approved_targets: Mutex<std::collections::BTreeSet<usize>>,
+    #[serde(default)]
     failure_details_supported: bool,
     #[serde(default)]
     review_before_completion: bool,
@@ -194,6 +198,7 @@ impl<'a> Worker<'a> {
                 .header("X-Screenshot-Timing-Protocol", "1")
                 .header("X-Screenshot-Review-Protocol", "1")
                 .header("X-Screenshot-Failure-Protocol", "1")
+                .header("X-Screenshot-Partial-Protocol", "1")
                 .send()
                 .await?;
             match response.status() {
@@ -281,6 +286,12 @@ impl<'a> Worker<'a> {
         );
         if job.failure_details_supported {
             payload["details"] = json!(details);
+        }
+        if code == "codex_reported_failure" && job.partial_review_supported {
+            let approved = job.approved_targets.lock().unwrap();
+            if !approved.is_empty() {
+                payload["approvedTargetIndices"] = json!(*approved);
+            }
         }
         payload
     }
@@ -554,9 +565,17 @@ impl JobTools<'_, '_> {
                 );
             }
             #[derive(Deserialize)]
-            #[serde(deny_unknown_fields)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
+            struct ApprovedScreenshot {
+                target_index: usize,
+                screenshot_id: Uuid,
+            }
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase", deny_unknown_fields)]
             struct Input {
                 reason: String,
+                #[serde(default)]
+                approved_screenshots: Vec<ApprovedScreenshot>,
             }
             let Some(input) = serde_json::from_value::<Input>(arguments)
                 .ok()
@@ -574,6 +593,25 @@ impl JobTools<'_, '_> {
                 &[&self.worker.config.token, &self.worker.config.message_key],
                 800,
             );
+            let mut approved = std::collections::BTreeSet::new();
+            for image in input.approved_screenshots {
+                let index = image.target_index;
+                if !self.job.review_before_completion
+                    || !approved.insert(index)
+                    || self
+                        .uploaded_screenshots
+                        .get(&index)
+                        .is_none_or(|(id, _)| *id != image.screenshot_id)
+                {
+                    return ToolReply::error(
+                        "invalid_arguments",
+                        "List only distinct, reviewed entries from the current uploadedScreenshots. Check each targetIndex and screenshotId.",
+                        true,
+                        GoalChange::Continue,
+                    );
+                }
+            }
+            *self.job.approved_targets.lock().unwrap() = approved;
             self.worker.failure_details.lock().unwrap().reason = Some(reason);
             self.failure = if self.job.failure_details_supported {
                 "codex_reported_failure"
@@ -1684,6 +1722,8 @@ mod tests {
         let puts = Arc::new(AtomicUsize::new(0));
         let completions = Arc::new(AtomicUsize::new(0));
         let job = Job {
+            partial_review_supported: false,
+            approved_targets: Default::default(),
             failure_details_supported: false,
             review_before_completion: false,
             execution_timeout_seconds: None,
@@ -2138,6 +2178,25 @@ mod tests {
                 "finalization_pending"
             );
             tools.finalization_started = false;
+            let mut args = args;
+            if supported {
+                let id = Uuid::new_v4();
+                tools
+                    .uploaded_screenshots
+                    .insert(0, (id, "current.png".into()));
+                args["approvedScreenshots"] =
+                    json!([{"targetIndex":0,"screenshotId":Uuid::new_v4()}]);
+                let stale = tools
+                    .call("report_capture_failure", args.clone(), &mut stop)
+                    .await;
+                assert!(matches!(stale.change, GoalChange::Continue));
+                assert_eq!(stale.value["code"], "invalid_arguments");
+                args["approvedScreenshots"][0]["screenshotId"] = json!(id);
+                assert!(worker
+                    .failure_payload(&job, "codex_reported_failure")
+                    .get("approvedTargetIndices")
+                    .is_none());
+            }
             let reply = tools.call("report_capture_failure", args, &mut stop).await;
             assert!(matches!(reply.change, GoalChange::Blocked));
             let code = if supported {
@@ -2150,6 +2209,18 @@ mod tests {
             assert_eq!(payload["code"], code);
             assert!(!payload.to_string().contains(&config.token));
             if supported {
+                assert!(payload.get("approvedTargetIndices").is_none());
+                drop(tools);
+                let mut job = job;
+                job.partial_review_supported = true;
+                assert_eq!(
+                    worker.failure_payload(&job, code)["approvedTargetIndices"],
+                    json!([0])
+                );
+                assert!(worker
+                    .failure_payload(&job, "capture_failed")
+                    .get("approvedTargetIndices")
+                    .is_none());
                 assert!(payload["details"]["reason"]
                     .as_str()
                     .unwrap()

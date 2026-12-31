@@ -14,6 +14,15 @@ pub(super) fn create_schema(db: &Connection) -> Result<()> {
 }
 
 pub(super) fn enqueue(db: &Connection, id: &str, time: i64) -> Result<()> {
+    enqueue_reviewed(db, id, time, &[])
+}
+
+pub(super) fn enqueue_reviewed(
+    db: &Connection,
+    id: &str,
+    time: i64,
+    approved: &[usize],
+) -> Result<()> {
     let structured: bool = db
         .query_row(
             "SELECT callback_eligible=1 AND targets IS NOT NULL FROM screenshot_jobs WHERE id=?1",
@@ -34,9 +43,28 @@ pub(super) fn enqueue(db: &Connection, id: &str, time: i64) -> Result<()> {
     let result: Value = result
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(Value::Null);
+    let review: bool = db
+        .query_row(
+            "SELECT review_before_completion FROM screenshot_jobs WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(database_error)?;
+    let mut remaining = approved
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
     let mut items = Vec::new();
     if let Some(images) = result["images"].as_array() {
         for image in images {
+            if review
+                && status != "succeeded"
+                && !image["targetIndex"]
+                    .as_u64()
+                    .is_some_and(|index| remaining.remove(&(index as usize)))
+            {
+                continue;
+            }
             if let (Some(slot), Some(language), Some(url), Some(version)) = (
                 image["target"]["page"].as_str(),
                 image["target"]["locale"].as_str(),
@@ -51,15 +79,12 @@ pub(super) fn enqueue(db: &Connection, id: &str, time: i64) -> Result<()> {
             }
         }
     }
-    let review: bool = db
-        .query_row(
-            "SELECT review_before_completion FROM screenshot_jobs WHERE id=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .map_err(database_error)?;
-    if review && status != "succeeded" {
-        items.clear();
+    if !approved.is_empty() && (!remaining.is_empty() || items.len() != approved.len()) {
+        return Err(StoreError::new(
+            422,
+            "invalid_failure",
+            "Expected distinct confirmed screenshots",
+        ));
     }
     let callback_status = if status == "succeeded" {
         "done"
